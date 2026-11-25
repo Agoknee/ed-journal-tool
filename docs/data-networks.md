@@ -34,6 +34,45 @@ Rules every network shares:
 | Legacy | Accepted. Listeners filter on `gameversion` | Never | Never |
 | Multicrew (crew on someone else's ship) | EDMC sends nothing while crewing | Never | Never |
 
+## Where each site gets its data
+
+Checked 2026-11-25. In short, galaxy data (systems, bodies, stations, markets, factions) reaches all three sites through EDDN. Commander data never goes through EDDN: each site that has it takes it through its own API or Frontier's.
+
+### EDSM
+- **From EDDN**, per its published listener, [EDSM-NET/EDDN-Events](https://github.com/EDSM-NET/EDDN-Events) `EDDN.php`. The live site may have moved on from this code. It reads only these schemas, and ignores `/test`:
+  - `journal/1` `FSDJump` and `Location`: system coordinates, system information and factions; Powerplay too on `FSDJump`.
+  - `journal/1` `Docked`: the station, its information and services.
+  - `journal/1` `Scan`: body data, with no commander attached.
+  - `commodity/3`, `shipyard/2`, `outfitting/2`: markets, ships and modules for sale. `blackmarket/1` is accepted but not handled.
+  - Every other journal event on `journal/1` is logged as unknown, and none of the newer per-event schemas are read. That covers `fssdiscoveryscan`, `fssallbodiesfound`, `fssbodysignals`, `fsssignaldiscovered`, `codexentry`, `approachsettlement`, `navbeaconscan`, `navroute` and `scanbarycentre`.
+  - Messages from blacklisted software are dropped.
+- **From its journal API**, which needs the commander's EDSM key: everything tied to a commander. That's the flight log, credits, ships, ranks and missions, but also the commander's side of the galaxy: who discovered and mapped a body first, body counts, codex entries (see the EDSM section below).
+- **So:** EDDN alone keeps EDSM's systems, factions, stations and markets current. Discoveries credited to a commander, and every commander page, need the journal API. EDSM's `Alias` repository says it talks to "Frontier cApi and Journal", but what EDSM pulls from Frontier wasn't found.
+
+### Inara
+Inara's owner, in the [Inara API thread](https://inara.cz/elite/board-thread/7049/?page=36) (2022):
+- **Galaxy data:** "The settlements, stations, star systems, etc. aren't updated via API. It gets updated via EDDN ... and on direct journal imports via 'Import game data' on your CMDR page."
+- **Markets:** "From the EDDN network". Tools send them when the in-game market screen opens.
+- **Commander data:** two ways. One is the Inara API, "almost real-time", from EDMC, EDDiscovery, EDDI and the like. The other is Inara pulling the commander's journals from Frontier's servers, after the commander links a Frontier account: "auto-updates once a day", or by hand with a button. Those imported journals also update the galaxy.
+- Which EDDN schemas Inara reads isn't published. System pages show stations, bodies (with no discoverer shown), factions with influence, and Powerplay. "Traffic" counts Inara commanders, so it comes from commander data.
+
+### Spansh
+- **Galaxy data from EDDN**, in its developer's words: "My site doesn't need EDSM, just the EDDN part" ([forum, 2023-12-28](https://forums.frontier.co.uk/threads/elite-dangerous-index-spansh-co-uk-neutron-highway-and-galaxy-search.308674/page-57)). For hotspots to show up, EDMC's "Send system and scan data" has to be on, so Spansh reads exploration events beyond jumps and docking. Exactly which schemas isn't published.
+- **Timing** ([same thread, 2024-02-29](https://forums.frontier.co.uk/threads/elite-dangerous-index-spansh-co-uk-neutron-highway-and-galaxy-search.308674/page-57)): station pages update "nearly instantly". Search runs on an index rebuilt each day from the previous night's galaxy dump, so a change can take up to about 48 h to become searchable. The dumps are at https://spansh.co.uk/dumps; `galaxy_stations` is rebuilt at least hourly.
+- **Commander data from Frontier:** "Login through Frontier" signs in to Frontier's API (CAPI) and downloads commander data, and probably some journal data. This comes from a user's own use of the site, not from Spansh's docs. Spansh takes no uploads from other tools.
+
+### What a user has to send, and where
+
+| To update... | ...on EDSM | ...on Inara | ...on Spansh |
+|---|---|---|---|
+| Systems, coordinates, factions, influence and states | EDDN (or the EDSM journal API) | EDDN (or Inara's Frontier import) | EDDN |
+| Bodies and scan data | EDDN `Scan` only; the newer exploration schemas need the EDSM journal API | EDDN (or Frontier import) | EDDN |
+| Who discovered or mapped a body first | EDSM journal API only | Not shown | Not shown |
+| Stations and markets (commodities, outfitting, shipyard) | EDDN | EDDN (or Frontier import) | EDDN |
+| Commander profile, ships, credits, ranks, logs | EDSM journal API | Inara API, or Inara's daily Frontier import | The user's own "Login through Frontier"; no third-party tool can send it |
+
+**For EDJT:** one well-formed EDDN upload updates the galaxy on all three sites, and on EliteBGS, Ardent and the rest. Commander data and credited discoveries need EDSM and Inara uploads, each with the commander's own key. Spansh's commander data, and Inara's when the user has linked a Frontier account, come straight from Frontier, and EDJT has no part in them. EDDN hides `uploaderID`, so nothing sent through it can ever be credited to the commander.
+
 ## EDDN
 
 Sources: [Developers.md](https://github.com/EDCD/EDDN/blob/live/docs/Developers.md), [journal README](https://github.com/EDCD/EDDN/blob/live/schemas/journal-README.md), [README-EDDN-schemas.md](https://github.com/EDCD/EDDN/blob/live/schemas/README-EDDN-schemas.md), [schemas](https://github.com/EDCD/EDDN/tree/live/schemas).
