@@ -59,6 +59,11 @@ Documentation, CI and dependency PRs needn't make a release. They're labelled `n
 ### Actions pinned to commits
 Tags like `@v4` can be moved by whoever controls the action (as happened to tj-actions/changed-files), and the release job can write releases. Every action is pinned to a full commit SHA with the version in a comment; Dependabot moves the pins.
 
+## Stats
+
+### Cargo is tallied, checked against the game's totals, and Cargo.json read when it's asked for
+`src/stats/cargo.mjs`, kept by the inventory module; Mining & Cargo reads it from there. The journal lists the whole hold only at login; after each change it writes a Cargo event with just the tonnes and puts the list in Cargo.json, which holds only the latest. So the events that load or unload cargo are tallied, and the cargo is exact while the tally adds up to each Cargo total, otherwise shown as approximate. That's checked at every Cargo event, not given up on until the next full list: the game sometimes writes Cargo just before the change it belongs to (two limpets launched at once, a construction depot delivery), so a one-off difference is put right by the next one. Cargo.json is read when the cargo is asked for, and used only if its timestamp, vessel and tonnes match the latest Cargo event: reading it while building stats would give a rebuild a different answer from live play, and could race the game writing it. Checked against the full journal history of eight commanders: the tally matched 90% of Cargo totals, and 98.7% of the game's full lists when it claimed to be exact; most of the rest are changes the journal never mentions (a 788 t hold filled with no purchase logged).
+
 ## Dashboard
 
 ### Progress is shown for every long step
