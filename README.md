@@ -31,7 +31,7 @@ This tool is 100% vibe-coded by Claude. It's something I've been wanting to buil
 - **Use it from any device on your network,** phones included: the dashboard is a web page served on port 4267 (monitoring AFK sessions from your phone is amazing). Other devices log in with a password you set under Settings; on the PC running EDJT it's never asked.
 - **The Windows tray icon** opens the dashboard, shows the log, or quits. The Windows EXE runs in the background with no console window.
 - **Windows and Linux.** The Linux installer adds a menu entry, and can run EDJT as a service so it keeps running in the background. That should let it work on a Steam Deck in Game Mode as well as Desktop Mode, but it hasn't been tried on one yet.
-- **Journal details and raw SQL.** Click "X active journals" at the bottom left for every journal file and its status (including corrupt or unreadable ones), the raw lines of any journal, and a tool for running read-only SQL queries on all the stored data.
+- **Journal details and raw SQL.** Click "X active journals" at the bottom left for every journal file and its status (including corrupt or unreadable ones) and the raw lines of any journal. Settings has the stat modules (with rebuilding them) and a tool for running read-only SQL queries on all the stored data.
 
 ## Installation
 

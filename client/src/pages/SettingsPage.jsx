@@ -4,11 +4,14 @@ import CopyableText from '../components/CopyableText.jsx';
 import { Badge, Section, StatCard, StatGrid } from '../components/ui.jsx';
 import { formatBytes, formatDateTime, formatNumber } from '../format.js';
 import { useApi } from '../hooks/use-api.js';
+import SqlQuerySection from './settings/SqlQuerySection.jsx';
+import StatModulesSection from './settings/StatModulesSection.jsx';
 
 /**
- * Settings, kept by the server in settings.json in its data folder. For now, the password other
- * devices log in with; later settings get sections of their own here (their values come from
- * GET /api/settings, and PATCH /api/settings changes them).
+ * Settings, kept by the server in settings.json in its data folder: for now, the password other
+ * devices log in with (later settings get sections of their own here; their values come from
+ * GET /api/settings, and PATCH /api/settings changes them). Then the database and the tools for
+ * looking into it: the stat modules and SQL queries.
  */
 export default function SettingsPage() {
   const [state, setState] = useState(null);
@@ -38,6 +41,8 @@ export default function SettingsPage() {
     <>
       <PasswordSection hasPassword={state.hasPassword} isLocal={state.isLocal} onChanged={() => setLoadCount((count) => count + 1)} />
       <DatabaseSection needsPassword={state.hasPassword && !state.isLocal} />
+      <SqlQuerySection />
+      <StatModulesSection />
     </>
   );
 }
