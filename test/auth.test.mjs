@@ -11,8 +11,8 @@ import { SettingsStore } from '../src/settings/settings-store.mjs';
  * A server with the auth checks in front of a stand-in API route. Requests with an
  * "X-Test-Remote: 1" header count as coming from another device.
  */
-async function startServer(settings) {
-  const auth = createAuth({ settings, isLocal: (request) => request.headers['x-test-remote'] !== '1' });
+async function startServer(settings, { now } = {}) {
+  const auth = createAuth({ settings, isLocal: (request) => request.headers['x-test-remote'] !== '1', now });
   const app = express();
   app.use(express.json());
   app.use('/api', auth.refuseOtherSites, auth.protectApi);
@@ -41,14 +41,14 @@ async function startServer(settings) {
     const response = await fetch(`${baseUrl}${apiPath}`, { method, headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers }, body: body ? JSON.stringify(body) : undefined });
     return { status: response.status, body: await response.json() };
   };
-  return { local, remoteClient, close: () => new Promise((resolve) => server.close(resolve)) };
+  return { auth, local, remoteClient, close: () => new Promise((resolve) => server.close(resolve)) };
 }
 
-function withSettings(run) {
+function withSettings(run, { now } = {}) {
   return async () => {
     const directory = mkdtempSync(path.join(os.tmpdir(), 'edjt-auth-'));
     const settings = new SettingsStore({ filePath: path.join(directory, 'settings.json'), definitions: {} });
-    const server = await startServer(settings);
+    const server = await startServer(settings, { now });
     try {
       await run({ server, settings, directory });
     } finally {
@@ -112,6 +112,26 @@ test('auth: logins are refused for a while after 5 wrong passwords', withSetting
   }
   assert.equal((await phone('/api/auth/login', { method: 'POST', body: { password: 'correct horse' } })).status, 429);
 }));
+
+const clock = { ms: Date.parse('2026-06-01T00:00:00Z') };
+test('auth: wrong passwords are forgotten after 15 minutes without another, never while locked out', withSettings(async ({ server }) => {
+  await server.local('/api/settings/password', { method: 'PUT', body: { newPassword: 'correct horse' } });
+  const phone = server.remoteClient();
+  const guess = async (password) => (await phone('/api/auth/login', { method: 'POST', body: { password } })).status;
+
+  // 4 wrong; 14 minutes later they still count, so a 5th locks it out.
+  for (let attempt = 0; attempt < 4; attempt += 1) assert.equal(await guess(`guess ${attempt}`), 401);
+  assert.equal(server.auth.failedLoginAddressCount(), 1);
+  clock.ms += 14 * 60 * 1000;
+  assert.equal(await guess('one more'), 401);
+  assert.equal(await guess('correct horse'), 429, 'the 5th within 15 minutes locks it out');
+  clock.ms += 15 * 60 * 1000;
+  assert.equal(await guess('wrong again'), 401, 'forgotten after the lockout and 15 quiet minutes');
+  assert.equal(server.auth.failedLoginAddressCount(), 1, 'just the new wrong password');
+  for (let attempt = 0; attempt < 3; attempt += 1) assert.equal(await guess(`guess ${attempt}`), 401);
+  assert.equal(await guess('correct horse'), 200, '4 wrong since it was forgotten is no lockout');
+  assert.equal(server.auth.failedLoginAddressCount(), 0, 'a good login forgets them at once');
+}, { now: () => clock.ms }));
 
 test('auth: requests from other websites that change something are refused', withSettings(async ({ server }) => {
   assert.equal((await server.local('/api/data', { method: 'POST', body: {}, headers: { Origin: 'http://evil.example' } })).status, 403);

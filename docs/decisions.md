@@ -16,6 +16,12 @@ On a new system nothing else creates `%LOCALAPPDATA%\edjt` before the first writ
 ### Resetting the database is done in place
 `createDatabaseReset` in `src/app.mjs`, `src/database/database-maintenance.mjs`. EDJT can't restart itself in every mode it runs in (console, background with the tray, systemd service), so a reset pauses what uses the database (the journal watcher finishes any file it's reading), empties every table and shrinks the file, forgets what was remembered of the old data (stat processors, Status.json's commanders, and every connection's compression dictionaries — the SQL tool's would otherwise decode new entries with the old one), then reads the journals again. By default a copy is kept first (`VACUUM INTO`, after checking for disk space); if it can't be made, nothing is deleted. Strong confirmation (typed `RESET`, the password from other devices); refused while scanning, building or compressing.
 
+### The main connection reuses its prepared statements
+`cacheStatements` in `src/database/database.mjs`. Routes and updates call `database.prepare()` each time they run (about 300 places). A statement keeps memory outside the JavaScript heap that's only given back when the garbage collector frees it, and the collector doesn't count it, so compiling anew each time kept memory higher than it needed to be (and compiling costs more than reusing). So `prepare()` on the connection `openDatabase` returns hands back the statement already compiled for the same SQL, keeping the 1000 used most recently. Safe because every use runs its statement to the end at once and none changes a statement's options. The raw SQL tool's read-only connection isn't cached: it changes its statements' options, and its SQL is whatever was typed.
+
+### Large jobs work in SQLite, not on arrays of rows
+Putting entries back in time order (`src/journals/entry-order.mjs`) sorts in SQL and keeps just the moved ids in a typed array: as JavaScript objects, every entry since an old journal took over a gigabyte, for the same speed. Do the same in anything else that goes through most of the entries at once. The WAL file is capped at 32 MB (`journal_size_limit`), because such jobs grow it to their size and SQLite never shrinks it otherwise.
+
 ## Access
 
 ### The password is only for other devices

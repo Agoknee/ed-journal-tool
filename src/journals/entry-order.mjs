@@ -40,33 +40,45 @@ export function restoreEntryOrder(database, fromTimestamp) {
   const firstAffected = database.prepare('SELECT MIN(id) AS id FROM journal_entries WHERE timestamp >= ?').get(fromTimestamp);
   if (firstAffected?.id == null) return 0;
 
-  const entries = database.prepare('SELECT id, journal_file_id AS fileId, timestamp FROM journal_entries WHERE id >= ? ORDER BY id').all(firstAffected.id);
+  const { entryCount } = database.prepare('SELECT COUNT(*) AS entryCount FROM journal_entries WHERE id >= ?').get(firstAffected.id);
 
-  // Within a file, an entry never sorts before the one above it (even if its clock went backwards,
-  // or it has no timestamp).
-  const latestTimestampByFile = new Map();
-  for (const entry of entries) {
-    const previousTimestamp = latestTimestampByFile.get(entry.fileId) ?? '';
-    entry.sortTimestamp = entry.timestamp && entry.timestamp > previousTimestamp ? entry.timestamp : previousTimestamp;
-    latestTimestampByFile.set(entry.fileId, entry.sortTimestamp);
+  // Sorted by SQLite rather than here: as objects, every entry from a journal years old onwards
+  // took over a gigabyte (with the same speed). Within a file, an entry never sorts before the one
+  // above it (even if its clock went backwards, or it has no timestamp): its sort time is the
+  // latest timestamp in its file so far.
+  const selectInTimeOrder = database.prepare(`
+    SELECT id FROM (
+      SELECT id, MAX(COALESCE(timestamp, '')) OVER (PARTITION BY journal_file_id ORDER BY id ROWS UNBOUNDED PRECEDING) AS sort_timestamp
+      FROM journal_entries WHERE id >= ?
+    ) ORDER BY sort_timestamp, id
+  `);
+  const selectInIdOrder = database.prepare('SELECT id FROM journal_entries WHERE id >= ? ORDER BY id');
+
+  // Entries already in place keep their ids; everything from the first one out of place moves
+  // (just their ids are kept, in their new order).
+  const movedIds = new Float64Array(entryCount);
+  let movedCount = 0;
+  const idOrder = selectInIdOrder.iterate(firstAffected.id);
+  let isInPlace = true;
+  try {
+    for (const { id } of selectInTimeOrder.iterate(firstAffected.id)) {
+      if (isInPlace && id === idOrder.next().value.id) continue;
+      isInPlace = false;
+      movedIds[movedCount] = id;
+      movedCount += 1;
+    }
+  } finally {
+    idOrder.return();
   }
-  const ordered = [...entries].sort((first, second) => (
-    first.sortTimestamp < second.sortTimestamp ? -1 : first.sortTimestamp > second.sortTimestamp ? 1 : first.id - second.id
-  ));
+  if (movedCount === 0) return 0;
 
-  // Entries already in place keep their ids; everything from the first one out of place moves.
-  let firstMovedIndex = 0;
-  while (firstMovedIndex < ordered.length && ordered[firstMovedIndex].id === entries[firstMovedIndex].id) firstMovedIndex += 1;
-  if (firstMovedIndex === ordered.length) return 0;
-
-  const movedCount = ordered.length - firstMovedIndex;
   logger.info(`Putting ${movedCount.toLocaleString()} journal entries back in time order (journals were read out of order)...`);
   const { maxEntryId } = database.prepare('SELECT MAX(id) AS maxEntryId FROM journal_entries').get();
   const updateEntryId = database.prepare('UPDATE journal_entries SET id = ? WHERE id = ?');
   runInTransaction(database, () => {
     let nextEntryId = maxEntryId + 1;
-    for (let index = firstMovedIndex; index < ordered.length; index += 1) {
-      updateEntryId.run(nextEntryId, ordered[index].id);
+    for (let index = 0; index < movedCount; index += 1) {
+      updateEntryId.run(nextEntryId, movedIds[index]);
       nextEntryId += 1;
     }
   });

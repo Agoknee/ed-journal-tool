@@ -521,8 +521,13 @@ export class GalaxyScene {
       object.material.dispose();
     }
     this.controls.dispose();
+    // The composer only frees its own render targets, not its passes' (the bloom keeps a chain of
+    // them), and the renderer doesn't give up the WebGL context: without these, each time the map
+    // was opened its graphics memory stayed until the browser collected the old context.
+    for (const pass of this.composer.passes) pass.dispose();
     this.composer.dispose();
     this.renderer.dispose();
+    this.renderer.forceContextLoss();
     this.renderer.domElement.remove();
     this.labelLayer.remove();
   }

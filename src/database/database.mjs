@@ -4,7 +4,19 @@ import { DatabaseSync } from 'node:sqlite';
 import { coreSchemaSql, journalFilesIndexesSql, journalFilesTableSql } from './schema.mjs';
 
 /**
- * Opens (and creates if needed) the application database.
+ * A large transaction (a stats rebuild, putting entries back in order, compression) grows the WAL
+ * file to its size, and SQLite never shrinks it on its own. With this limit it's cut back after the
+ * next checkpoint. Everyday writes stay far below it (the WAL is checkpointed every 1000 pages,
+ * about 4 MB), so it never gets in their way.
+ */
+const WAL_SIZE_LIMIT_BYTES = 32 * 1024 * 1024;
+
+/** Prepared statements kept per connection (see cacheStatements). */
+const STATEMENT_CACHE_SIZE = 1000;
+
+/**
+ * Opens (and creates if needed) the application database. Its prepare() reuses statements (see
+ * cacheStatements).
  * @param {string} databasePath
  * @returns {DatabaseSync}
  */
@@ -17,9 +29,41 @@ export function openDatabase(databasePath) {
     PRAGMA synchronous = NORMAL;
     PRAGMA foreign_keys = ON;
     PRAGMA busy_timeout = 5000;
+    PRAGMA journal_size_limit = ${WAL_SIZE_LIMIT_BYTES};
   `);
+  cacheStatements(database);
   database.exec(coreSchemaSql);
   migrateDatabase(database);
+  return database;
+}
+
+/**
+ * Makes a connection's prepare() hand back the statement it compiled before for the same SQL,
+ * keeping the most recently used `maxSize` of them. Routes and updates prepare their SQL each time
+ * they run; a statement holds memory outside the JavaScript heap that's only given back when the
+ * garbage collector gets to it, and the collector doesn't count it, so compiling anew each time
+ * kept memory higher (and compiling costs more than reusing). Sharing a statement is safe here:
+ * each use runs it to the end in one go (get, all, run, or an iterate() finished before anything
+ * else runs), and none has its options changed. The raw SQL tool's connection doesn't do this; it
+ * changes its statements' options.
+ * @param {DatabaseSync} database
+ * @param {number} [maxSize]
+ */
+export function cacheStatements(database, maxSize = STATEMENT_CACHE_SIZE) {
+  const compile = database.prepare.bind(database);
+  const statements = new Map();
+  database.prepare = (sql) => {
+    let statement = statements.get(sql);
+    if (statement) {
+      // Moved to the end: the Map's order is least recently used first.
+      statements.delete(sql);
+    } else {
+      statement = compile(sql);
+      if (statements.size >= maxSize) statements.delete(statements.keys().next().value);
+    }
+    statements.set(sql, statement);
+    return statement;
+  };
   return database;
 }
 
