@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         ED Journal Tool: Spansh plotter fill-in
 // @namespace    ed-journal-tool
-// @version      1.3.1
-// @description  Fills in the Spansh Galaxy Plotter (source system and ship build), the Spansh Fleet Carrier Router (source system, carrier type and used capacity) and the Wanderer's Toolbox Multi Waypoint Planner (start system, then your pasted list, then Optimize Route) when they're opened from ED Journal Tool.
+// @version      1.4.0
+// @description  Fills in the Spansh Galaxy Plotter (source system and ship build), the Spansh Fleet Carrier Router (source system, carrier type and used capacity) and the Wanderer's Toolbox Multi Waypoint Planner (start system, then your pasted list, then Optimize Route) when they're opened from ED Journal Tool. On the waypoint planner it also marks copied systems and adds a Clear Copied button.
 // @match        https://spansh.co.uk/exact-plotter*
 // @match        https://www.spansh.co.uk/exact-plotter*
 // @match        https://spansh.co.uk/fleet-carrier*
@@ -27,7 +27,10 @@
  *   ticked as the start, then the Add Multiple Systems window opens and waits for a paste: a list of
  *   systems (one per line) is added straight away, leaving out "Primary List" / "Secondary List" /
  *   "Tertiary List" heading lines, and Optimize Route is pressed once they've loaded. Anything else
- *   pastes as usual, to be checked by hand.
+ *   pastes as usual, to be checked by hand. On every visit to the planner (opened from EDJT or not),
+ *   a pressed Copy button turns green and reads "Copied" (Ctrl-click it to un-mark it), and a Clear
+ *   Copied button next to Clear All removes the systems marked copied, so the list shows what's
+ *   still to visit.
  *
  * On the dashboard itself it only marks the page with its version, so the dashboard can tell the
  * script is installed (and new enough for each button). The dashboard may be opened from this
@@ -39,7 +42,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.3.1';
+  const VERSION = '1.4.0';
   const ROUTE_HASH_KEY = 'edjt-route=';
   const CARRIER_HASH_KEY = 'edjt-carrier=';
   const WAYPOINTS_HASH_KEY = 'edjt-waypoints=';
@@ -77,6 +80,7 @@
   }
 
   if (isWandererToolbox) {
+    trackCopiedSystems();
     const waypointsRequest = readRequest(WAYPOINTS_HASH_KEY);
     if (waypointsRequest) fillWaypoints(waypointsRequest);
     return;
@@ -267,6 +271,60 @@
     const missingText = missing.length > 0 ? ` EDSM didn’t find ${missing.join(', ')}, so ${missing.length === 1 ? 'it isn’t' : 'they aren’t'} in the route.` : '';
     if (!optimizeButton) showNotice(`ED Journal Tool ${addedText}, but couldn’t find Optimize Route; press it by hand.${missingText}`, true);
     else showNotice(`ED Journal Tool ${addedText}${added > 0 ? ' and optimized the route' : ''}.${missingText}`, missing.length > 0);
+  }
+
+  /**
+   * Copied systems: a pressed Copy button turns green and reads "Copied" (a Ctrl-click turns it
+   * back), and Clear Copied (added
+   * next to Clear All) removes those rows. The mark is kept as attributes on the row and button
+   * because Optimize Route reorders the table by cloning rows, which keeps attributes and inline
+   * styles but nothing set from script.
+   */
+  function trackCopiedSystems() {
+    const COPIED_ATTRIBUTE = 'data-edjt-copied';
+    // A green alongside the page's orange (#FF9300) buttons, with the same dark text.
+    const COPIED_COLOR = '#5DBB63';
+    const isCopyButton = (element) => element.matches?.('input[type="button"][onclick^="CopyClick"]');
+
+    // Listening on the page rather than each button, since rows are added and cloned all the time.
+    // Captured, so a Ctrl-click on a copied button (un-marking it) can be stopped before the page's
+    // own onclick copies the name again; any other click goes on to that onclick, which copies.
+    document.addEventListener('click', (clickEvent) => {
+      const button = clickEvent.target;
+      if (!isCopyButton(button)) return;
+      const row = button.closest('tr');
+      if (clickEvent.ctrlKey && row?.hasAttribute(COPIED_ATTRIBUTE)) {
+        clickEvent.stopPropagation();
+        clickEvent.preventDefault();
+        button.value = 'Copy';
+        button.style.backgroundColor = '';
+        button.removeAttribute('title');
+        row.removeAttribute(COPIED_ATTRIBUTE);
+        return;
+      }
+      button.value = 'Copied';
+      button.style.backgroundColor = COPIED_COLOR;
+      button.title = 'Ctrl-click to mark as not copied';
+      row?.setAttribute(COPIED_ATTRIBUTE, '');
+    }, true);
+
+    const clearAllButton = document.getElementById('ClearAllButton');
+    if (!clearAllButton) return;
+    const clearCopiedButton = document.createElement('input');
+    clearCopiedButton.type = 'button';
+    clearCopiedButton.id = 'EdjtClearCopiedButton';
+    clearCopiedButton.value = 'Clear Copied';
+    clearCopiedButton.title = 'Remove the systems already copied (added by ED Journal Tool)';
+    clearCopiedButton.addEventListener('click', () => {
+      for (const row of plannerSystemRows().filter((systemRow) => systemRow.hasAttribute(COPIED_ATTRIBUTE))) {
+        // The row's own Remove button, so the page also updates the route length.
+        const removeButton = row.querySelector('input[type="button"][onclick^="RemoveClick"]');
+        if (removeButton) removeButton.click();
+        else row.remove();
+      }
+    });
+    // A space between, as between the page's own buttons (inline elements on separate lines).
+    clearAllButton.after(' ', clearCopiedButton);
   }
 
   async function fillWaypoints(request) {
