@@ -8,6 +8,7 @@ import { ClockMonitor } from './clock-check.mjs';
 import { openDatabase } from './database/database.mjs';
 import { clearDatabase, keepResetCopy } from './database/database-maintenance.mjs';
 import { compactJournalEntries, vacuumIfDue } from './database/entry-compression.mjs';
+import { IncompatibleDatabaseError } from './database/schema-version.mjs';
 import { ensureDataDirectory, inaraAssetDirectory } from './data-paths.mjs';
 import { EventHub } from './events/event-hub.mjs';
 import { JournalIngester } from './journals/journal-ingester.mjs';
@@ -69,7 +70,15 @@ export async function startApp() {
 
   const databasePath = path.resolve(options.database);
   logger.debug(`Opening database "${databasePath}"`);
-  const database = openDatabase(databasePath);
+  let database;
+  try {
+    database = openDatabase(databasePath, { appVersion });
+  } catch (error) {
+    if (!(error instanceof IncompatibleDatabaseError)) throw error;
+    // Started in the background, the starting window shows the end of the log, this included.
+    logger.error(`Can't use the database "${databasePath}": ${error.message}`);
+    process.exit(1);
+  }
   await compactJournalEntries(database);
   vacuumIfDue(database);
 

@@ -2,6 +2,8 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { coreSchemaSql, journalFilesIndexesSql, journalFilesTableSql } from './schema.mjs';
+import { checkSchemaCompatibility, recordSchemaVersion, SCHEMA_VERSION } from './schema-version.mjs';
+import { logger } from '../logger.mjs';
 
 /**
  * A large transaction (a stats rebuild, putting entries back in order, compression) grows the WAL
@@ -16,11 +18,13 @@ const STATEMENT_CACHE_SIZE = 1000;
 
 /**
  * Opens (and creates if needed) the application database. Its prepare() reuses statements (see
- * cacheStatements).
+ * cacheStatements). Throws IncompatibleDatabaseError, before changing anything, when the database
+ * needs a newer EDJT (see schema-version.mjs).
  * @param {string} databasePath
+ * @param {{ appVersion?: string }} [options]  appVersion: recorded as the version that last raised the schema
  * @returns {DatabaseSync}
  */
-export function openDatabase(databasePath) {
+export function openDatabase(databasePath, { appVersion } = {}) {
   mkdirSync(path.dirname(databasePath), { recursive: true });
 
   const database = new DatabaseSync(databasePath);
@@ -32,8 +36,19 @@ export function openDatabase(databasePath) {
     PRAGMA journal_size_limit = ${WAL_SIZE_LIMIT_BYTES};
   `);
   cacheStatements(database);
+  let stored;
+  try {
+    stored = checkSchemaCompatibility(database);
+  } catch (error) {
+    database.close();
+    throw error;
+  }
+  if (stored && stored.version > SCHEMA_VERSION) {
+    logger.info(`The database was changed by a newer version of EDJT${stored.written_by ? ` (${stored.written_by})` : ''}; this version can still use it.`);
+  }
   database.exec(coreSchemaSql);
   migrateDatabase(database);
+  recordSchemaVersion(database, appVersion);
   return database;
 }
 
@@ -70,6 +85,12 @@ export function cacheStatements(database, maxSize = STATEMENT_CACHE_SIZE) {
 /**
  * Brings a database created by an older version up to date: columns added to existing tables
  * (CREATE TABLE IF NOT EXISTS leaves those alone).
+ *
+ * Each step checks what the database has rather than going by its schema version, and values a
+ * column needs filling in are filled in on every start, not only when the column is added: after a
+ * downgrade, an older EDJT can have added rows to a newer database without them. New columns must
+ * be nullable or have a default, so an older EDJT's inserts still work (docs/decisions.md). Raise
+ * SCHEMA_VERSION (schema-version.mjs) with each new step.
  */
 function migrateDatabase(database) {
   const journalFileColumns = new Set(database.prepare('PRAGMA table_info(journal_files)').all().map((column) => column.name));
@@ -77,12 +98,11 @@ function migrateDatabase(database) {
   // Filled in from each journal's stored first entry by the ingester.
   if (!journalFileColumns.has('header_hash')) database.exec('ALTER TABLE journal_files ADD COLUMN header_hash TEXT;');
   database.exec('CREATE INDEX IF NOT EXISTS idx_journal_files_header ON journal_files(header_hash);');
-  if (!journalFileColumns.has('is_legacy')) {
-    database.exec(`
-      ALTER TABLE journal_files ADD COLUMN is_legacy INTEGER NOT NULL DEFAULT 0;
-      UPDATE journal_files SET is_legacy = 1 WHERE game_version GLOB '[0-3].*';
-    `);
-  }
+  if (!journalFileColumns.has('is_legacy')) database.exec('ALTER TABLE journal_files ADD COLUMN is_legacy INTEGER NOT NULL DEFAULT 0;');
+  // Every start: an EDJT from before the column leaves the Legacy journals it reads at 0. Its stats
+  // carry an older data revision, so they're rebuilt (without these journals) after this anyway.
+  // The same rule as isLegacyGameVersion in journals/journal-files.mjs.
+  database.exec("UPDATE journal_files SET is_legacy = 1 WHERE is_legacy = 0 AND game_version GLOB '[0-3].*';");
 
   if (!journalFileColumns.has('directory')) rebuildJournalFilesWithDirectory(database);
 

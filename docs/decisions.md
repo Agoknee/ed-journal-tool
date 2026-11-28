@@ -7,6 +7,14 @@ Why EDJT is built the way it is: one entry per decision that spans files, or tha
 ### Every journal entry is kept, compressed
 The database stores every journal line, not just what the stats need, so new stats can be built from history and journal files can be deleted once read. Lines are deflated against a dictionary trained on the user's own entries (`src/database/entry-compression.mjs`); each rewritten entry is checked to decompress exactly before it's saved. A new database gets its dictionary after the first scan, once there are enough entries.
 
+### Downgrades work unless a migration says they can't
+`src/database/schema-version.mjs`, `migrateDatabase` in `src/database/database.mjs`. The database records two numbers: its schema version (raised by every migration) and the oldest schema version that can still use it (raised only by a migration older code can't cope with, such as stored data it can't read or a constraint its inserts would break). An EDJT whose schema version is below that refuses to open the database, saying which version changed it, instead of crashing or building wrong stats. Across ordinary changes, downgrading keeps working. Refusing every newer database would have blocked downgrades that are harmless. 0.5.0 and older don't check, and those from before entry compression can't read a newer database at all.
+
+For an older EDJT to keep working on a newer database, and the newer one to tidy up after it:
+- New columns are nullable or have a default, so an older EDJT's inserts still work.
+- Migrations check what the database has, not its schema version, and fill in values on every start, not only when the column is added. Rows an older EDJT added during a downgrade lack them (`is_legacy` is the example).
+- The schema version is kept through a database reset: the tables keep their shape.
+
 ### Settings live in `settings.json`, not the database
 `src/settings/settings-store.mjs`. The dashboard's SQL tool can read every table, which would expose the password hash, and deleting `journals.db` to start afresh shouldn't lose settings. New settings are added to `SETTING_DEFINITIONS` (default + check); the app's own values (password hash, session key) are kept apart and never sent to the client.
 
