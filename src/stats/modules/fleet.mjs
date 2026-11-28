@@ -29,17 +29,19 @@ import { getCommanderIdFilter, requireCommanderId } from '../query-helpers.mjs';
  * - Stored modules are the latest StoredModules listing (logged at outfitting). The listing doesn't say
  *   whether a module is pre-engineered; that's remembered when one goes from a ship into storage
  *   (so not for modules bought straight into storage, nor stored before the journals began).
+ * - Vehicles are listed one per type, with the loadouts used and launches by the commander and for
+ *   crew. Fighter launches mostly don't say which fighter; it's worked out from the loadout.
  */
 export default defineStatModule({
   name: 'fleet',
   title: 'Fleet',
   description: 'Ships with their loadouts, suits, weapons, suit loadouts and vehicles.',
-  version: 9,
+  version: 12,
   events: [
     'LoadGame', 'Loadout', 'StoredShips', 'ShipyardSwap', 'ShipyardNew', 'ShipyardBuy', 'ShipyardSell', 'ShipyardTransfer',
     'SellShipOnRebuy', 'SetUserShipName', 'ModuleBuy', 'ModuleSell', 'ModuleSellRemote', 'ModuleStore', 'ModuleRetrieve',
     'ModuleBuyAndStore', 'StoredModules', 'FetchRemoteModule', 'BuySuit', 'SellSuit', 'UpgradeSuit', 'BuyWeapon', 'SellWeapon',
-    'UpgradeWeapon', 'SuitLoadout', 'CreateSuitLoadout', 'DeleteSuitLoadout', 'RenameSuitLoadout', 'LaunchSRV', 'LaunchFighter',
+    'UpgradeWeapon', 'SuitLoadout', 'CreateSuitLoadout', 'DeleteSuitLoadout', 'RenameSuitLoadout', 'LaunchSRV', 'DockSRV', 'LaunchFighter',
     'RestockVehicle', 'Statistics', ...DOCKING_EVENTS,
   ],
   ownedObjects: [
@@ -129,7 +131,8 @@ export default defineStatModule({
       type          TEXT NOT NULL,
       name          TEXT,
       loadout       TEXT NOT NULL DEFAULT '',
-      use_count     INTEGER NOT NULL DEFAULT 0,
+      use_count     INTEGER NOT NULL DEFAULT 0,   -- launched by the commander
+      crew_use_count INTEGER NOT NULL DEFAULT 0,  -- launched for crew to fly
       last_used_at  TEXT,
       PRIMARY KEY (commander_id, kind, type, loadout)
     );
@@ -216,10 +219,46 @@ export default defineStatModule({
     const deleteSuitLoadout = database.prepare('DELETE FROM fleet_suit_loadouts WHERE commander_id = ? AND loadout_id = ?');
     const renameSuitLoadout = database.prepare('UPDATE fleet_suit_loadouts SET name = ? WHERE commander_id = ? AND loadout_id = ?');
     const useVehicle = database.prepare(`
-      INSERT INTO fleet_vehicles (commander_id, kind, type, name, loadout, use_count, last_used_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO fleet_vehicles (commander_id, kind, type, name, loadout, use_count, crew_use_count, last_used_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT (commander_id, kind, type, loadout) DO UPDATE SET name = COALESCE(excluded.name, name),
-        use_count = use_count + excluded.use_count, last_used_at = excluded.last_used_at
+        use_count = use_count + excluded.use_count, crew_use_count = crew_use_count + excluded.crew_use_count,
+        last_used_at = excluded.last_used_at
     `);
+    // A launch: by the commander, or for crew to fly (PlayerControlled false).
+    const launchVehicle = (commanderId, kind, type, name, loadout, data, timestamp) => {
+      const isCrew = data.PlayerControlled === false;
+      useVehicle.run(commanderId, kind, type, name, loadout, isCrew ? 0 : 1, isCrew ? 1 : 0, timestamp);
+    };
+    const selectCurrentShipId = database.prepare('SELECT ship_id FROM fleet_current_ship WHERE commander_id = ?');
+    /**
+     * Most LaunchFighter events don't say what was launched, only its loadout ("four") and ID, and
+     * the Nomad is launched with one too. Restocks, SRV events and the odd launch do name it. So
+     * vehicles are matched by their ID first, then by the loadout on the ship (a loadout two types
+     * share on one ship stays unknown rather than guessed). A launch still unknown is settled when
+     * the vehicle docks as an SRV with the same ID.
+     */
+    const fighterTypeKey = (commanderId, loadout) => `${selectCurrentShipId.get(commanderId)?.ship_id ?? ''}|${loadout}`;
+    const learnVehicle = (commanderId, { kind, type, id, loadout }, moduleState) => {
+      if (!type || type === 'fighter') return;
+      if (Number.isInteger(id)) {
+        const vehiclesById = moduleState.get(VEHICLES_BY_ID_STATE_KEY) ?? {};
+        if (vehiclesById[id]?.type !== type) moduleState.set(VEHICLES_BY_ID_STATE_KEY, { ...vehiclesById, [id]: { kind, type } });
+      }
+      if (kind !== 'fighter' || !loadout) return;
+      const typesByLoadout = moduleState.get(FIGHTER_TYPES_STATE_KEY) ?? {};
+      const key = fighterTypeKey(commanderId, loadout);
+      const types = typesByLoadout[key] ?? [];
+      if (types.includes(type)) return;
+      typesByLoadout[key] = [...types, type];
+      moduleState.set(FIGHTER_TYPES_STATE_KEY, typesByLoadout);
+    };
+    /** @returns {{ kind: 'fighter' | 'srv', type: string } | null} */
+    const findLaunchedVehicle = (commanderId, id, loadout, moduleState) => {
+      const byId = Number.isInteger(id) ? (moduleState.get(VEHICLES_BY_ID_STATE_KEY) ?? {})[id] : null;
+      if (byId) return byId;
+      const types = (moduleState.get(FIGHTER_TYPES_STATE_KEY) ?? {})[fighterTypeKey(commanderId, loadout)] ?? [];
+      return types.length === 1 ? { kind: 'fighter', type: types[0] } : null;
+    };
     const upsertStoredModules = database.prepare(`
       INSERT INTO fleet_stored_modules (commander_id, modules, updated_at) VALUES (?, ?, ?)
       ON CONFLICT (commander_id) DO UPDATE SET modules = excluded.modules, updated_at = excluded.updated_at
@@ -454,18 +493,39 @@ export default defineStatModule({
           return;
 
         case 'LaunchSRV':
-          if (data.SRVType) useVehicle.run(commanderId, 'srv', normalizeItem(data.SRVType), cleanLocalised(data.SRVType_Localised), data.Loadout ?? '', 1, timestamp);
+          if (data.SRVType) {
+            learnVehicle(commanderId, { kind: 'srv', type: normalizeItem(data.SRVType), id: data.ID }, moduleState);
+            launchVehicle(commanderId, 'srv', normalizeItem(data.SRVType), cleanLocalised(data.SRVType_Localised), data.Loadout ?? '', data, timestamp);
+          }
           return;
         case 'LaunchFighter': {
-          // The game logs the fighter type under an empty key ("": "independent_fighter", "_Localised": "Taipan").
-          const fighterType = normalizeItem(data.Type ?? data['']) ?? 'fighter';
-          useVehicle.run(commanderId, 'fighter', fighterType, cleanLocalised(data.Type_Localised ?? data._Localised), data.Loadout ?? '', 1, timestamp);
+          // When the game names the type, it's under an empty key ("": "independent_fighter", "_Localised": "Taipan").
+          const loadout = data.Loadout ?? '';
+          const loggedType = normalizeItem(data.Type ?? data['']);
+          learnVehicle(commanderId, { kind: 'fighter', type: loggedType, id: data.ID, loadout }, moduleState);
+          const vehicle = loggedType ? { kind: 'fighter', type: loggedType } : findLaunchedVehicle(commanderId, data.ID, loadout, moduleState);
+          launchVehicle(commanderId, vehicle?.kind ?? 'fighter', vehicle?.type ?? 'fighter', cleanLocalised(data.Type_Localised ?? data._Localised), loadout, data, timestamp);
+          moduleState.set(UNKNOWN_LAUNCH_STATE_KEY, vehicle ? null : { id: data.ID ?? null, loadout, isCrew: data.PlayerControlled === false });
+          return;
+        }
+        case 'DockSRV': {
+          const type = normalizeItem(data.SRVType);
+          learnVehicle(commanderId, { kind: 'srv', type, id: data.ID }, moduleState);
+          // The launch that didn't say what it was (the Nomad's, typically) was this SRV.
+          const unknownLaunch = moduleState.get(UNKNOWN_LAUNCH_STATE_KEY);
+          if (type && unknownLaunch && Number.isInteger(data.ID) && unknownLaunch.id === data.ID) {
+            const [ownLaunches, crewLaunches] = unknownLaunch.isCrew ? [0, 1] : [1, 0];
+            useVehicle.run(commanderId, 'fighter', 'fighter', null, unknownLaunch.loadout, -ownLaunches, -crewLaunches, timestamp);
+            useVehicle.run(commanderId, 'srv', type, cleanLocalised(data.SRVType_Localised), unknownLaunch.loadout, ownLaunches, crewLaunches, timestamp);
+            moduleState.set(UNKNOWN_LAUNCH_STATE_KEY, null);
+          }
           return;
         }
         case 'RestockVehicle':
           if (data.Type) {
             const kind = /fighter/i.test(data.Type) ? 'fighter' : 'srv';
-            useVehicle.run(commanderId, kind, normalizeItem(data.Type), cleanLocalised(data.Type_Localised), data.Loadout ?? '', 0, timestamp);
+            learnVehicle(commanderId, { kind, type: normalizeItem(data.Type), id: data.ID, loadout: data.Loadout ?? '' }, moduleState);
+            useVehicle.run(commanderId, kind, normalizeItem(data.Type), cleanLocalised(data.Type_Localised), data.Loadout ?? '', 0, 0, timestamp);
           }
           return;
 
@@ -570,13 +630,7 @@ export default defineStatModule({
         weapons: JSON.parse(row.modules).map((slot) => ({ slot: tidySlot(slot.slot), weapon: weaponsById.get(slot.weaponId) ?? null })),
         updatedAt: row.updated_at,
       }));
-      const vehicles = selectVehicles.all(commanderId).map((row) => ({
-        kind: row.kind,
-        name: row.name ?? VEHICLE_NAMES[row.type] ?? (row.type === 'fighter' ? 'Fighter' : tidyName(row.type)),
-        loadout: row.loadout || null,
-        useCount: row.use_count,
-        lastUsedAt: row.last_used_at,
-      }));
+      const vehicles = summarizeVehicles(selectVehicles.all(commanderId));
       const hangars = ships.filter((ship) => !ship.isSold).flatMap((ship) => (ship.modules ?? [])
         .filter((module) => /fighterbay|buggybay/.test(module.item))
         .map((module) => ({ shipId: ship.shipId, shipName: ship.name, shipTypeName: ship.shipTypeName, module: module.name, rating: module.rating })));
@@ -716,7 +770,58 @@ function isPreEngineered(engineering) {
 }
 
 /** Pre-engineered modules put into storage and not yet taken back out, as storedSignature()s. */
+/**
+ * One entry per vehicle type, from the rows per type and loadout. Fighter launches from before
+ * their type was learned (stored as "fighter") join the one fighter type known to use that loadout;
+ * the rest stay as "Fighter".
+ */
+function summarizeVehicles(rows) {
+  const fighterTypesByLoadout = new Map();
+  for (const row of rows) {
+    if (row.kind !== 'fighter' || row.type === 'fighter' || !row.loadout) continue;
+    fighterTypesByLoadout.set(row.loadout, new Set([...(fighterTypesByLoadout.get(row.loadout) ?? []), row.type]));
+  }
+  const vehicles = new Map();
+  for (const row of rows) {
+    // Emptied when its launches turned out to be an SRV's.
+    if (row.type === 'fighter' && row.use_count === 0 && row.crew_use_count === 0) continue;
+    const candidates = row.type === 'fighter' ? [...(fighterTypesByLoadout.get(row.loadout) ?? [])] : [];
+    const type = candidates.length === 1 ? candidates[0] : row.type;
+    const key = `${row.kind}|${type}`;
+    if (!vehicles.has(key)) {
+      vehicles.set(key, {
+        kind: row.kind,
+        name: null,
+        type,
+        loadouts: new Set(),
+        useCount: 0,
+        crewUseCount: 0,
+        lastUsedAt: null,
+      });
+    }
+    const vehicle = vehicles.get(key);
+    vehicle.name ??= type === row.type ? row.name : null;
+    if (row.loadout) vehicle.loadouts.add(row.loadout);
+    vehicle.useCount += row.use_count;
+    vehicle.crewUseCount += row.crew_use_count;
+    if (!vehicle.lastUsedAt || (row.last_used_at && row.last_used_at > vehicle.lastUsedAt)) vehicle.lastUsedAt = row.last_used_at;
+  }
+  return [...vehicles.values()]
+    .map(({ type, loadouts, ...vehicle }) => ({
+      ...vehicle,
+      name: vehicle.name ?? VEHICLE_NAMES[type] ?? (type === 'fighter' ? 'Fighter' : tidyName(type)),
+      loadouts: [...loadouts].sort(),
+    }))
+    .sort((first, second) => first.kind.localeCompare(second.kind) || (second.lastUsedAt ?? '').localeCompare(first.lastUsedAt ?? ''));
+}
+
 const PRE_ENGINEERED_STORED_STATE_KEY = 'preEngineeredStored';
+// Fighter types seen with each ship's loadouts: { "<ship id>|<loadout>": ["independent_fighter"] }.
+const FIGHTER_TYPES_STATE_KEY = 'fighterTypesByLoadout';
+// Vehicles by the ID the game gives each: { "36": { kind: "srv", type: "lander01" } }.
+const VEHICLES_BY_ID_STATE_KEY = 'vehiclesById';
+// The latest launch that didn't say what was launched: { id, loadout, isCrew }, or null.
+const UNKNOWN_LAUNCH_STATE_KEY = 'unknownLaunch';
 
 /** What identifies an engineered module in storage: its item, blueprint and grade. */
 function storedSignature(item, blueprint, level) {
