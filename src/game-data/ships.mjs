@@ -17,11 +17,11 @@ export const SHIP_NAMES = {
   mediumtransport01: 'Lynx Highliner',
 };
 
-/** Fighter and SRV display names by the journal's internal type. */
+/** Fighter and SRV display names by the journal's internal type (the Nomad is launched as an SRV). */
 export const VEHICLE_NAMES = {
   independent_fighter: 'Taipan', federation_fighter: 'F63 Condor', empire_fighter: 'GU-97',
   gdn_hybrid_fighter_v1: 'Trident', gdn_hybrid_fighter_v2: 'Javelin', gdn_hybrid_fighter_v3: 'Lance',
-  testbuggy: 'SRV Scarab', combat_multicrew_srv_01: 'SRV Scorpion',
+  testbuggy: 'SRV Scarab', combat_multicrew_srv_01: 'SRV Scorpion', mev_rhino: 'SRV Rhino', lander01: 'Nomad',
 };
 
 /** A ship type's display name ("type9_military" -> "Type-10 Defender"). */
@@ -32,15 +32,16 @@ export function getShipTypeName(shipType) {
 
 /**
  * What LoadGame reports as the "ship" when the commander logs in somewhere other than their own
- * ship: on foot (a suit), in an SRV or fighter, or riding a transport such as the Nomad (lander01).
- * Suits also have IDs from 4293000000 up.
+ * ship: on foot (a suit), in an SRV or fighter (any in VEHICLE_NAMES, and ones not named yet by
+ * the patterns: "mev_" for the Rhino's kind), or riding a transport. Suits also have IDs from
+ * 4293000000 up.
  */
-const NON_SHIP_TYPE_PATTERN = /suit($|_)|^testbuggy$|_srv_|_fighter($|_)|^lander\d|taxi/;
+const NON_SHIP_TYPE_PATTERN = /suit($|_)|^testbuggy$|_srv_|^mev_|_fighter($|_)|^lander\d|taxi/;
 const FIRST_SUIT_ID = 4293000000;
 
 /** Whether a LoadGame-style Ship/ShipID is one of the commander's own ships. */
 export function isOwnShip(shipType, shipId) {
   const key = normalizeItem(shipType);
-  if (!key || NON_SHIP_TYPE_PATTERN.test(key)) return false;
+  if (!key || VEHICLE_NAMES[key] || NON_SHIP_TYPE_PATTERN.test(key)) return false;
   return !(Number.isInteger(shipId) && shipId >= FIRST_SUIT_ID);
 }

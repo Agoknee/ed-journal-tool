@@ -1,8 +1,9 @@
 import { Router } from 'express';
 import { defineStatModule } from '../define-stat-module.mjs';
 import { getDockedLocation, trackDockingState } from '../docking-state.mjs';
-import { getCommodityDisplayName } from '../commodity-names.mjs';
+import { getCommodityDisplayName, getCommodityKey } from '../commodity-names.mjs';
 import { SqlFilter, addStandardFilters, getCommanderIdFilter, getOrderByClause, getPagination, runPaginatedQuery, sumBy } from '../query-helpers.mjs';
+import { getShownCargoByCommander } from './inventory.mjs';
 
 /**
  * Every mission a commander has taken, from MissionAccepted to its outcome, with extra tracking for
@@ -18,8 +19,8 @@ import { SqlFilter, addStandardFilters, getCommanderIdFilter, getOrderByClause, 
  * faction's unfinished missions against the target. Kills by wingmates can't be seen, so the count
  * is set to the full kill count whenever the game redirects or completes a mission.
  *
- * Cargo missions take their progress from CargoDepot events. The ship's current cargo (Cargo
- * events) is kept so the dashboard can show how much of each commodity is already in the hold.
+ * Cargo missions take their progress from CargoDepot events. How much of each commodity is already
+ * in the hold comes from the inventory module's cargo.
  */
 const LOCATION_EVENTS = ['Location', 'FSDJump', 'CarrierJump'];
 const SYSTEM_STATE_KEY = 'system';
@@ -49,14 +50,14 @@ export default defineStatModule({
   title: 'Missions',
   description: 'Every mission taken, with its outcome, plus massacre kill tracking and cargo mission progress.',
   version: 4,
+  dependsOn: ['inventory'],
   events: [
     'LoadGame', ...LOCATION_EVENTS, 'Docked', 'Undocked', 'Embark', 'Disembark',
     'MissionAccepted', 'MissionRedirected', 'MissionCompleted', 'MissionFailed', 'MissionAbandoned', 'Missions',
-    'Bounty', 'FactionKillBond', 'CargoDepot', 'Cargo',
+    'Bounty', 'FactionKillBond', 'CargoDepot',
   ],
   ownedObjects: [
     { type: 'table', name: 'missions' },
-    { type: 'table', name: 'mission_cargo' },
     { type: 'table', name: 'mission_locations' },
   ],
   schemaSql: `
@@ -108,13 +109,8 @@ export default defineStatModule({
     CREATE INDEX IF NOT EXISTS idx_missions_accepted ON missions(accepted_at);
     CREATE INDEX IF NOT EXISTS idx_missions_target ON missions(commander_id, target_faction);
 
-    CREATE TABLE IF NOT EXISTS mission_cargo (
-      commander_id  INTEGER NOT NULL REFERENCES commanders(id),
-      commodity     TEXT NOT NULL,   -- internal key, as in missions.commodity
-      count         INTEGER NOT NULL,
-      updated_at    TEXT NOT NULL,
-      PRIMARY KEY (commander_id, commodity)
-    );
+    -- The hold's cargo was kept here before the inventory module kept it up to date.
+    DROP TABLE IF EXISTS mission_cargo;
 
     -- Each commander's current system and the factions present there, to show which issuing
     -- factions can be handed missions without travelling.
@@ -172,11 +168,6 @@ export default defineStatModule({
       INSERT INTO mission_locations (commander_id, star_system, system_address, factions, updated_at) VALUES (?, ?, ?, ?, ?)
       ON CONFLICT (commander_id) DO UPDATE SET star_system = excluded.star_system, system_address = excluded.system_address,
         factions = excluded.factions, updated_at = excluded.updated_at
-    `);
-    const deleteCargo = database.prepare('DELETE FROM mission_cargo WHERE commander_id = ?');
-    const insertCargo = database.prepare(`
-      INSERT INTO mission_cargo (commander_id, commodity, count, updated_at) VALUES (?, ?, ?, ?)
-      ON CONFLICT (commander_id, commodity) DO UPDATE SET count = count + excluded.count
     `);
 
     return ({ id: entryId, commanderId, event, timestamp, data }, moduleState) => {
@@ -254,15 +245,6 @@ export default defineStatModule({
         case 'CargoDepot':
           if (data.MissionID && Number.isFinite(data.ItemsDelivered)) {
             updateCargoProgress.run(data.ItemsCollected ?? null, data.ItemsDelivered, commanderId, data.MissionID);
-          }
-          return;
-
-        case 'Cargo':
-          // Without an inventory, Cargo just points at Cargo.json; the SRV's cargo isn't the ship's.
-          if (data.Vessel !== 'Ship' || !Array.isArray(data.Inventory)) return;
-          deleteCargo.run(commanderId);
-          for (const item of data.Inventory) {
-            if (item.Name && item.Count > 0) insertCargo.run(commanderId, getCommodityKey(item.Name), item.Count, timestamp);
           }
           return;
       }
@@ -423,20 +405,23 @@ export default defineStatModule({
     });
 
     // GET /api/stats/missions/cargo?commander=
-    // Open missions that need a commodity (mining, delivery, source), with progress and cargo on hand.
-    router.get('/cargo', (request, response) => {
+    // Open missions that need a commodity (mining, delivery, source), with progress and cargo on hand
+    // (isInCargoExact false when the hold's contents are approximate).
+    router.get('/cargo', async (request, response) => {
       const missions = markPresentFactions(selectOpenMissions(request.query, 'AND missions.commodity IS NOT NULL AND missions.commodity_count > 0')).map((mission) => {
         // Donation missions take credits; their "count" is not cargo.
         const delivered = Math.min(mission.items_delivered ?? 0, mission.commodity_count);
         return { ...mission, delivered, remaining: mission.status === 'redirected' ? 0 : mission.commodity_count - delivered };
       }).filter((mission) => mission.category !== 'donation');
 
-      const commanderId = getCommanderIdFilter(request.query);
-      const cargoRows = database.prepare('SELECT commander_id, commodity, count FROM mission_cargo WHERE (? IS NULL OR commander_id = ?)').all(commanderId, commanderId);
+      // Mission cargo counts too: it's what a delivery mission hands in.
+      const cargoByCommander = await getShownCargoByCommander(database, getCommanderIdFilter(request.query));
       const cargoByKey = new Map();
-      for (const row of cargoRows) {
-        const key = `${row.commander_id}|${row.commodity}`;
-        cargoByKey.set(key, (cargoByKey.get(key) ?? 0) + row.count);
+      for (const [cargoCommanderId, cargo] of cargoByCommander) {
+        for (const item of cargo?.inventory ?? []) {
+          const key = `${cargoCommanderId}|${item.key}`;
+          cargoByKey.set(key, (cargoByKey.get(key) ?? 0) + item.count);
+        }
       }
 
       const commodities = new Map();
@@ -455,6 +440,7 @@ export default defineStatModule({
             delivered: 0,
             remaining: 0,
             inCargo: cargoByKey.get(key) ?? 0,
+            isInCargoExact: cargoByCommander.get(mission.commander_id)?.isExact ?? false,
             reward: 0,
           });
         }
@@ -614,11 +600,6 @@ function getCategory(name) {
 /** Completion events add "_name" to the internal name; accepted ones don't. */
 function stripNameSuffix(name) {
   return name.replace(/_name$/i, '');
-}
-
-/** "$Indite_Name;" or "indite" -> "indite", to match mission commodities with cargo. */
-function getCommodityKey(commodity) {
-  return commodity.replace(/^\$/, '').replace(/_name;$/i, '').toLowerCase();
 }
 
 /** "$MissionUtil_FactionTag_Pirate;" -> "Pirate", for target types without a localised name. */

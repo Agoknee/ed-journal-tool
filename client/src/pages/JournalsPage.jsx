@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { postJson } from '../api.js';
 import DataTable from '../components/DataTable.jsx';
 import FilterBar from '../components/FilterBar.jsx';
 import SearchInput from '../components/SearchInput.jsx';
@@ -13,14 +12,6 @@ const JOURNAL_TOPICS = ['journals', 'stats'];
 const STATUS_TONES = { ok: 'live', pending: 'warning', corrupt: 'danger', duplicate: 'warning' };
 const STATUS_LABELS = { ok: 'parsed', duplicate: 'copy' };
 const NOT_PARSED_REASONS = { pending: 'waiting for commander info' };
-
-const EXAMPLE_QUERIES = [
-  { label: 'Events by Count', query: 'SELECT event, COUNT(*) AS count\nFROM journal_entries\nGROUP BY event\nORDER BY count DESC\nLIMIT 50;' },
-  { label: 'Latest 50 Entries', query: 'SELECT id, timestamp, event, data\nFROM journal_entries\nORDER BY id DESC\nLIMIT 50;' },
-  { label: 'Bounties by Commander', query: "SELECT commanders.name, COUNT(*) AS bounties,\n  SUM(json_extract(data, '$.TotalReward')) AS total_reward\nFROM journal_entries\nJOIN commanders ON commanders.id = journal_entries.commander_id\nWHERE event = 'Bounty'\nGROUP BY commanders.name;" },
-  { label: 'Corrupt Journal Files', query: "SELECT file_name, status_reason, file_size, line_count\nFROM journal_files\nWHERE status = 'corrupt'\nORDER BY sort_key DESC;" },
-  { label: 'Known Carriers', query: 'SELECT * FROM market_directory\nWHERE is_carrier = 1\nORDER BY last_seen DESC;' },
-];
 
 export default function JournalsPage({ commanderFilter }) {
   const [selection, setSelection] = useState(null);
@@ -42,8 +33,6 @@ export default function JournalsPage({ commanderFilter }) {
           <JournalEntriesSection journalFile={selection.journalFile} onClose={() => setSelection(null)} />
         </div>
       )}
-      <SqlConsoleSection />
-      <StatModulesSection />
     </>
   );
 }
@@ -264,142 +253,3 @@ function JournalEntriesSection({ journalFile, onClose }) {
   );
 }
 
-function SqlConsoleSection() {
-  const [queryText, setQueryText] = useState(EXAMPLE_QUERIES[0].query);
-  const [queryResult, setQueryResult] = useState(null);
-  const [queryError, setQueryError] = useState(null);
-  const [isRunning, setIsRunning] = useState(false);
-  const [isSchemaVisible, setIsSchemaVisible] = useState(false);
-  const schemaRequest = useApi(isSchemaVisible ? '/api/sql/schema' : null, {}, []);
-
-  const runQuery = async () => {
-    setIsRunning(true);
-    setQueryError(null);
-    try {
-      setQueryResult(await postJson('/api/sql', { query: queryText }));
-    } catch (error) {
-      setQueryError(error.message);
-      setQueryResult(null);
-    } finally {
-      setIsRunning(false);
-    }
-  };
-
-  const handleKeyDown = (keyEvent) => {
-    if (keyEvent.key === 'Enter' && (keyEvent.ctrlKey || keyEvent.metaKey)) {
-      keyEvent.preventDefault();
-      runQuery();
-    }
-  };
-
-  return (
-    <Section
-      title="SQL Query"
-      description="Runs on a read-only connection. Results are limited to 1,000 rows. Use json_extract(data, '$.Field') to read journal fields."
-      actions={(
-        <>
-          <select value="" onChange={(changeEvent) => changeEvent.target.value && setQueryText(changeEvent.target.value)}>
-            <option value="">Example Queries…</option>
-            {EXAMPLE_QUERIES.map((example) => <option key={example.label} value={example.query}>{example.label}</option>)}
-          </select>
-          <button type="button" onClick={() => setIsSchemaVisible(!isSchemaVisible)}>{isSchemaVisible ? 'Hide' : 'Show'} Schema</button>
-        </>
-      )}
-    >
-      {isSchemaVisible && (
-        <LoadingState requestState={schemaRequest}>
-          {({ tables }) => (
-            <div className="schema-list">
-              {tables.map((table) => (
-                <details key={table.name} className="schema-table">
-                  <summary>{table.name} <span className="muted small">{table.type}</span></summary>
-                  <ul>{table.columns.map((column) => <li key={column.name}>{column.name} <span className="muted">{column.type}</span></li>)}</ul>
-                </details>
-              ))}
-            </div>
-          )}
-        </LoadingState>
-      )}
-      <textarea
-        className="sql-input"
-        spellCheck={false}
-        rows={6}
-        value={queryText}
-        onChange={(changeEvent) => setQueryText(changeEvent.target.value)}
-        onKeyDown={handleKeyDown}
-      />
-      <div className="sql-actions">
-        <button type="button" className="button-primary" onClick={runQuery} disabled={isRunning}>{isRunning ? 'Running…' : 'Run Query'}</button>
-        <span className="muted small">Ctrl+Enter to run</span>
-        {queryResult && (
-          <span className="muted small">
-            {formatNumber(queryResult.rowCount)} rows{queryResult.isTruncated ? ` (truncated to ${formatNumber(queryResult.maxRows)})` : ''} in {queryResult.elapsedMs} ms
-          </span>
-        )}
-      </div>
-      {queryError && <div className="notice notice-error">{queryError}</div>}
-      {queryResult && (
-        <DataTable
-          tableId="journals.queryResults"
-          rowKey="__rowIndex"
-          rows={queryResult.rows.map((rowValues, rowIndex) => ({
-            __rowIndex: rowIndex,
-            ...Object.fromEntries(queryResult.columns.map((columnName, columnIndex) => [columnName, rowValues[columnIndex]])),
-          }))}
-          columns={queryResult.columns.map((columnName) => ({
-            key: columnName,
-            label: columnName,
-            render: (row) => <span className="truncate" title={String(row[columnName] ?? '')}>{row[columnName] === null ? 'NULL' : String(row[columnName])}</span>,
-          }))}
-        />
-      )}
-    </Section>
-  );
-}
-
-function StatModulesSection() {
-  const modulesRequest = useApi('/api/stats', {}, JOURNAL_TOPICS);
-  const [rebuildingModule, setRebuildingModule] = useState(null);
-
-  const rebuild = async (moduleName) => {
-    setRebuildingModule(moduleName ?? 'all');
-    try {
-      await postJson('/api/stats/rebuild', moduleName ? { module: moduleName } : {});
-    } finally {
-      setRebuildingModule(null);
-    }
-  };
-
-  return (
-    <Section
-      title="Stat Modules"
-      description="Each module parses specific journal events into its own tables and only processes new entries."
-      actions={<button type="button" disabled={Boolean(rebuildingModule)} onClick={() => rebuild()}>Rebuild All</button>}
-    >
-      <LoadingState requestState={modulesRequest}>
-        {({ modules }) => (
-          <DataTable
-            tableId="journals.statModules"
-            rowKey="name"
-            rows={[...modules].sort((first, second) => first.title.localeCompare(second.title))}
-            columns={[
-              { key: 'title', label: 'Module', render: (statModule) => <><strong>{statModule.title}</strong><div className="muted small">{statModule.description}</div></> },
-              { key: 'events', label: 'Events', render: (statModule) => <span className="muted small">{statModule.events.join(', ')}</span> },
-              { key: 'lastEntryId', label: 'Processed to entry', align: 'right' },
-              { key: 'updatedAt', label: 'Updated', render: (statModule) => formatRelativeTime(statModule.updatedAt) },
-              {
-                key: 'rebuild',
-                label: '',
-                render: (statModule) => (
-                  <button type="button" disabled={Boolean(rebuildingModule)} onClick={() => rebuild(statModule.name)}>
-                    {rebuildingModule === statModule.name || rebuildingModule === 'all' ? 'Rebuilding…' : 'Rebuild'}
-                  </button>
-                ),
-              },
-            ]}
-          />
-        )}
-      </LoadingState>
-    </Section>
-  );
-}

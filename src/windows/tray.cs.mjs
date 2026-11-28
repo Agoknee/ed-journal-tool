@@ -21,6 +21,9 @@ using System.Windows.Forms;
 
 static class EdjtTray {
   static NotifyIcon tray;
+  // Kept here so the garbage collector can't take it (and its wait for the exit) away.
+  static Process parent;
+  static volatile bool parentExited;
 
   static string Setting(string name) {
     return Environment.GetEnvironmentVariable(name) ?? "";
@@ -79,15 +82,21 @@ static class EdjtTray {
       if (e.Button == MouseButtons.Left) OpenDashboard();
     };
 
-    // Gone with the app, however it ended.
+    // Gone with the app, however it ended. The app's process is opened once and Windows says when
+    // it ends: looking it up every second made a new Process object each time (a handle, and an
+    // object the garbage collector only frees late), so the memory in use kept growing.
+    try {
+      parent = Process.GetProcessById(parentId);
+      parent.Exited += delegate { parentExited = true; };
+      parent.EnableRaisingEvents = true; // fires Exited at once if it already ended
+    } catch (Exception) {
+      return; // already gone, or can't be watched
+    }
+    // Exited comes on another thread; the icon is removed on this one.
     Timer timer = new Timer();
     timer.Interval = 1000;
     timer.Tick += delegate {
-      try {
-        if (Process.GetProcessById(parentId).HasExited) RemoveIcon();
-      } catch (Exception) {
-        RemoveIcon();
-      }
+      if (parentExited) RemoveIcon();
     };
     timer.Start();
 

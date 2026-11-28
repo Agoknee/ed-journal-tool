@@ -101,7 +101,8 @@ export default function FleetSection({ commanderId, picker, focusRequest }) {
                   { key: 'value', label: 'Value', align: 'right', render: (ship) => formatCredits(ship.value) },
                   { key: 'rebuy', label: 'Rebuy', align: 'right', render: (ship) => formatCredits(ship.rebuy) },
                   { key: 'maxJumpRange', label: 'Jump', align: 'right', render: (ship) => (ship.maxJumpRange ? `${ship.maxJumpRange.toFixed(1)} ly` : '—') },
-                  { key: 'cargoCapacity', label: 'Cargo', align: 'right', render: (ship) => (ship.cargoCapacity === null ? '—' : `${formatNumber(ship.cargoCapacity)} t`) },
+                  // What the ship can carry: cargo goes with the commander, so only the current ship has any (Inventory → Cargo).
+                  { key: 'cargoCapacity', label: 'Cargo Capacity', align: 'right', render: (ship) => (ship.cargoCapacity === null ? '—' : `${formatNumber(ship.cargoCapacity)} t`) },
                   {
                     key: 'lastFlownAt',
                     label: 'Last Flown',
@@ -147,8 +148,9 @@ export default function FleetSection({ commanderId, picker, focusRequest }) {
                     columns={[
                       { key: 'kind', label: 'Type', render: (vehicle) => (vehicle.kind === 'srv' ? 'SRV' : 'Fighter') },
                       { key: 'name', label: 'Vehicle' },
-                      { key: 'loadout', label: 'Loadout', render: (vehicle) => vehicle.loadout ?? '—' },
-                      { key: 'useCount', label: 'Launches', align: 'right' },
+                      { key: 'loadouts', label: 'Loadouts', sortValue: (vehicle) => vehicle.loadouts.join(', '), render: (vehicle) => vehicle.loadouts.join(', ') || '—' },
+                      { key: 'useCount', label: 'Your launches', align: 'right' },
+                      { key: 'crewUseCount', label: 'Crew launches', align: 'right', render: (vehicle) => vehicle.crewUseCount || '—' },
                       { key: 'lastUsedAt', label: 'Last used', render: (vehicle) => formatDateTime(vehicle.lastUsedAt) },
                     ]}
                   />
@@ -308,7 +310,7 @@ function ShipLoadout({ ship, commanderId }) {
             <StatCard label="Hull + modules" value={formatCredits((ship.hullValue ?? 0) + (ship.modulesValue ?? 0))} detail={`Hull ${formatCredits(ship.hullValue)}`} />
             <StatCard label="Rebuy" value={formatCredits(ship.rebuy)} />
             <StatCard label="Jump range" value={ship.maxJumpRange ? `${ship.maxJumpRange.toFixed(2)} ly` : '—'} detail="unladen, full tank" />
-            <StatCard label="Cargo" value={`${formatNumber(ship.cargoCapacity ?? 0)} t`} />
+            <StatCard label="Cargo capacity" value={`${formatNumber(ship.cargoCapacity ?? 0)} t`} />
             <StatCard label="Fuel tank" value={ship.fuelCapacity ? `${formatNumber(ship.fuelCapacity)} t` : '—'} />
             <StatCard label="Mass" value={ship.unladenMass ? `${formatNumber(Math.round(ship.unladenMass))} t` : '—'} detail="unladen" />
           </StatGrid>

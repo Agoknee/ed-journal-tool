@@ -110,7 +110,12 @@ const PAGES = [
     ],
   },
   { id: 'chat', label: 'Chat', component: ChatPage },
-  { id: 'settings', label: 'Settings', component: SettingsPage, subSections: [{ label: 'Password' }, { label: 'Database', targetId: 'settings-database' }] },
+  { id: 'settings', label: 'Settings', component: SettingsPage, subSections: [
+    { label: 'Password' },
+    { label: 'Database', targetId: 'settings-database' },
+    { label: 'SQL Query', targetId: 'settings-sql' },
+    { label: 'Stat Modules', targetId: 'settings-stat-modules' },
+  ] },
   // Opened from the connection status at the bottom of the sidebar instead of the nav.
   { id: 'journals', label: 'Journals', component: JournalsPage, isHiddenFromNav: true },
 ];
@@ -448,7 +453,7 @@ function ConnectionStatus({ activeJournalCount, isActive }) {
   const { statusTone, statusText } = useConnectionState(activeJournalCount);
 
   return (
-    <a href="#/journals" className={isActive ? 'connection-status connection-status-active' : 'connection-status'} title="Show journals">
+    <a href="#/journals" className={isActive ? 'connection-status connection-status-active' : 'connection-status'} title="Show Journal Details">
       <span className={`status-dot status-dot-${statusTone}`} />
       <div>
         <div>{statusText}</div>

@@ -7,10 +7,10 @@ import { formatCredits, formatDateTime, formatNumber } from '../../format.js';
 
 const INVENTORY_TABS = [
   { id: 'materials', label: 'Materials' },
-  { id: 'locker', label: 'Ship locker' },
+  { id: 'locker', label: 'Ship Locker' },
   { id: 'backpack', label: 'Backpack' },
   { id: 'cargo', label: 'Cargo' },
-  { id: 'suits', label: 'Suits & weapons' },
+  { id: 'suits', label: 'Suits & Weapons' },
 ];
 const MATERIAL_CATEGORIES = [
   { key: 'raw', label: 'Raw' },
@@ -203,6 +203,12 @@ function CargoTab({ cargo, updatedAt }) {
   return (
     <>
       <Snapshot updatedAt={updatedAt} />
+      {cargo && !cargo.isExact && (
+        <p className="muted small">
+          Approximate: these are worked out from journal events, as the game’s own list of the hold isn’t available. The total ({formatNumber(cargo.count)} t) is the
+          game’s; the list is exact again after the game’s next one (at the latest, at login).
+        </p>
+      )}
       <DataTable
         tableId="commanders.cargo"
         rowKey="rowKey"

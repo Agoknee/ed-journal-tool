@@ -5,8 +5,8 @@ import { useApi } from '../../hooks/use-api.js';
 import { formatDateTime, formatNumber, formatSystemName } from '../../format.js';
 
 const ENGINEER_FILTERS = [
-  { id: 'ship', label: 'Ship engineers' },
-  { id: 'onFoot', label: 'On-foot engineers' },
+  { id: 'ship', label: 'Ship Engineers' },
+  { id: 'onFoot', label: 'On-Foot Engineers' },
   { id: 'all', label: 'All' },
 ];
 const PROGRESS_ORDER = { Unlocked: 0, Acquainted: 1, Invited: 2, Known: 3, Barred: 4 };

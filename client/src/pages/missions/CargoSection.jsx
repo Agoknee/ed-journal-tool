@@ -14,7 +14,7 @@ export function CargoSection({ commanderFilter }) {
     <Section
       id="missions-cargo"
       title="Mining & Cargo"
-      description="Open missions that need a commodity, with what’s been delivered and what’s already in the hold (from the latest cargo update)."
+      description="Open missions that need a commodity, with what’s been delivered and what’s in the hold now."
       actions={(
         <label className="checkbox">
           <input type="checkbox" checked={showAllTypes} onChange={(changeEvent) => setShowAllTypes(changeEvent.target.checked)} />
@@ -51,16 +51,22 @@ export function CargoSection({ commanderFilter }) {
                     ),
                   },
                   { key: 'remaining', label: 'Remaining', align: 'right', render: (row) => `${formatNumber(row.remaining)} t` },
-                  { key: 'inCargo', label: 'In Hold', align: 'right', render: (row) => (row.inCargo ? `${formatNumber(row.inCargo)} t` : <span className="muted">—</span>) },
+                  { key: 'inCargo', label: 'In Hold', align: 'right', render: renderInHold },
                   {
                     key: 'stillToFind',
                     label: 'Still Needed',
                     align: 'right',
-                    render: (row) => (row.stillToFind ? <strong>{formatNumber(row.stillToFind)} t</strong> : <Badge tone="live">Have enough</Badge>),
+                    render: (row) => {
+                      if (row.stillToFind) return <strong title={row.isInCargoExact ? undefined : APPROXIMATE_TITLE}>{row.isInCargoExact ? '' : '≈ '}{formatNumber(row.stillToFind)} t</strong>;
+                      return row.isInCargoExact ? <Badge tone="live">Have enough</Badge> : <Badge tone="live" title={APPROXIMATE_TITLE}>Probably enough</Badge>;
+                    },
                   },
                   { key: 'reward', label: 'Reward', align: 'right', render: (row) => <span title={formatFullCredits(row.reward)}>{formatCredits(row.reward)}</span> },
                 ]}
               />
+              {commodities.some((commodity) => !commodity.isInCargoExact) && (
+                <p className="muted small">≈ {APPROXIMATE_TITLE}</p>
+              )}
               <h3 className="subheading">Missions</h3>
               <DataTable
                 tableId="missions.cargoMissions"
@@ -98,6 +104,13 @@ export function CargoSection({ commanderFilter }) {
       </LoadingState>
     </Section>
   );
+}
+
+const APPROXIMATE_TITLE = 'Approximate: worked out from journal events, as the game’s own list of the hold isn’t available. It’s exact again after the next one (at the latest, at login).';
+
+function renderInHold(row) {
+  if (row.isInCargoExact) return row.inCargo ? `${formatNumber(row.inCargo)} t` : <span className="muted">—</span>;
+  return <span title={APPROXIMATE_TITLE}>≈ {formatNumber(row.inCargo)} t</span>;
 }
 
 /** The server's commodity totals, limited to the commodities of the missions shown. */
