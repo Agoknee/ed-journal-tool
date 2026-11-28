@@ -27,6 +27,8 @@ const TRAY_DIRECTORY = path.join(dataDirectoryPath, 'tray');
 const TRAY_PROGRAM_PATH = path.join(TRAY_DIRECTORY, 'edjt-tray.exe');
 const TRAY_ICON_PATH = path.join(TRAY_DIRECTORY, 'edjt.ico');
 const TRAY_STAMP_PATH = path.join(TRAY_DIRECTORY, 'edjt-tray.stamp');
+/** How much of the tray program's error output is kept (for the message when it closes). */
+const MAX_ERROR_OUTPUT_CHARACTERS = 4096;
 
 /**
  * The tray program, compiled when it's missing or its source or icon changed.
@@ -129,7 +131,8 @@ export async function startTrayIcon({ title, dashboardUrl, logPath = null, iconP
       onQuit();
     }
   });
-  trayProcess.stderr.on('data', (chunk) => { errorOutput += chunk; });
+  // Only its first line is shown, so a program that keeps writing errors isn't kept in memory.
+  trayProcess.stderr.on('data', (chunk) => { if (errorOutput.length < MAX_ERROR_OUTPUT_CHARACTERS) errorOutput += chunk; });
   trayProcess.on('error', (error) => {
     logger.warn(`Couldn't show the tray icon: ${error.message}`);
     onFailure();
