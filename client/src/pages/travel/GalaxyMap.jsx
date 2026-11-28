@@ -211,6 +211,7 @@ function Legend({ colorMode, commanders }) {
         <li key={item.label}><span className="galaxy-legend-swatch" style={{ background: item.color, boxShadow: `0 0 8px ${item.color}` }} />{item.label}</li>
       ))}
       <li className="galaxy-legend-hint">Stars are coloured by class · double-click one to fly there</li>
+      <li className="galaxy-legend-hint">Alt + right-drag moves above or below the galactic plane</li>
     </ul>
   );
 }
