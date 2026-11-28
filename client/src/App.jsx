@@ -448,7 +448,7 @@ function ConnectionStatus({ activeJournalCount, isActive }) {
   const { statusTone, statusText } = useConnectionState(activeJournalCount);
 
   return (
-    <a href="#/journals" className={isActive ? 'connection-status connection-status-active' : 'connection-status'} title="Show journals">
+    <a href="#/journals" className={isActive ? 'connection-status connection-status-active' : 'connection-status'} title="Show Journal Details">
       <span className={`status-dot status-dot-${statusTone}`} />
       <div>
         <div>{statusText}</div>

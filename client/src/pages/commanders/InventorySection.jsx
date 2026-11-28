@@ -7,10 +7,10 @@ import { formatCredits, formatDateTime, formatNumber } from '../../format.js';
 
 const INVENTORY_TABS = [
   { id: 'materials', label: 'Materials' },
-  { id: 'locker', label: 'Ship locker' },
+  { id: 'locker', label: 'Ship Locker' },
   { id: 'backpack', label: 'Backpack' },
   { id: 'cargo', label: 'Cargo' },
-  { id: 'suits', label: 'Suits & weapons' },
+  { id: 'suits', label: 'Suits & Weapons' },
 ];
 const MATERIAL_CATEGORIES = [
   { key: 'raw', label: 'Raw' },
