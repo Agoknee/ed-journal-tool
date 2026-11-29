@@ -171,6 +171,26 @@ test('Inara: a session becomes one batch of Inara events, with the header Inara 
   }
 });
 
+test('Inara: materials picked up after session start are sent, up to the grade’s cap', async () => {
+  const setup = await createInaraFixture();
+  try {
+    await setup.start();
+    const [fileheader, commander, loadGame] = sessionStart('2026-01-01T01:00:00Z');
+    await setup.play([
+      // The game's order: Materials comes before LoadGame.
+      fileheader, commander,
+      event('Materials', { Raw: [], Manufactured: [{ Name: 'improvisedcomponents', Name_Localised: 'Improvised Components', Count: 90 }], Encoded: [] }, '2026-01-01T01:00:00Z'),
+      loadGame,
+      ...['01:00:10', '01:00:20', '01:00:30', '01:00:40'].map((time) => event('MaterialCollected', { Category: 'Manufactured', Name: 'improvisedcomponents', Count: 3 }, `2026-01-01T${time}Z`)),
+    ]);
+    await setup.sendAll();
+    const lists = setup.sentEvents().filter((inaraEvent) => inaraEvent.eventName === 'setCommanderInventoryMaterials').map((inaraEvent) => inaraEvent.eventData);
+    assert.deepEqual(lists, [[{ itemName: 'improvisedcomponents', itemCount: 100 }]], 'the newest list, capped at 100 for grade 5');
+  } finally {
+    await setup.close();
+  }
+});
+
 test('Inara: nothing from a beta or while crewing on someone else’s ship, and unchanged lists aren’t sent again', async () => {
   const setup = await createInaraFixture();
   try {
