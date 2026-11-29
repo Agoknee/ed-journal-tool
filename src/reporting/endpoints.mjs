@@ -20,6 +20,13 @@ export const LIVE_ENDPOINTS = Object.freeze({
 
 export const EDDN_USES_TEST_SCHEMAS = false;
 
+/**
+ * Inara's isBeingDeveloped flag, which Inara asks for while an app is developed and tested (it
+ * makes global events such as community goals do nothing). Set to false once EDJT's Inara events
+ * have been checked with real commanders (docs/data-networks.md).
+ */
+export const INARA_IS_BEING_DEVELOPED = true;
+
 export const MOCK_REPORTING_PORT = 4268;
 
 /** The stand-ins' addresses on a port (tests start their own on a free one). */
@@ -35,9 +42,9 @@ export function mockEndpoints(port = MOCK_REPORTING_PORT) {
 
 /**
  * @param {{ useMocks: boolean }} options  useMocks: --mock-reporting
- * @returns {{ eddn: string, inara: string, edsm: string, edsmDiscard: string, eddnTestSchemas: boolean, isMock: boolean }}
+ * @returns {{ eddn: string, inara: string, edsm: string, edsmDiscard: string, eddnTestSchemas: boolean, inaraIsBeingDeveloped: boolean, isMock: boolean }}
  */
 export function reportingEndpoints({ useMocks }) {
-  if (useMocks) return { ...mockEndpoints(), eddnTestSchemas: true, isMock: true };
-  return { ...LIVE_ENDPOINTS, eddnTestSchemas: EDDN_USES_TEST_SCHEMAS, isMock: false };
+  if (useMocks) return { ...mockEndpoints(), eddnTestSchemas: true, inaraIsBeingDeveloped: true, isMock: true };
+  return { ...LIVE_ENDPOINTS, eddnTestSchemas: EDDN_USES_TEST_SCHEMAS, inaraIsBeingDeveloped: INARA_IS_BEING_DEVELOPED, isMock: false };
 }
