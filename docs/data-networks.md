@@ -1,6 +1,6 @@
 # Sending journal data to EDDN, EDSM, Inara and others: research notes
 
-Research from 2026-11-25 into what EDJT would need in order to send journal data to the Elite Dangerous data networks. It covers each network's rules, how to avoid overloading their servers, and how existing tools let users hold data back. Nothing here is built yet.
+Research from 2026-11-25 (last updated 2026-11-28) into what EDJT would need in order to send journal data to the Elite Dangerous data networks. It covers each network's rules, how to avoid overloading their servers, and how existing tools let users hold data back. Nothing here is built yet.
 
 How much to trust each part:
 - **EDDN and Inara:** read from their own documentation. EDDN's signing comes from its live server, the status page and other apps' source code, because the public repository doesn't show it. Inara ignoring EDDN data from unapproved apps comes from its operator's forum posts.
@@ -26,7 +26,7 @@ Rules every network shares:
 | | EDDN | EDSM | Inara |
 |---|---|---|---|
 | Endpoint | `POST https://eddn.edcd.io:4430/upload/`. JSON. HTTP/1.1 only. Trailing `/` required | `POST https://www.edsm.net/api-journal-v1`, JSON body or form fields | `POST https://inara.cz/inapi/v1/`, JSON, not compressed |
-| Sign-up | None needed today. Some apps now sign uploads with a key EDDN issues; see [Signing](#signing). Use `/test` schemas while developing. Questions go to the `#eddn` channel on the EDCD Discord | No app registration. Each commander needs an EDSM name and API key | **The app name must be approved by Inara's owner first.** Each commander needs a personal key. Inara also ignores EDDN data from apps it hasn't approved |
+| Sign-up | None needed today. Some apps now sign uploads with a key EDDN issues; see [Signing](#signing). Use `/test` schemas while developing. Questions go to the `#eddn` channel on the EDCD Discord | No app registration. Each commander needs an EDSM name and API key | The app name must be approved by Inara's owner first. **`ED Journal Tool` was approved by 2026-11-28.** Each commander needs a personal key. Inara also ignores EDDN data from apps it hasn't approved |
 | Batching | One message per request | A JSON array of events. EDDiscovery sends up to 200 | One request holds many events |
 | Pacing | No stated limit. Wait **at least 1 minute** before any retry | Follow the `X-Rate-Limit-Remaining` and `X-Rate-Limit-Reset` headers | "be polite". EDMC sends at most once every 35 s |
 | Old data | Each listener decides what's too old; senders have no limit | Backfilling is accepted | **Event timestamps must be no older than 30 days** |
@@ -419,6 +419,8 @@ Sources: [developer guide](https://inara.cz/elite/inara-api-devguide/), [overvie
 - Inara suggests a second Inara account for testing.
 
 ### Getting approved
+**Done:** Inara approved `ED Journal Tool` as an API app name by 2026-11-28. Whether that also covers EDJT's EDDN data (see [EDDN data on Inara](#eddn-data-on-inara)) isn't recorded here.
+
 The developer guide says "please, let me know your app name/identifier you will be using, as it needs to be white-listed first". Its "let me know" link goes to the profile of CMDR Artie, who runs Inara: https://inara.cz/elite/cmdr/1/. **Signed in to Inara, use the button on that page to send Artie a private message.** The button doesn't show to automated fetches, which aren't signed in.
 
 Other ways to reach Inara:
@@ -677,59 +679,105 @@ The stats modules could use these too, for display names.
 - **BGS and squadron work:** kept private by tools that share nothing unless asked. No evidence found of squadrons telling members to turn EDDN off.
 - **New personal fields:** EDMC added per-field kill switches so that new sensitive keys can be blocked (issue #1187).
 
-## Ideas for EDJT
+## Plan for EDJT
 
-EDJT already keeps every entry with its commander, `game_version` and `is_odyssey`. That's more history than any of these tools has to work from.
+Agreed 2026-11-28. EDJT already keeps every entry with its commander, `game_version` and `is_odyssey`, which is more history than any of these tools has to work from. When each part is built, its decisions move to `docs/decisions.md` and what users need to know goes in the README.
 
-1. **Only send what's new.**
-   - A first run or a re-read must never upload history.
-   - EDSM backfill could be an explicit "send from date" action, like EDDiscovery's.
-   - Inara can't take events over 30 days old.
-2. **An outbox table**, one row per entry and network, with a state:
-   - `pending`
-   - `held` (with the reason)
-   - `sent`
-   - `skipped` (never send, with the reason)
-   - `failed` (with the HTTP code)
+### Decided
+- **Services:** EDDN first, then Inara, then EDSM. Not EDAstro or Canonn. All reporting is off by default, for every commander and service.
+- **Names:** `ED Journal Tool` as EDDN's `softwareName` and Inara's `appName`. Inara approved it by 2026-11-28, and we assume that covers EDJT's EDDN data too. Check once EDJT sends to live EDDN: Inara's market data should update from it.
+- **What gets sent:**
+  - Each service and commander gets a starting point when reporting is turned on. Nothing before it is ever sent.
+  - Entries from while EDJT was closed (timestamped before EDJT started) wait until the user chooses **send** or **discard**. The prompt shows how old the oldest one is.
+  - Market data is never sent in a catch-up, and nothing over 30 days old goes to Inara.
+  - Inara and EDSM send oldest first. Newer events for that commander wait until the catch-up is settled, because an older whole-list update sent late to Inara (materials, cargo, loadout, stored modules) could undo a newer one. EDDN carries on live meanwhile.
+  - EDSM backfill ("send from a date") is left for later.
+- **Pausing:**
+  - Per commander, kept across restarts, until unpaused.
+  - Three choices: **exploration**, **market**, or **everything**. "Everything" also covers location, the flight log and the commander profile.
+    - Exploration: Scan, FSS events, SAASignalsFound, CodexEntry, ScanBaryCentre, NavBeaconScan and ScanOrganic.
+    - Market: commodity, outfitting, shipyard and fleet carrier materials.
+  - While paused, market data is thrown away, not held. Other data is held, and on unpausing the user chooses **send** or **discard**. Inara's 30-day limit still applies.
+  - Holding exploration data until it's sold isn't in the first version. The held state carries a reason, so "until sold" can be added later as another reason.
+- **Where it shows:**
+  - A small reporting icon in each commander card's header: green when sending, amber when paused, red on an error. Clicking it opens a menu with the pause choices and how much is waiting.
+  - A dashboard banner while anything is paused, waiting on a catch-up decision, or failing.
+- **Settings page:**
+  - A Reporting section, set per commander. Commander names only are shown; settings are stored under each commander's Frontier ID.
+  - A switch per service. Inara needs an API key. EDSM needs the commander's EDSM name and an API key.
+  - Keys and service settings can only be changed on the computer running EDJT, as with the password. Pausing works from any device.
+  - A saved key is never shown again: only "set", with "replace" and "remove".
+  - A note not to turn on a service that another tool, such as EDMC, already sends to for that commander, so events aren't sent twice.
+- **Storing keys** (documented in the README):
+  - **Windows:** encrypted with Windows' protected storage (DPAPI) through PowerShell. There are no prompts, and only the same Windows user on the same computer can decrypt them.
+  - **Linux:** encrypted with a key file outside the data folder (`$XDG_CONFIG_HOME/edjt/`, usually `~/.config/edjt/`), readable only by the user. No keyring.
+  - Copying `settings.json` and the database to another computer keeps everything working except reporting, which asks for the keys again.
+  - For comparison: EDMC, EDDiscovery and EDDI all store keys unencrypted.
+- **Fixed checks**, before any user setting:
+  - Beta data goes to EDDN's `/test` schemas only, never to Inara or EDSM.
+  - Legacy data never goes to Inara or EDSM.
+  - Nothing goes to Inara or EDSM while crewing on someone else's ship.
+  - Location fields are only added after the `SystemAddress` check.
+  - EDDN fields are kept by allow-list.
+  - `softwareVersion` follows EDJT's version, which is raised for every release anyway.
+- **Pacing:**
+  - **EDDN:** one message at a time over one kept-alive connection. Retries wait at least 60 s; 400 and 426 are never retried.
+  - **Inara:** at most one request every 35 s, with repeats collapsed.
+  - **EDSM:** batches of up to 200, following its rate-limit headers and discard list. Stop for a commander on 201–203, and for everyone on 205.
+  - Every request has a User-Agent naming EDJT and its version.
+- **Testing without real services:**
+  - Tests and development builds (`npm start`) send to local mock servers for Inara and EDSM, which record what they receive.
+  - EDDN gets a local capture server in tests. Development builds may use the real gateway, always on `/test`.
+  - Release builds use the real addresses. There's no user setting for addresses, or to force `/test`.
+- **Off-switch:**
+  - A `killswitches.json` file on its own protected branch of the repository, read from `raw.githubusercontent.com`. Its ruleset blocks deleting the branch and force-pushing. It's kept beside `main.json` in `.github/rulesets/` and listed in the README's setup steps.
+  - Entries cover version ranges, and can turn off a service, an event or a field.
+  - EDJT re-reads the file every hour. If it can't be read, nothing is blocked.
+- **Update check (separate task, done first):**
+  - Hourly, through GitHub's "latest release" API, which ignores draft releases.
+  - A setting turns it off.
+  - It shares its "check GitHub hourly" code with the off-switch.
+  - Both outside calls are documented in the README.
 
-   It survives restarts, holds backoff and the never-retry codes, and the dashboard can show it.
-   - Build the message when the event arrives, while the tracked location is right.
-   - Check the user's rules again when it's sent.
-3. **Rules per commander, per network and per category.** Each rule is **send**, **hold** or **never**.
-   - Example categories: exploration scans, location and jumps, station and market data, carrier, missions and combat (Inara).
-   - A per-commander **pause** covers "not right now".
-4. **When held data gets released:**
-   - On docking, as EDMC does.
-   - After a set delay (EDMC issue #1106).
-   - By hand from the dashboard.
-   - **When that system's data is sold.** `SellExplorationData` and `MultiSellExplorationData` list the systems sold, so EDJT can release exactly those. No other tool does this.
+### Build order
+1. **Update check**, with the shared hourly GitHub module.
+2. **Reporting foundations:**
+   - The outbox table: one row per message, with service, commander, category, event time, the built message, state (`pending`, `held` with a reason, `sent`, `skipped` with a reason, `failed` with the HTTP status), attempts and next try. Messages never contain keys; those are added when sending.
+   - Starting points and catch-up.
+   - Pausing.
+   - Key storage.
+   - Settings page section, commander-card icon and banner.
+   - The off-switch and its ruleset.
+   - Mock servers.
+3. **EDDN**, validated in stages (below).
+4. **Inara**, against the mock server, then the test Inara account (created 2026-11-28), then real commanders.
+5. **EDSM**, against the mock server only, until that's fully validated.
 
-   Two more cases to decide:
-   - If the commander dies before selling, the data is lost in game. Offer to release it or throw it away.
-   - Market, outfitting and shipyard data goes stale. If it's held, drop it rather than send it late.
-5. **Fixed checks that run before any user rule:**
-   - Beta goes to `/test` or nothing.
-   - Legacy never goes to Inara or EDSM.
-   - Nothing to EDSM or Inara while in multicrew.
-   - Location fields are only added after the `SystemAddress` check.
-   - Fields are kept by allow-list.
-   - `softwareVersion` is raised when message content changes.
-6. **Pacing:**
-   - **EDDN:** one message at a time over one kept-alive connection (the server allows 50 per IP, shared with other tools). Back off from at least 60 s. Never retry 400 or 426.
-   - **EDSM:** batch and follow the rate-limit headers. Stop for a commander on 201–203, and for everyone on 205 (blacklisted).
-   - **Inara:** one request every 30–60 s at most, with repeats collapsed.
-   - **All:** a User-Agent naming EDJT and its version.
-7. **A way to switch sending off remotely**, like EDMC's kill switches.
-   - A small JSON file in the repo, with version ranges, that can turn off a network, an event or a field.
-   - Fail open: a missing file blocks nothing.
-8. **Signing, if EDDN asks for it:**
-   - Keep the key in a GitHub Actions secret, added only to release builds.
-   - Builds without a key, and runs from source, send unsigned.
-   - Treat a 403 from EDDN as "signing problem": stop sending to EDDN and tell the user, rather than retrying.
-9. **A setting for each network's upload address**, like EDMC's `eddn_url`. Tests and local checks point it at a capture server, and EDDN uploads can be forced onto `/test` schemas until EDJT's messages are trusted.
-10. **Before writing code:**
-   - Ask Inara to approve the app name, and the EDDN `softwareName` along with it.
-   - Ask the [questions for `#eddn`](#questions-for-eddn).
-   - Read each EDDN schema README for the events EDJT will send.
+### Moving EDDN from `/test` to live
+- **Stage 0: automated, no network.**
+  - Tests drive the real ingester with journal fixtures and send to a local capture server.
+  - Each captured message is checked against EDDN's JSON schemas (`live`, `master`, and `develop` for ScanOrganic), copied into the test fixtures, using a development-only validator.
+  - Tests cover:
+    - Only allowed fields are kept, and no personal fields leak.
+    - A message is dropped when its `SystemAddress` doesn't match the tracked system.
+    - Beta data goes to `/test`, and nothing is sent in multicrew.
+    - `odyssey` and `horizons` are only included when known.
+    - One connection is reused.
+    - Retry rules.
+    - Pausing and catch-up.
+  - **Exit:** all green in CI.
+- **Stage 1: compare with EDMC.**
+  - Point EDMC's EDDN address at EDJT's capture server during normal play, so EDJT records EDMC's messages alongside its own.
+  - A script compares the two for the same events. Every difference is explained, or fixed in EDJT.
+  - **Exit:** no unexplained differences.
+- **Stage 2: `/test` on the real gateway.**
+  - A couple of weeks of normal play, covering every event type EDJT sends.
+  - `ED Journal Tool` shows on EDDN's status page under the `/test` schemas, with no failures or warnings.
+  - A development script listening on EDDN (based on EDDN's NodeJS example) shows what listeners receive.
+  - Optionally, messages go through eddn-validator.
+  - **Exit:** every event type seen, zero failures.
+- **Stage 3: live.**
+  - A release switches release builds to the live schemas. Development builds stay on `/test`.
+  - Check Inara's market data updates.
 
-These would be decisions that span files, so they belong in `docs/decisions.md` once a direction is picked.
+Asking in `#eddn` isn't required at any stage. Developers.md only points there for questions.
