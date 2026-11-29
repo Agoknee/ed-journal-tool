@@ -419,7 +419,7 @@ Sources: [developer guide](https://inara.cz/elite/inara-api-devguide/), [overvie
 - Inara suggests a second Inara account for testing.
 
 ### Getting approved
-**Done:** Inara approved `ED Journal Tool` as an API app name by 2026-11-28. Whether that also covers EDJT's EDDN data (see [EDDN data on Inara](#eddn-data-on-inara)) isn't recorded here.
+**Done:** Inara approved `ED Journal Tool` as an API app name by 2026-11-28. That doesn't cover EDJT's EDDN data (see [EDDN data on Inara](#eddn-data-on-inara)): on 2026-11-29 EDJT's first live market message (Veach Hub in Atins, 15:30:18 UTC) reached Ardent, which doesn't filter, but Inara's market for that station didn't update. The EDDN whitelist has to be asked for separately.
 
 The developer guide says "please, let me know your app name/identifier you will be using, as it needs to be white-listed first". Its "let me know" link goes to the profile of CMDR Artie, who runs Inara: https://inara.cz/elite/cmdr/1/. **Signed in to Inara, use the button on that page to send Artie a private message.** The button doesn't show to automated fetches, which aren't signed in.
 
@@ -685,7 +685,7 @@ Agreed 2026-11-28. EDJT already keeps every entry with its commander, `game_vers
 
 ### Decided
 - **Services:** EDDN first, then Inara, then EDSM. Not EDAstro or Canonn. All reporting is off by default, for every commander and service.
-- **Names:** `ED Journal Tool` as EDDN's `softwareName` and Inara's `appName`. Inara approved it by 2026-11-28, and we assume that covers EDJT's EDDN data too. Check once EDJT sends to live EDDN: Inara's market data should update from it.
+- **Names:** `ED Journal Tool` as EDDN's `softwareName` and Inara's `appName`. Inara approved it by 2026-11-28. That approval turned out not to cover EDJT's EDDN data (2026-11-29, see [Getting approved](#getting-approved)), so Inara has to whitelist it for EDDN too.
 - **What gets sent:**
   - Each service and commander gets a starting point when reporting is turned on. Nothing before it is ever sent.
   - Entries from while EDJT was closed (timestamped before EDJT started) wait until the user chooses **send** or **discard**. The prompt shows how old the oldest one is.
