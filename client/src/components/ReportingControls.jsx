@@ -141,7 +141,7 @@ export function ReportingPanel({ reporting, commander, showSettingsLink = true }
       </div>
       {isBusy && <p className="muted small">Saving…</p>}
       {error && <div className="notice notice-error">{error}</div>}
-      {showSettingsLink && <p className="muted small"><a href="#/settings">Reporting settings</a></p>}
+      {showSettingsLink && <p className="muted small reporting-settings-link"><a href="#/settings">Reporting settings</a></p>}
     </div>
   );
 }
