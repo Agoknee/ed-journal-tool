@@ -770,7 +770,9 @@ Agreed 2026-11-28. EDJT already keeps every entry with its commander, `game_vers
      - 202 "the near-neutral status just wasn't stored" for minor faction reputations of about 0. EDMC doesn't show that one either.
      - 204 "Some errors in the loadout appeared (unknown modules, wrong or incomplete properties, etc.)" for a Caspian Explorer with new modules (`int_hyperdrive_overcharge_size8_class5_overchargebooster_mkii`, `int_engine_size7_class5_gravityoptimised_mkii`) and cosmetic slots. EDMC sends every module the same way.
      - The 8 ShipLocker events in the session became one locker update.
-   - Not exercised yet: missions, landings, materials and cargo changing, buying or swapping ships, combat, carrier jumps.
+   - Later the same day (83 events in 18 requests, all accepted): a mission taken and handed in (with its donation and faction effects), a landing, cargo bought and sold, and a ship swap (the old ship stored at the station, the new one current).
+   - Found: materials picked up during the session were never sent. LoadGame reset the session's materials, and the game writes Materials before LoadGame. Fixed (a session now starts at Commander), with counts capped at each grade's limit.
+   - Not seen in these sessions: combat (deaths, interdictions, commander kills), carrier jumps, buying or selling a ship, rank promotions.
 5. **EDSM**, against the mock server only, until that's fully validated.
 
 ### Moving EDDN from `/test` to live
