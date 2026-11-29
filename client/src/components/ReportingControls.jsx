@@ -91,14 +91,19 @@ export function ReportingPanel({ reporting, commander, showSettingsLink = true }
   const pausedCategories = new Set(commander.paused);
   return (
     <div className="reporting-panel" role="group" aria-label={`Reporting for CMDR ${commander.name}`}>
-      <ul className="reporting-services">
-        {services.map((service) => (
-          <li key={service.name}>
-            <strong>{service.title}</strong>{' '}
-            <span className={service.error || service.stoppedReason ? 'text-danger' : 'muted'}>{describeService(service)}</span>
-          </li>
-        ))}
-      </ul>
+      <div className="reporting-panel-top">
+        <ul className="reporting-services">
+          {services.map((service) => (
+            <li key={service.name}>
+              <strong>{service.title}</strong>{' '}
+              <span className={service.error || service.stoppedReason ? 'text-danger' : 'muted'}>{describeService(service)}</span>
+            </li>
+          ))}
+        </ul>
+        {pausedCategories.size < 3 && (
+          <button type="button" className="reporting-pause-all" disabled={isBusy} onClick={() => run(`${commander.id}/pause`, { categories: Object.keys(CATEGORY_LABELS) })}>Pause Everything</button>
+        )}
+      </div>
 
       {commander.catchUp.count > 0 && (
         <div className="reporting-panel-block">
@@ -133,11 +138,6 @@ export function ReportingPanel({ reporting, commander, showSettingsLink = true }
             </div>
           );
         })}
-        {pausedCategories.size < 3 && (
-          <div className="settings-actions">
-            <button type="button" disabled={isBusy} onClick={() => run(`${commander.id}/pause`, { categories: Object.keys(CATEGORY_LABELS) })}>Pause Everything</button>
-          </div>
-        )}
       </div>
       {isBusy && <p className="muted small">Saving…</p>}
       {error && <div className="notice notice-error">{error}</div>}

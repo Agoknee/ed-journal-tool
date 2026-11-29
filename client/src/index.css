@@ -313,6 +313,14 @@ button.last-tick:hover { border-color: var(--color-border); }
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 }
 .reporting-panel { text-align: left; font-size: 0.9rem; }
+.reporting-panel-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.reporting-panel-top .reporting-services { flex: 1; }
+.reporting-panel .reporting-pause-all { flex-shrink: 0; font-size: 0.8rem; padding: 2px 8px; }
+/* On a narrow screen the button can be anywhere across the card, so the panel is placed on the
+   screen instead of beside it, where its left edge would go off the side. */
+@media (max-width: 860px) {
+  .reporting-popover { position: fixed; left: 12px; right: 12px; top: 50%; transform: translateY(-50%); width: auto; max-height: 80vh; overflow-y: auto; }
+}
 .reporting-pause-button { display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; padding: 2px 8px; }
 .reporting-panel p { margin: 0 0 8px; }
 .reporting-panel .reporting-settings-link { margin: 8px 0 0; text-align: right; }
