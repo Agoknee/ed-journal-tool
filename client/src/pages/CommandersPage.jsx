@@ -10,6 +10,7 @@ import {
   formatSystemName,
 } from '../format.js';
 import { ReportingStatusButton } from '../components/ReportingControls.jsx';
+import { hasReportingTurnedOn, useReporting } from '../hooks/use-reporting.js';
 import CreditsSection from './commanders/CreditsSection.jsx';
 import EngineersSection from './commanders/EngineersSection.jsx';
 import FleetSection from './commanders/FleetSection.jsx';
@@ -151,6 +152,7 @@ function CommanderCard({ profile, location, onShowShip, onShowCredits }) {
   const currentShip = summary.currentShip;
   const ranks = profile.rank_names ?? {};
   const isOnline = profile.active_journal_count > 0;
+  const showsReporting = hasReportingTurnedOn(useReporting().data, profile.id);
   return (
     <article className="card commander-card">
       <header className="card-header">
@@ -161,8 +163,9 @@ function CommanderCard({ profile, location, onShowShip, onShowCredits }) {
           </div>
         </div>
         <div className="badge-row commander-card-badges">
-          {isOnline && <Badge tone="live">Online</Badge>}
-          <ReportingStatusButton commanderId={profile.id} />
+          {/* One or the other: there isn't room for both. The Reporting button says Online in its tooltip. */}
+          {isOnline && !showsReporting && <Badge tone="live">Online</Badge>}
+          <ReportingStatusButton commanderId={profile.id} isOnline={isOnline} />
           {currentShip && (
             <ShipRouteButtons
               commanderId={profile.id}

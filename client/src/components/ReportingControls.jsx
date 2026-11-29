@@ -39,7 +39,7 @@ async function changeReporting(path, body) {
  * The reporting button in a commander card's header (a status dot and "Reporting"), opening a
  * panel with what's sent and paused. Nothing shows for a commander without any service turned on.
  */
-export function ReportingStatusButton({ commanderId }) {
+export function ReportingStatusButton({ commanderId, isOnline = false }) {
   const reportingRequest = useReporting();
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef(null);
@@ -68,7 +68,7 @@ export function ReportingStatusButton({ commanderId }) {
 
   return (
     <div className="reporting-status" ref={containerRef}>
-      <button type="button" className="reporting-status-button" title={`${label}. Click to pause or resume.`} aria-expanded={isOpen} onClick={() => setIsOpen(!isOpen)}>
+      <button type="button" className="reporting-status-button" title={`${isOnline ? 'Online. ' : ''}${label}. Click to pause or resume.`} aria-expanded={isOpen} onClick={() => setIsOpen(!isOpen)}>
         <span className={`status-dot status-dot-${tone}`} />
         Reporting
       </button>
