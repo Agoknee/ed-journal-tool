@@ -16,11 +16,13 @@
  * oldest first, their message parsed) and returns { results: [{ id, outcome, reason, httpStatus }],
  * stop }:
  * - outcome: sent | retry (try again later) | skipped (dropped, nothing wrong with sending) | failed
- *   (dropped as an error);
+ *   (dropped as an error) | later (not tried this time; left as it was);
  * - stop, optional: { scope: 'commander' | 'service', reason } when nothing more should be sent for
  *   this commander (a refused API key) or at all (EDJT's version blocked), until the user acts or
  *   EDJT restarts.
  */
+
+import { buildEddnMessages, sendEddnMessages } from './eddn.mjs';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -51,11 +53,12 @@ export const REPORTING_SERVICES = [
     serviceNameLabel: null,
     waitsForCatchUp: false,
     maxMessageAgeMs: null,
-    batchSize: 1,
+    // One message per request, sent one after another (eddn.mjs).
+    batchSize: 20,
     minSendIntervalMs: 0,
-    isSending: false,
-    buildMessages: null,
-    send: null,
+    isSending: true,
+    buildMessages: buildEddnMessages,
+    send: sendEddnMessages,
   },
   {
     name: 'inara',
@@ -87,25 +90,5 @@ export const REPORTING_SERVICES = [
   },
 ];
 
-/**
- * What pausing goes by. Market data goes stale, so while it's paused it's dropped rather than held.
- * "Everything" pauses all three.
- */
-export const REPORTING_CATEGORIES = ['exploration', 'market', 'other'];
-export const DROPPED_WHEN_PAUSED = new Set(['market']);
-
-/** Journal events whose messages count as exploration data (EDDN's and EDSM's). */
-export const EXPLORATION_EVENTS = new Set([
-  'Scan', 'FSSDiscoveryScan', 'FSSAllBodiesFound', 'FSSBodySignals', 'FSSSignalDiscovered', 'SAASignalsFound', 'SAAScanComplete',
-  'CodexEntry', 'ScanBaryCentre', 'NavBeaconScan', 'ScanOrganic',
-]);
-
-/** Journal events (and the files they come with) whose messages count as market data. */
-export const MARKET_EVENTS = new Set(['Market', 'Outfitting', 'Shipyard', 'FCMaterials']);
-
-/** The pause category for a message built from an event. */
-export function categoryOfEvent(event) {
-  if (EXPLORATION_EVENTS.has(event)) return 'exploration';
-  if (MARKET_EVENTS.has(event)) return 'market';
-  return 'other';
-}
+// Pause categories, in their own file so service modules can use them without importing this one.
+export { categoryOfEvent, DROPPED_WHEN_PAUSED, EXPLORATION_EVENTS, MARKET_EVENTS, REPORTING_CATEGORIES } from './categories.mjs';

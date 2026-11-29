@@ -749,7 +749,7 @@ Agreed 2026-11-28. EDJT already keeps every entry with its commander, `game_vers
    - Settings page section, commander-card icon and banner.
    - The off-switch and its ruleset.
    - Mock servers.
-3. **EDDN**, validated in stages (below).
+3. **EDDN**, validated in stages (below). Built 2026-11-29 (`src/reporting/eddn.mjs`): every live schema except ScanOrganic (not on EDDN's live branch yet). Stage 0 done: tests check every message against the schemas, and a run over all 3,926 of the user's journals (2023-08 to 2026-11, 1.79 million entries, about 138,000 messages, nothing sent) found no schema errors.
 4. **Inara**, against the mock server, then the test Inara account (created 2026-11-28), then real commanders.
 5. **EDSM**, against the mock server only, until that's fully validated.
 
