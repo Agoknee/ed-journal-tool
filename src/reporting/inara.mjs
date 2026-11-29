@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { appVersion } from '../cli.mjs';
+import { describeMaterial } from '../game-data/materials.mjs';
 import { categoryOfEvent } from './categories.mjs';
 import { readCompanionFile } from './companion-files.mjs';
 
@@ -57,14 +58,16 @@ function trackSession(entry, journalFile, state) {
   if (entry.event === 'Commander' || entry.event === 'LoadGame') state.commanderName = data.Name ?? data.Commander ?? state.commanderName;
   if (entry.event === 'JoinACrew') state.isCrew = data.Captain !== undefined && data.Captain !== state.commanderName;
   if (entry.event === 'QuitACrew' || entry.event === 'EndCrewSession') state.isCrew = false;
-  if (entry.event === 'LoadGame') {
-    state.isCrew = false;
-    // A new session sends the whole profile once again.
+  // A new session (Commander comes first; Materials comes before LoadGame) sends the whole profile again.
+  if (entry.event === 'Commander') {
     state.fingerprints = {};
     state.materials = null;
     state.station = null;
     state.isUndocked = false;
     state.suppressDocked = false;
+  }
+  if (entry.event === 'LoadGame') {
+    state.isCrew = false;
     state.credits = { journalFileId: entry.journalFileId, credits: data.Credits, loan: data.Loan };
     if (data.Ship && Number.isInteger(data.ShipID)) state.ship = { type: data.Ship, id: data.ShipID };
   }
@@ -444,7 +447,9 @@ function changeMaterials(state, add, changes) {
   for (const [name, change] of changes) {
     if (typeof name !== 'string' || !Number.isFinite(change) || change === 0) continue;
     const key = name.toLowerCase();
-    state.materials[key] = Math.max(0, (state.materials[key] ?? 0) + change);
+    // The game won't hold more than the grade's cap (it still logs the whole pickup).
+    const maxCount = describeMaterial(key)?.maxCount ?? Infinity;
+    state.materials[key] = Math.min(maxCount, Math.max(0, (state.materials[key] ?? 0) + change));
     if (state.materials[key] === 0) delete state.materials[key];
     hasChanged = true;
   }

@@ -765,6 +765,14 @@ Agreed 2026-11-28. EDJT already keeps every entry with its commander, `game_vers
 4. **Inara**, against the mock server, then the test Inara account (created 2026-11-28), then real commanders. Built 2026-11-29 (`src/reporting/inara.mjs`), from Inara's API docs (read in full that day) with EDMC's `plugins/inara.py` for journal mappings the docs don't give. Not built: community goals, friends, Odyssey suit loadouts. Stage 0 done: tests against the stand-in (the session batch, header, collapsing, beta and crew, a refused key, bad events, empty answers), and a run over all 1.79 million of the user's journal entries (nothing sent) built about 150,000 Inara events of 30 kinds with no errors.
    - Inara's docs don't list request-level error codes (a wrong key, an app it doesn't know). Any request status that isn't 2xx stops that commander's Inara reporting until the key is entered again, with Inara's text shown.
    - Next: the test Inara account, on the dev server with `isBeingDeveloped` set, then the user's commanders; then `INARA_IS_BEING_DEVELOPED` goes to false.
+   - First session with the test account, 2026-11-29 (AGOKNEE, about 8 minutes: session start, three jumps, a dock, the shipyard): 48 events in 8 requests, at least 35 s apart, all accepted, none failed or retried. Inara's other answers:
+     - 202 "This ship was not found but was added automatically" for each ship (the first time on that account).
+     - 202 "the near-neutral status just wasn't stored" for minor faction reputations of about 0. EDMC doesn't show that one either.
+     - 204 "Some errors in the loadout appeared (unknown modules, wrong or incomplete properties, etc.)" for a Caspian Explorer with new modules (`int_hyperdrive_overcharge_size8_class5_overchargebooster_mkii`, `int_engine_size7_class5_gravityoptimised_mkii`) and cosmetic slots. EDMC sends every module the same way.
+     - The 8 ShipLocker events in the session became one locker update.
+   - Later the same day (83 events in 18 requests, all accepted): a mission taken and handed in (with its donation and faction effects), a landing, cargo bought and sold, and a ship swap (the old ship stored at the station, the new one current).
+   - Found: materials picked up during the session were never sent. LoadGame reset the session's materials, and the game writes Materials before LoadGame. Fixed (a session now starts at Commander), with counts capped at each grade's limit.
+   - Not seen in these sessions: combat (deaths, interdictions, commander kills), carrier jumps, buying or selling a ship, rank promotions.
 5. **EDSM**, against the mock server only, until that's fully validated.
 
 ### Moving EDDN from `/test` to live
