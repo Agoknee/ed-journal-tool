@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { fetchJson, postJson, putJson } from '../api.js';
+import { REPORTING_SETTINGS_ELEMENT_ID, REPORTING_SETTINGS_HREF } from '../commander-links.js';
 import CopyableText from '../components/CopyableText.jsx';
 import { Badge, Section, StatCard, StatGrid } from '../components/ui.jsx';
 import { formatBytes, formatDateTime, formatNumber } from '../format.js';
@@ -35,6 +36,20 @@ export default function SettingsPage() {
       isCurrent = false;
     };
   }, [loadCount]);
+
+  // "#/settings/reporting" (the reporting banner links there): scroll to Reporting once the
+  // sections are there, and each time the link is followed again.
+  const [linkCount, setLinkCount] = useState(0);
+  useEffect(() => {
+    const handleHashChange = () => setLinkCount((count) => count + 1);
+    window.addEventListener('hashchange', handleHashChange);
+    return () => window.removeEventListener('hashchange', handleHashChange);
+  }, []);
+  const isLoaded = state !== null;
+  useEffect(() => {
+    if (!isLoaded || window.location.hash !== REPORTING_SETTINGS_HREF) return;
+    document.getElementById(REPORTING_SETTINGS_ELEMENT_ID)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [isLoaded, linkCount]);
 
   if (loadError) return <div className="notice notice-error">{loadError}</div>;
   if (!state) return <p className="muted">Loading…</p>;

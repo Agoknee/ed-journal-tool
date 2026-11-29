@@ -185,7 +185,8 @@ button.last-tick:hover { border-color: var(--color-border); }
 .rank-list { display: grid; gap: 10px; margin-top: 14px; }
 /* The cards in a row are as tall as the tallest; the ranks sit at the bottom of each, the spare
    space above them, so they line up across the row. */
-.commander-card { display: flex; flex-direction: column; }
+/* Scrolled to from "#/commanders/<id>" links: clear of the sticky mobile header. */
+.commander-card { display: flex; flex-direction: column; scroll-margin-top: 72px; }
 .commander-card .rank-list { margin-top: auto; padding-top: 14px; }
 .rank-row { display: flex; justify-content: center; gap: 12px; }
 .rank-row .rank-mini { flex: 0 0 calc((100% - 24px) / 3); min-width: 0; }
@@ -313,8 +314,18 @@ button.last-tick:hover { border-color: var(--color-border); }
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 }
 .reporting-panel { text-align: left; font-size: 0.9rem; }
+.reporting-panel-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.reporting-panel-top .reporting-services { flex: 1; }
+.reporting-panel .reporting-pause-all { flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.reporting-panel .reporting-pause-all button { font-size: 0.8rem; padding: 2px 8px; }
+/* On a narrow screen the button can be anywhere across the card, so the panel is placed on the
+   screen instead of beside it, where its left edge would go off the side. */
+@media (max-width: 860px) {
+  .reporting-popover { position: fixed; left: 12px; right: 12px; top: 50%; transform: translateY(-50%); width: auto; max-height: 80vh; overflow-y: auto; }
+}
 .reporting-pause-button { display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; padding: 2px 8px; }
 .reporting-panel p { margin: 0 0 8px; }
+.reporting-panel .reporting-settings-link { margin: 8px 0 0; text-align: right; }
 .reporting-services { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; }
 .reporting-panel-block { border-top: 1px solid var(--color-border); padding-top: 8px; margin-top: 8px; display: grid; gap: 8px; }
 .reporting-category { display: flex; justify-content: space-between; align-items: center; gap: 8px; }

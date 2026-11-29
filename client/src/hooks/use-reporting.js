@@ -12,6 +12,12 @@ export function useReporting() {
   return useApi('/api/reporting', {}, ['reporting']);
 }
 
+/** Whether a commander has any service turned on (so their card shows the Reporting button). */
+export function hasReportingTurnedOn(reporting, commanderId) {
+  const commander = reporting?.commanders.find((candidate) => candidate.id === commanderId);
+  return Boolean(commander && Object.values(commander.services).some((service) => service.enabled));
+}
+
 /**
  * Keeps controls busy after a change until the summary shows it. The summary comes back through
  * live updates, which are throttled, so it lags the request finishing; without this, buttons come

@@ -113,6 +113,8 @@ const PAGES = [
   { id: 'chat', label: 'Chat', component: ChatPage },
   { id: 'settings', label: 'Settings', component: SettingsPage, subSections: [
     { label: 'Password' },
+    { label: 'Updates', targetId: 'settings-updates' },
+    { label: 'Reporting', targetId: 'settings-reporting' },
     { label: 'Database', targetId: 'settings-database' },
     { label: 'SQL Query', targetId: 'settings-sql' },
     { label: 'Stat Modules', targetId: 'settings-stat-modules' },
@@ -124,7 +126,8 @@ const PAGES = [
 const COMMANDER_STORAGE_KEY = 'selectedCommander';
 
 function getPageIdFromHash() {
-  const hashPageId = window.location.hash.replace('#/', '').replace('#', '');
+  // "#/commanders/5": the page is the first part; the rest is for the page (CommandersPage scrolls to that card).
+  const hashPageId = window.location.hash.replace('#/', '').replace('#', '').split('/')[0];
   return PAGES.some((page) => page.id === hashPageId) ? hashPageId : PAGES[0].id;
 }
 
@@ -287,7 +290,7 @@ export default function App() {
         <CompressionBanner />
         <ClockBanner />
         <UpdateBanner />
-        <ReportingBanner />
+        <ReportingBanner commanders={commanders} commanderFilter={commanderFilter} />
         <ActivePage commanderFilter={commanderFilter} commanders={commanders} />
       </main>
     </div>
