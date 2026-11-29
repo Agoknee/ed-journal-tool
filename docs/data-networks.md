@@ -749,7 +749,14 @@ Agreed 2026-11-28. EDJT already keeps every entry with its commander, `game_vers
    - Settings page section, commander-card icon and banner.
    - The off-switch and its ruleset.
    - Mock servers.
-3. **EDDN**, validated in stages (below).
+3. **EDDN**, validated in stages (below). Built 2026-11-29 (`src/reporting/eddn.mjs`): every live schema except ScanOrganic (not on EDDN's live branch yet). Stage 0 done: tests check every message against the schemas, and a run over all 3,926 of the user's journals (2023-08 to 2026-11, 1.79 million entries, about 138,000 messages, nothing sent) found no schema errors.
+   Stage 1 done 2026-11-29: a session with EDJT's test copy and EDMC 6.1.2 (`--eddn-url` to the test copy's stand-in) sending side by side; 38 messages from EDMC, 39 from EDJT. Every message EDMC sent, EDJT sent too, with the same content, apart from these:
+   - EDJT's use the test schemas, as planned.
+   - The commodity list was in a different order (now sorted as EDMC does).
+   - EDJT also sent a shipyard message, which EDMC's journal shipyard export never does (it reads `Pricelist` for `PriceList`).
+   - EDMC's outfitting message listed 21 modules twice, which outfitting/2 refuses (`uniqueItems`); EDJT's had the same 712 once each.
+
+   Not exercised in that session: codexentry, approachsettlement, navbeaconscan, fcmaterials_journal, CarrierJump.
 4. **Inara**, against the mock server, then the test Inara account (created 2026-11-28), then real commanders.
 5. **EDSM**, against the mock server only, until that's fully validated.
 

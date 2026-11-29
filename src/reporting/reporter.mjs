@@ -142,7 +142,7 @@ export class Reporter {
     }
     const selectEntries = this.database.prepare(`
       SELECT entry.id, entry.journal_file_id AS journalFileId, entry.commander_id AS commanderId, entry.timestamp, entry.event, entry.data,
-        file.game_version AS gameVersion, file.game_build AS gameBuild, file.is_odyssey AS isOdyssey, file.is_legacy AS isLegacy
+        file.game_version AS gameVersion, file.game_build AS gameBuild, file.is_odyssey AS isOdyssey, file.is_legacy AS isLegacy, file.directory
       FROM journal_entries entry JOIN journal_files file ON file.id = entry.journal_file_id
       WHERE entry.commander_id = ? AND entry.id > ?
       ORDER BY entry.id
@@ -160,7 +160,7 @@ export class Reporter {
         for (const row of rows) {
           if (service.buildMessages) {
             const entry = { id: row.id, journalFileId: row.journalFileId, commanderId: row.commanderId, timestamp: row.timestamp, event: row.event, data: JSON.parse(entryCodec.decode(row.data)) };
-            const journalFile = { gameVersion: row.gameVersion, gameBuild: row.gameBuild, isOdyssey: row.isOdyssey === null ? null : row.isOdyssey === 1, isLegacy: row.isLegacy === 1 };
+            const journalFile = { gameVersion: row.gameVersion, gameBuild: row.gameBuild, isOdyssey: row.isOdyssey === null ? null : row.isOdyssey === 1, isLegacy: row.isLegacy === 1, directory: row.directory || null };
             let messages = [];
             try {
               messages = service.buildMessages(entry, { journalFile, commander, state });
@@ -367,6 +367,8 @@ export class Reporter {
   }
 
   applyResult(message, { outcome, reason = null, httpStatus = null }) {
+    // Not tried this time (the service stopped part-way through the batch): left as it was.
+    if (outcome === 'later') return;
     if (outcome === 'retry') {
       const attempts = message.attempts + 1;
       if (attempts >= MAX_ATTEMPTS) {
