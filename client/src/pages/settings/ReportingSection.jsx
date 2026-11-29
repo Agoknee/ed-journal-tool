@@ -151,7 +151,7 @@ function ServiceCell({ commander, service, canChange, isEditing, onEdit }) {
       </label>
       {needsDetails && (
         <button type="button" className={`link-button${isEditing ? ' is-active' : ''}`} onClick={onEdit}>
-          {missing.length > 0 ? `Add ${missing.includes('API key') ? 'key' : 'name'}` : 'Key set'}
+          {missing.length > 0 ? `Add ${missing.includes('API key') ? 'Key' : 'Name'}` : 'Key Set'}
         </button>
       )}
       {state.error && <span className="text-danger small" title={state.error}>Stopped</span>}
