@@ -773,7 +773,9 @@ Agreed 2026-11-28. EDJT already keeps every entry with its commander, `game_vers
    - Later the same day (83 events in 18 requests, all accepted): a mission taken and handed in (with its donation and faction effects), a landing, cargo bought and sold, and a ship swap (the old ship stored at the station, the new one current).
    - Found: materials picked up during the session were never sent. LoadGame reset the session's materials, and the game writes Materials before LoadGame. Fixed (a session now starts at Commander), with counts capped at each grade's limit.
    - Not seen in these sessions: combat (deaths, interdictions, commander kills), carrier jumps, buying or selling a ship, rank promotions.
-5. **EDSM**, against the mock server only, until that's fully validated.
+5. **EDSM**, against the mock server only, until that's fully validated. Built 2026-11-29 (`src/reporting/edsm.mjs`), from the page saved on 2026-11-25 and EDMC's `plugins/edsm.py`. Until `EDSM_SENDS_LIVE` (endpoints.mjs) is true, only the test copy's stand-in gets EDSM reports; elsewhere it's shown as not sending yet. Stage 0 done: tests against the stand-in (the request's fields, transient state, the discard list, companion files, one game version a request, beta and crew, the reply codes), and a run over all 1.79 million of the user's journal entries (nothing sent) with no errors.
+   - Differences from EDMC: the discard list is read again every 2 h and after a 304 (EDMC reads it once); a request never mixes game versions but nothing waiting is thrown away when the version changes; 201–203 stop the commander and 205 stops EDSM (EDMC keeps resending); `_systemAddress` and `_marketId` are sent, which the page asks for and EDMC doesn't; no synthetic `Materials` from `LoadGame` (the game writes its own).
+   - Next: a session in the test copy with EDSM on, comparing the stand-in's log with the journal; then the user's EDSM account, then `EDSM_SENDS_LIVE` goes to true.
 
 ### Moving EDDN from `/test` to live
 - **Stage 0: automated, no network.**
