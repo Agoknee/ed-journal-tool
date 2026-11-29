@@ -3,11 +3,13 @@
  * dashboard's SQL tool can read every table, and deleting journals.db to start afresh shouldn't
  * lose them).
  *
- * Two kinds:
+ * Three kinds:
  * - Settings people change on the Settings page, defined in SETTING_DEFINITIONS (a default and a
  *   check for each). These are what GET /api/settings returns and PATCH /api/settings changes.
  * - The app's own: the password hash and the key session cookies are signed with (see
  *   server/auth.mjs). These never leave the server.
+ * - Reporting to EDDN, Inara and EDSM (getReporting), with its own routes; API keys in it are
+ *   encrypted and never sent to the dashboard.
  *
  * The file is rewritten whole on each change (written beside it and renamed over it, so it's never
  * half-written), readable only by the user on Linux and macOS.
@@ -39,13 +41,13 @@ export class SettingsStore {
   constructor({ filePath = settingsFilePath, definitions = SETTING_DEFINITIONS } = {}) {
     this.filePath = filePath;
     this.definitions = definitions;
-    this.data = { settings: {}, internal: {} };
+    this.data = { settings: {}, internal: {}, reporting: {} };
     /** @type {((changedKeys: string[], settings: Record<string, unknown>) => void)[]} */
     this.changeListeners = [];
     if (existsSync(filePath)) {
       try {
         const stored = JSON.parse(readFileSync(filePath, 'utf8'));
-        this.data = { settings: stored.settings ?? {}, internal: stored.internal ?? {} };
+        this.data = { settings: stored.settings ?? {}, internal: stored.internal ?? {}, reporting: stored.reporting ?? {} };
       } catch (error) {
         // Not overwritten until something changes, so it can still be fixed by hand.
         logger.error(`Couldn't read the settings in "${filePath}" (${error.message}); using the defaults.`);
@@ -98,6 +100,21 @@ export class SettingsStore {
     const internal = { ...this.data.internal, ...changes };
     for (const [key, value] of Object.entries(internal)) if (value === undefined) delete internal[key];
     this.data.internal = internal;
+    this.save();
+  }
+
+  /**
+   * Reporting to EDDN, Inara and EDSM, for each commander: which services are on, pauses, and the
+   * API keys (encrypted, see secret-store.mjs). Kept apart from the Settings page's settings, which
+   * any logged-in device can change: reporting/reporting-settings.mjs decides who may change what.
+   */
+  getReporting() {
+    return this.data.reporting;
+  }
+
+  /** Replaces the reporting settings (see getReporting). */
+  setReporting(reporting) {
+    this.data.reporting = reporting;
     this.save();
   }
 

@@ -13,6 +13,7 @@ Read before changing an area:
 npm install && npm run client:install   # both package trees
 npm start              # dev: server + Vite (hot reload) on http://localhost:4267
 npm run restart        # restart the dev server, whoever started it (background, log in %TEMP%\edjt-dev)
+npm run start:test     # a test copy on port 4269: copied database and settings, reports to local stand-ins
 npm test               # node --test test/
 npm run lint           # oxlint, server and client
 npm run client:build   # client/dist

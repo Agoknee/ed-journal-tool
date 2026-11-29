@@ -44,7 +44,7 @@ export function splitJournalDirectories(values) {
 
 /**
  * Parses command-line options.
- * @returns {{ port: number, bind: string, debug: boolean, journaldir: string[], isJournalDirAutomatic: boolean, database: string, devClient: boolean, rebuildStats: boolean, downloadImages: boolean, tray?: boolean, logFile?: string, console: boolean }}
+ * @returns {{ port: number, bind: string, debug: boolean, journaldir: string[], isJournalDirAutomatic: boolean, database: string, devClient: boolean, rebuildStats: boolean, downloadImages: boolean, mockReporting: boolean, tray?: boolean, logFile?: string, console: boolean }}
  */
 export function parseCommandLineOptions(argv = process.argv) {
   const options = yargs(hideBin(argv))
@@ -97,6 +97,11 @@ export function parseCommandLineOptions(argv = process.argv) {
       type: 'boolean',
       default: true,
       describe: 'Download the rank, Powerplay and engineer images from Inara when they\'re missing. --no-download-images goes without them',
+    })
+    .option('mock-reporting', {
+      type: 'boolean',
+      default: false,
+      describe: 'For testing EDJT itself: send EDDN, Inara and EDSM reports to the local stand-ins (npm run mock-reporting) instead of the real services. npm run start:test does this',
     })
     .option('tray', {
       type: 'boolean',

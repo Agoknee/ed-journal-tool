@@ -1,0 +1,217 @@
+import { useEffect, useRef, useState } from 'react';
+import { postJson } from '../api.js';
+import { formatNumber, formatRelativeTime } from '../format.js';
+import { useReporting } from '../hooks/use-reporting.js';
+import { CATEGORY_DETAILS, CATEGORY_LABELS } from '../reporting-text.js';
+
+/**
+ * Reporting to EDDN, Inara and EDSM (src/reporting), where it's used day to day: a status dot on
+ * each commander's card with pausing and resuming, and a banner for what needs a decision (a
+ * catch-up, a pause, a stopped service). Turning services on and their API keys are in Settings.
+ */
+
+
+/** The services turned on for a commander, with their state, or [] when none is. */
+function enabledServices(reporting, commander) {
+  return reporting.services
+    .filter((service) => commander.services[service.name]?.enabled)
+    .map((service) => ({ ...service, ...commander.services[service.name] }));
+}
+
+/** green: sending; amber: paused or waiting on a catch-up; red: a service stopped. */
+function commanderTone(reporting, commander) {
+  const services = enabledServices(reporting, commander);
+  if (services.some((service) => service.error || service.stoppedReason)) return 'danger';
+  if (commander.paused.length > 0 || commander.catchUp.count > 0) return 'warning';
+  return 'live';
+}
+
+async function changeReporting(path, body) {
+  await postJson(`/api/reporting/commanders/${path}`, body);
+}
+
+/**
+ * The reporting button in a commander card's header (a status dot and "Reporting"), opening a
+ * panel with what's sent and paused. Nothing shows for a commander without any service turned on.
+ */
+export function ReportingStatusButton({ commanderId }) {
+  const reportingRequest = useReporting();
+  const [isOpen, setIsOpen] = useState(false);
+  const containerRef = useRef(null);
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const closeOnOutsideClick = (pointerEvent) => {
+      if (!containerRef.current?.contains(pointerEvent.target)) setIsOpen(false);
+    };
+    const closeOnEscape = (keyEvent) => {
+      if (keyEvent.key === 'Escape') setIsOpen(false);
+    };
+    document.addEventListener('pointerdown', closeOnOutsideClick);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [isOpen]);
+
+  const reporting = reportingRequest.data;
+  const commander = reporting?.commanders.find((candidate) => candidate.id === commanderId);
+  if (!commander || enabledServices(reporting, commander).length === 0) return null;
+  const tone = commanderTone(reporting, commander);
+  const label = { live: 'Reporting: sending', warning: 'Reporting: paused or waiting', danger: 'Reporting: stopped' }[tone];
+
+  return (
+    <div className="reporting-status" ref={containerRef}>
+      <button type="button" className="reporting-status-button" title={`${label}. Click to pause or resume.`} aria-expanded={isOpen} onClick={() => setIsOpen(!isOpen)}>
+        <span className={`status-dot status-dot-${tone}`} />
+        Reporting
+      </button>
+      {isOpen && <div className="reporting-popover"><ReportingPanel reporting={reporting} commander={commander} /></div>}
+    </div>
+  );
+}
+
+/** What's sent for a commander, and pausing and resuming it (also shown in Settings). */
+export function ReportingPanel({ reporting, commander, showSettingsLink = true }) {
+  const [error, setError] = useState(null);
+  const [isBusy, setIsBusy] = useState(false);
+
+  async function run(path, body) {
+    setIsBusy(true);
+    setError(null);
+    try {
+      await changeReporting(path, body);
+    } catch (changeError) {
+      setError(changeError.message);
+    } finally {
+      setIsBusy(false);
+    }
+  }
+
+  const services = enabledServices(reporting, commander);
+  const pausedCategories = new Set(commander.paused);
+  return (
+    <div className="reporting-panel" role="group" aria-label={`Reporting for CMDR ${commander.name}`}>
+      <ul className="reporting-services">
+        {services.map((service) => (
+          <li key={service.name}>
+            <strong>{service.title}</strong>{' '}
+            <span className={service.error || service.stoppedReason ? 'text-danger' : 'muted'}>{describeService(service)}</span>
+          </li>
+        ))}
+      </ul>
+
+      {commander.catchUp.count > 0 && (
+        <div className="reporting-panel-block">
+          <p>{formatNumber(commander.catchUp.count)} from while EDJT wasn’t running (oldest {formatRelativeTime(commander.catchUp.oldest)}).</p>
+          <div className="settings-actions">
+            <button type="button" disabled={isBusy} onClick={() => run(`${commander.id}/catch-up`, { action: 'send' })}>Send</button>
+            <button type="button" disabled={isBusy} onClick={() => run(`${commander.id}/catch-up`, { action: 'discard' })}>Discard</button>
+          </div>
+        </div>
+      )}
+
+      <div className="reporting-panel-block">
+        {Object.keys(CATEGORY_LABELS).map((category) => {
+          const isPaused = pausedCategories.has(category);
+          const heldCount = commander.heldWhilePaused[category] ?? 0;
+          return (
+            <div key={category} className="reporting-category">
+              <div>
+                <div>{CATEGORY_LABELS[category]}{isPaused && <span className="text-warning"> · paused{heldCount > 0 ? `, ${formatNumber(heldCount)} held` : ''}</span>}</div>
+                <div className="muted small">{CATEGORY_DETAILS[category]}</div>
+              </div>
+              <div className="reporting-category-actions">
+                {!isPaused && <button type="button" disabled={isBusy} onClick={() => run(`${commander.id}/pause`, { categories: [category] })}>Pause</button>}
+                {isPaused && heldCount === 0 && <button type="button" disabled={isBusy} onClick={() => run(`${commander.id}/resume`, { categories: [category], held: 'discard' })}>Resume</button>}
+                {isPaused && heldCount > 0 && (
+                  <>
+                    <button type="button" disabled={isBusy} title="Resume, and send what was held" onClick={() => run(`${commander.id}/resume`, { categories: [category], held: 'send' })}>Resume & Send</button>
+                    <button type="button" disabled={isBusy} title="Resume, and discard what was held" onClick={() => run(`${commander.id}/resume`, { categories: [category], held: 'discard' })}>Resume & Discard</button>
+                  </>
+                )}
+              </div>
+            </div>
+          );
+        })}
+        {pausedCategories.size < 3 && (
+          <div className="settings-actions">
+            <button type="button" disabled={isBusy} onClick={() => run(`${commander.id}/pause`, { categories: Object.keys(CATEGORY_LABELS) })}>Pause Everything</button>
+          </div>
+        )}
+      </div>
+      {error && <div className="notice notice-error">{error}</div>}
+      {showSettingsLink && <p className="muted small"><a href="#/settings">Reporting settings</a></p>}
+    </div>
+  );
+}
+
+function describeService(service) {
+  if (service.stoppedReason) return service.stoppedReason;
+  if (service.error) return `stopped: ${service.error}`;
+  if (!service.isSending) return 'turned on (sending isn’t built yet)';
+  const parts = [];
+  if (service.pendingCount > 0) parts.push(`${formatNumber(service.pendingCount)} waiting`);
+  if (service.sentTodayCount > 0) parts.push(`${formatNumber(service.sentTodayCount)} sent in the last day`);
+  if (service.failedCount > 0) parts.push(`${formatNumber(service.failedCount)} failed`);
+  return parts.join(', ') || 'nothing to send yet';
+}
+
+/**
+ * Banners for reporting that needs a decision or attention: a catch-up waiting to be sent or
+ * discarded, a pause, a service that stopped.
+ */
+export function ReportingBanner() {
+  const reportingRequest = useReporting();
+  const [isBusy, setIsBusy] = useState(false);
+  const reporting = reportingRequest.data;
+  if (!reporting) return null;
+
+  async function resolveCatchUp(commanderId, action) {
+    setIsBusy(true);
+    try {
+      await changeReporting(`${commanderId}/catch-up`, { action });
+    } finally {
+      setIsBusy(false);
+    }
+  }
+
+  const notices = [];
+  for (const commander of reporting.commanders) {
+    const services = enabledServices(reporting, commander);
+    if (services.length === 0) continue;
+    if (commander.catchUp.count > 0) {
+      notices.push(
+        <div key={`catch-up-${commander.id}`} className="notice notice-warning notice-with-action" role="status">
+          <span>
+            Reporting for CMDR {commander.name}: {formatNumber(commander.catchUp.count)} {commander.catchUp.count === 1 ? 'message' : 'messages'} from
+            while EDJT wasn’t running (oldest {formatRelativeTime(commander.catchUp.oldest)}) wait to be sent or discarded.
+            {services.some((service) => service.waitsForCatchUp) && ' Inara and EDSM send nothing newer until then.'}
+          </span>
+          <span className="settings-actions">
+            <button type="button" disabled={isBusy} onClick={() => resolveCatchUp(commander.id, 'send')}>Send</button>
+            <button type="button" disabled={isBusy} onClick={() => resolveCatchUp(commander.id, 'discard')}>Discard</button>
+          </span>
+        </div>,
+      );
+    }
+    if (commander.paused.length > 0) {
+      const heldCount = Object.values(commander.heldWhilePaused).reduce((total, count) => total + count, 0);
+      notices.push(
+        <div key={`paused-${commander.id}`} className="notice notice-warning" role="status">
+          Reporting for CMDR {commander.name} is paused ({commander.paused.length === 3 ? 'everything' : commander.paused.map((category) => CATEGORY_LABELS[category].toLowerCase()).join(', ')})
+          {heldCount > 0 ? `, ${formatNumber(heldCount)} held` : ''}. Resume it from the Reporting button on the <a href="#/commanders">commander’s card</a>.
+        </div>,
+      );
+    }
+    for (const service of services.filter((candidate) => candidate.error || candidate.stoppedReason)) {
+      notices.push(
+        <div key={`error-${commander.id}-${service.name}`} className="notice notice-error" role="status">
+          Reporting to {service.title} for CMDR {commander.name} has stopped: {service.stoppedReason ?? service.error} <a href="#/settings">Reporting settings</a>
+        </div>,
+      );
+    }
+  }
+  return notices.length > 0 ? <>{notices}</> : null;
+}

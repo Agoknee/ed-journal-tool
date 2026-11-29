@@ -18,6 +18,8 @@
     "start": "node src/index.mjs --dev-client",
     "start:built": "node src/index.mjs",
     "restart": "node scripts/restart-dev-server.mjs",
+    "mock-reporting": "node scripts/mock-reporting-servers.mjs",
+    "start:test": "node scripts/start-test-instance.mjs",
     "debug": "node src/index.mjs --debug --dev-client",
     "debug:built": "node src/index.mjs --debug",
     "client:install": "npm install --prefix client",

@@ -1,0 +1,132 @@
+import express from 'express';
+import { REPORTING_CATEGORIES } from '../../reporting/services.mjs';
+import { isLocalRequest } from '../auth.mjs';
+
+const MAX_API_KEY_LENGTH = 200;
+const MAX_SERVICE_NAME_LENGTH = 100;
+
+/**
+ * Reporting to EDDN, Inara and EDSM (src/reporting). Turning services on or off, and their API
+ * keys and names, can only be changed on the computer running EDJT: EDJT serves plain HTTP, so a
+ * key typed on another device would cross the network unencrypted. Pausing, resuming and the
+ * catch-up decision work from any logged-in device. API keys are never sent back, only whether
+ * one is set.
+ *
+ * GET    /api/reporting                                          -> summary (reporter.getSummary) and isLocal
+ * PUT    /api/reporting/commanders/:id/services/:service         { enabled?, serviceName? }  (this computer only)
+ * PUT    /api/reporting/commanders/:id/services/:service/api-key { apiKey }                  (this computer only)
+ * DELETE /api/reporting/commanders/:id/services/:service/api-key                             (this computer only)
+ * POST   /api/reporting/commanders/:id/pause                     { categories }
+ * POST   /api/reporting/commanders/:id/resume                    { categories, held: 'send' | 'discard' }
+ * POST   /api/reporting/commanders/:id/catch-up                  { action: 'send' | 'discard' }
+ *
+ * @param {object} options
+ * @param {import('../../reporting/reporter.mjs').Reporter} options.reporter
+ * @param {(request: import('express').Request) => boolean} [options.isLocal]  (for tests)
+ */
+export function createReportingRoutes({ reporter, isLocal = isLocalRequest }) {
+  const router = express.Router();
+
+  router.get('/', (request, response) => {
+    response.json({ ...reporter.getSummary(), isLocal: isLocal(request) });
+  });
+
+  /** The commander and service named in the path, or an error answer (and null). */
+  function findTarget(request, response, { needsService = false, onlyHere = false } = {}) {
+    if (onlyHere && !isLocal(request)) {
+      response.status(403).json({ error: 'Reporting settings and API keys can only be changed on the computer running EDJT.' });
+      return null;
+    }
+    const commander = reporter.findCommander(Number(request.params.id));
+    if (!commander) {
+      response.status(404).json({ error: 'There is no such commander.' });
+      return null;
+    }
+    const service = needsService ? reporter.services.find((candidate) => candidate.name === request.params.service) : null;
+    if (needsService && !service) {
+      response.status(404).json({ error: 'There is no such service.' });
+      return null;
+    }
+    return { commander, service };
+  }
+
+  function sendSummary(request, response) {
+    response.json({ ...reporter.getSummary(), isLocal: isLocal(request) });
+  }
+
+  router.put('/commanders/:id/services/:service', (request, response) => {
+    const target = findTarget(request, response, { needsService: true, onlyHere: true });
+    if (!target) return;
+    const { enabled, serviceName } = request.body ?? {};
+    if (enabled !== undefined && typeof enabled !== 'boolean') return response.status(400).json({ error: 'enabled must be true or false.' });
+    if (serviceName !== undefined) {
+      if (!target.service.serviceNameLabel) return response.status(400).json({ error: `${target.service.title} doesn't need a name.` });
+      if (typeof serviceName !== 'string' || serviceName.trim().length > MAX_SERVICE_NAME_LENGTH) return response.status(400).json({ error: `The ${target.service.serviceNameLabel} is too long.` });
+      reporter.reportingSettings.setServiceName(target.commander.key, target.service.name, serviceName.trim());
+    }
+    if (enabled !== undefined) reporter.setServiceEnabled(target.commander, target.service.name, enabled);
+    else reporter.publish();
+    sendSummary(request, response);
+  });
+
+  router.put('/commanders/:id/services/:service/api-key', async (request, response) => {
+    const target = findTarget(request, response, { needsService: true, onlyHere: true });
+    if (!target) return;
+    if (!target.service.needsApiKey) return response.status(400).json({ error: `${target.service.title} doesn't use an API key.` });
+    const apiKey = typeof request.body?.apiKey === 'string' ? request.body.apiKey.trim() : '';
+    if (!apiKey || apiKey.length > MAX_API_KEY_LENGTH || /\s/.test(apiKey)) return response.status(400).json({ error: 'That doesn’t look like an API key.' });
+    await reporter.reportingSettings.setApiKey(target.commander.key, target.service.name, apiKey);
+    reporter.publish();
+    sendSummary(request, response);
+  });
+
+  router.delete('/commanders/:id/services/:service/api-key', (request, response) => {
+    const target = findTarget(request, response, { needsService: true, onlyHere: true });
+    if (!target) return;
+    reporter.reportingSettings.removeApiKey(target.commander.key, target.service.name);
+    reporter.publish();
+    sendSummary(request, response);
+  });
+
+  function readCategories(request, response) {
+    const categories = request.body?.categories;
+    if (!Array.isArray(categories) || categories.length === 0 || !categories.every((category) => REPORTING_CATEGORIES.includes(category))) {
+      response.status(400).json({ error: `categories must list some of: ${REPORTING_CATEGORIES.join(', ')}.` });
+      return null;
+    }
+    return categories;
+  }
+
+  function readAction(value, response) {
+    if (value === 'send' || value === 'discard') return value;
+    response.status(400).json({ error: 'Choose send or discard.' });
+    return null;
+  }
+
+  router.post('/commanders/:id/pause', (request, response) => {
+    const target = findTarget(request, response);
+    const categories = target && readCategories(request, response);
+    if (!categories) return;
+    reporter.pause(target.commander, categories);
+    sendSummary(request, response);
+  });
+
+  router.post('/commanders/:id/resume', (request, response) => {
+    const target = findTarget(request, response);
+    const categories = target && readCategories(request, response);
+    const action = categories && readAction(request.body?.held, response);
+    if (!action) return;
+    reporter.resume(target.commander, categories, action);
+    sendSummary(request, response);
+  });
+
+  router.post('/commanders/:id/catch-up', (request, response) => {
+    const target = findTarget(request, response);
+    const action = target && readAction(request.body?.action, response);
+    if (!action) return;
+    reporter.resolveCatchUp(target.commander, action);
+    sendSummary(request, response);
+  });
+
+  return router;
+}

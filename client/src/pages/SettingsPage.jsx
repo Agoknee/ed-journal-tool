@@ -4,6 +4,7 @@ import CopyableText from '../components/CopyableText.jsx';
 import { Badge, Section, StatCard, StatGrid } from '../components/ui.jsx';
 import { formatBytes, formatDateTime, formatNumber } from '../format.js';
 import { useApi } from '../hooks/use-api.js';
+import ReportingSection from './settings/ReportingSection.jsx';
 import SqlQuerySection from './settings/SqlQuerySection.jsx';
 import StatModulesSection from './settings/StatModulesSection.jsx';
 
@@ -41,6 +42,7 @@ export default function SettingsPage() {
     <>
       <PasswordSection hasPassword={state.hasPassword} isLocal={state.isLocal} onChanged={() => setLoadCount((count) => count + 1)} />
       <UpdatesSection checkForUpdates={state.settings.checkForUpdates} onChanged={() => setLoadCount((count) => count + 1)} />
+      <ReportingSection />
       <DatabaseSection needsPassword={state.hasPassword && !state.isLocal} />
       <SqlQuerySection />
       <StatModulesSection />
