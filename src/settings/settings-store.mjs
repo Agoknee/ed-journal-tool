@@ -25,7 +25,10 @@ export const settingsFilePath = path.join(dataDirectoryPath, 'settings.json');
  * GET /api/settings.
  * @type {Record<string, { default: unknown, validate: (value: unknown) => string | null }>}
  */
-export const SETTING_DEFINITIONS = {};
+export const SETTING_DEFINITIONS = {
+  // Whether to check GitHub hourly for a newer release (github/update-check.mjs).
+  checkForUpdates: { default: true, validate: (value) => (typeof value === 'boolean' ? null : 'Must be true or false.') },
+};
 
 export class SettingsStore {
   /**
@@ -37,6 +40,8 @@ export class SettingsStore {
     this.filePath = filePath;
     this.definitions = definitions;
     this.data = { settings: {}, internal: {} };
+    /** @type {((changedKeys: string[], settings: Record<string, unknown>) => void)[]} */
+    this.changeListeners = [];
     if (existsSync(filePath)) {
       try {
         const stored = JSON.parse(readFileSync(filePath, 'utf8'));
@@ -69,7 +74,18 @@ export class SettingsStore {
     if (Object.keys(errors).length > 0) return { errors };
     this.data.settings = { ...this.data.settings, ...changes };
     this.save();
-    return { settings: this.getSettings() };
+    const settings = this.getSettings();
+    for (const listener of this.changeListeners) listener(Object.keys(changes ?? {}), settings);
+    return { settings };
+  }
+
+  /**
+   * Calls `listener` after each change made with updateSettings, with the keys changed, so what a
+   * setting controls can follow it without a restart.
+   * @param {(changedKeys: string[], settings: Record<string, unknown>) => void} listener
+   */
+  onChange(listener) {
+    this.changeListeners.push(listener);
   }
 
   /** One of the app's own values (never sent to the dashboard). */

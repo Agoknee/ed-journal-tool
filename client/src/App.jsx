@@ -285,6 +285,7 @@ export default function App() {
         <StatsBuildBanner />
         <CompressionBanner />
         <ClockBanner />
+        <UpdateBanner />
         <ActivePage commanderFilter={commanderFilter} commanders={commanders} />
       </main>
     </div>
@@ -481,6 +482,27 @@ function ClockBanner() {
       {statusRequest.data.canOpenTimeSettings
         ? <>Synchronize the clock to fix it: <a href="ms-settings:dateandtime">open Date &amp; Time settings</a> and click <b>Sync now</b>.</>
         : 'Synchronize the system clock to fix it.'}
+    </div>
+  );
+}
+
+/**
+ * Says when a newer release is out (the server checks GitHub hourly, unless turned off in
+ * Settings). Hiding it is remembered in this browser for that version only, so the next release
+ * shows again.
+ */
+function UpdateBanner() {
+  const statusRequest = useApi('/api/status', {}, ['update']);
+  const update = statusRequest.data?.update;
+  const [hiddenVersion, setHiddenVersion] = useStoredState('update.hiddenVersion', null);
+  if (!update?.isNewer || hiddenVersion === update.latestVersion) return null;
+  return (
+    <div className="notice notice-info notice-with-action" role="status">
+      <span>
+        ED Journal Tool {update.latestVersion} is available (this is {update.currentVersion}).{' '}
+        <a href={update.url} target="_blank" rel="noreferrer">Download it from GitHub</a>.
+      </span>
+      <button type="button" onClick={() => setHiddenVersion(update.latestVersion)}>Hide</button>
     </div>
   );
 }

@@ -11,6 +11,7 @@ import { compactJournalEntries, vacuumIfDue } from './database/entry-compression
 import { IncompatibleDatabaseError } from './database/schema-version.mjs';
 import { ensureDataDirectory, inaraAssetDirectory } from './data-paths.mjs';
 import { EventHub } from './events/event-hub.mjs';
+import { UpdateMonitor } from './github/update-check.mjs';
 import { JournalIngester } from './journals/journal-ingester.mjs';
 import { SettingsStore } from './settings/settings-store.mjs';
 import { defaultJournalDirectories, describeJournalSearch } from './journals/journal-locations.mjs';
@@ -98,6 +99,7 @@ export async function startApp() {
 
   const compression = createCompressionProgress(eventHub);
   const settings = new SettingsStore();
+  const updateMonitor = new UpdateMonitor({ eventHub, settings });
   const databaseReset = createDatabaseReset({ database, databasePath, statsEngine, journalMonitor, statusMonitor, eventHub, compression });
 
   const app = createServer({
@@ -106,6 +108,7 @@ export async function startApp() {
     statsEngine,
     journalMonitor,
     clockMonitor,
+    updateMonitor,
     statusMonitor,
     eventHub,
     journalDirectories: ingester.journalDirectories,
@@ -141,6 +144,7 @@ export async function startApp() {
     clearInterval(missingFolderTimer);
     await journalMonitor.stop();
     clockMonitor.stop();
+    updateMonitor.stop();
     tickMonitor.stop();
     statusMonitor.stop();
     await viteServer?.close();
@@ -179,6 +183,7 @@ export async function startApp() {
   });
 
   clockMonitor.start();
+  updateMonitor.start();
   tickMonitor.start();
   // The rank, Powerplay and engineer images: downloaded the first time (and whenever some are
   // missing), in the background so it doesn't hold up reading the journals.
