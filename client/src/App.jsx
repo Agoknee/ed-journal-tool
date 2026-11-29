@@ -113,6 +113,8 @@ const PAGES = [
   { id: 'chat', label: 'Chat', component: ChatPage },
   { id: 'settings', label: 'Settings', component: SettingsPage, subSections: [
     { label: 'Password' },
+    { label: 'Updates', targetId: 'settings-updates' },
+    { label: 'Reporting', targetId: 'settings-reporting' },
     { label: 'Database', targetId: 'settings-database' },
     { label: 'SQL Query', targetId: 'settings-sql' },
     { label: 'Stat Modules', targetId: 'settings-stat-modules' },
