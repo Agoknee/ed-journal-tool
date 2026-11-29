@@ -8,6 +8,12 @@
     <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Dark from the first paint, before the styles load (with the dev server they come in through
+         JavaScript): otherwise each load or reload flashes white. theme-color also darkens phone
+         browsers' address bars. Keep in step with --color-background in src/index.css. -->
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#0e1015" />
+    <style>html, body { background: #0e1015; }</style>
     <!-- Lets the route-planner userscript recognise this page among other LAN pages (it marks only pages with this). -->
     <meta name="edjt-dashboard" content="1" />
     <title>ED Journal Tool</title>
