@@ -762,7 +762,9 @@ Agreed 2026-11-28. EDJT already keeps every entry with its commander, `game_vers
    - Every journal event that should produce a message did. The exceptions are expected: FSSSignalDiscovered is batched (112 events, 21 messages); a market opened again unchanged wasn't sent; and play from before EDDN was turned on wasn't sent (nothing is backfilled).
    - Pausing with Resume & Send, and a catch-up with Send, both worked. Resume & Discard (and market data dropped while paused) wasn't tried on the real gateway; the tests cover it, and it sends nothing.
    - A docking refusal for being too far away isn't always journaled: one in-game refusal left no `DockingDenied`, later ones did.
-4. **Inara**, against the mock server, then the test Inara account (created 2026-11-28), then real commanders.
+4. **Inara**, against the mock server, then the test Inara account (created 2026-11-28), then real commanders. Built 2026-11-29 (`src/reporting/inara.mjs`), from Inara's API docs (read in full that day) with EDMC's `plugins/inara.py` for journal mappings the docs don't give. Not built: community goals, friends, Odyssey suit loadouts. Stage 0 done: tests against the stand-in (the session batch, header, collapsing, beta and crew, a refused key, bad events, empty answers), and a run over all 1.79 million of the user's journal entries (nothing sent) built about 150,000 Inara events of 30 kinds with no errors.
+   - Inara's docs don't list request-level error codes (a wrong key, an app it doesn't know). Any request status that isn't 2xx stops that commander's Inara reporting until the key is entered again, with Inara's text shown.
+   - Next: the test Inara account, on the dev server with `isBeingDeveloped` set, then the user's commanders; then `INARA_IS_BEING_DEVELOPED` goes to false.
 5. **EDSM**, against the mock server only, until that's fully validated.
 
 ### Moving EDDN from `/test` to live

@@ -23,6 +23,7 @@
  */
 
 import { buildEddnMessages, sendEddnMessages } from './eddn.mjs';
+import { buildInaraMessages, sendInaraMessages } from './inara.mjs';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -68,11 +69,12 @@ export const REPORTING_SERVICES = [
     serviceNameLabel: null,
     waitsForCatchUp: true,
     maxMessageAgeMs: 30 * DAY_MS,
+    // One request per commander at most every 35 s, with what's waiting (inara.mjs; EDMC's pace).
     batchSize: 100,
     minSendIntervalMs: 35 * 1000,
-    isSending: false,
-    buildMessages: null,
-    send: null,
+    isSending: true,
+    buildMessages: buildInaraMessages,
+    send: sendInaraMessages,
   },
   {
     name: 'edsm',

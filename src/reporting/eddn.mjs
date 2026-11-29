@@ -1,9 +1,8 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
-import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { appVersion } from '../cli.mjs';
 import { categoryOfEvent } from './categories.mjs';
+import { readCompanionFile } from './companion-files.mjs';
 
 /**
  * EDDN: turning journal entries into EDDN messages, and sending them. The rules are EDDN's
@@ -241,26 +240,6 @@ function buildSignalsMessage(signals, location) {
     .map((signal) => pick(signal, ['timestamp', 'SignalName', 'SignalType', 'IsStation', 'USSType', 'SpawningState', 'SpawningFaction', 'SpawningPower', 'OpposingPower', 'ThreatLevel']));
   if (kept.length === 0) return null;
   return { event: 'FSSSignalDiscovered', timestamp: kept[0].timestamp, SystemAddress: location.systemAddress, StarSystem: location.starSystem, StarPos: location.starPos, signals: kept };
-}
-
-/**
- * A companion file the game writes beside the journal (Market.json, NavRoute.json, ...), if it's
- * the one this entry announced: same event and timestamp (and market). It's overwritten by the next
- * one, so an entry read late (a catch-up) usually finds a newer file, and nothing is sent.
- */
-function readCompanionFile(entry, journalFile, fileName) {
-  if (!journalFile.directory) return null;
-  const filePath = path.join(journalFile.directory, fileName);
-  if (!existsSync(filePath)) return null;
-  let contents;
-  try {
-    contents = JSON.parse(readFileSync(filePath, 'utf8'));
-  } catch {
-    return null;
-  }
-  if (contents?.event !== entry.event || contents.timestamp !== entry.data.timestamp) return null;
-  if (entry.data.MarketID !== undefined && contents.MarketID !== entry.data.MarketID) return null;
-  return contents;
 }
 
 function buildNavRouteMessage(entry, journalFile) {
