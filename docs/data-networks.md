@@ -1,6 +1,6 @@
 # Sending journal data to EDDN, EDSM, Inara and others: research notes
 
-Research from 2026-11-25 (last updated 2026-11-28) into what EDJT would need in order to send journal data to the Elite Dangerous data networks. It covers each network's rules, how to avoid overloading their servers, and how existing tools let users hold data back. Nothing here is built yet.
+Research from 2026-11-25 (last updated 2026-11-29) into what EDJT would need in order to send journal data to the Elite Dangerous data networks. It covers each network's rules, how to avoid overloading their servers, and how existing tools let users hold data back. What's been built so far is in [Plan for EDJT](#plan-for-edjt).
 
 How much to trust each part:
 - **EDDN and Inara:** read from their own documentation. EDDN's signing comes from its live server, the status page and other apps' source code, because the public repository doesn't show it. Inara ignoring EDDN data from unapproved apps comes from its operator's forum posts.
@@ -757,6 +757,11 @@ Agreed 2026-11-28. EDJT already keeps every entry with its commander, `game_vers
    - EDMC's outfitting message listed 21 modules twice, which outfitting/2 refuses (`uniqueItems`); EDJT's had the same 712 once each.
 
    Not exercised in that session: codexentry, approachsettlement, navbeaconscan, fcmaterials_journal, CarrierJump.
+
+   Stage 2 done 2026-11-29, in one day of play with two commanders rather than two weeks: a checklist of actions covering every schema, checked afterwards against EDJT's own records. 211 messages on 16 schemas (every schema EDJT sends; journal/1 with FSDJump, Location, Scan, Docked, SAASignalsFound and CarrierJump), all accepted by EDDN on the first attempt (HTTP 200), none failed or retried, and every stored message valid against the schemas again.
+   - Every journal event that should produce a message did. The exceptions are expected: FSSSignalDiscovered is batched (112 events, 21 messages); a market opened again unchanged wasn't sent; and play from before EDDN was turned on wasn't sent (nothing is backfilled).
+   - Pausing with Resume & Send, and a catch-up with Send, both worked. Resume & Discard (and market data dropped while paused) wasn't tried on the real gateway; the tests cover it, and it sends nothing.
+   - A docking refusal for being too far away isn't always journaled: one in-game refusal left no `DockingDenied`, later ones did.
 4. **Inara**, against the mock server, then the test Inara account (created 2026-11-28), then real commanders.
 5. **EDSM**, against the mock server only, until that's fully validated.
 
@@ -784,7 +789,7 @@ Agreed 2026-11-28. EDJT already keeps every entry with its commander, `game_vers
   - Optionally, messages go through eddn-validator.
   - **Exit:** every event type seen, zero failures.
 - **Stage 3: live.**
-  - A release switches release builds to the live schemas. Development builds stay on `/test`.
+  - `EDDN_USES_TEST_SCHEMAS` set to false: live schemas for the executables and for EDJT run from source (the user plays with the dev server, so keeping it on `/test` would leave the check below undone). The test copy's stand-ins and beta data stay on `/test`.
   - Check Inara's market data updates.
 
 Asking in `#eddn` isn't required at any stage. Developers.md only points there for questions.
