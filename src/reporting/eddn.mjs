@@ -280,7 +280,8 @@ function buildCommodityMessage(entry, journalFile, state) {
       meanPrice: item.MeanPrice, buyPrice: item.BuyPrice, stock: item.Stock, stockBracket: item.StockBracket,
       sellPrice: item.SellPrice, demand: item.Demand, demandBracket: item.DemandBracket,
     }))
-    .sort((a, b) => a.name.localeCompare(b.name));
+    // By character code, like EDMC (Python's sort), not by language rules.
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   const message = {
     systemName: file.StarSystem, stationName: file.StationName, marketId: file.MarketID, timestamp: file.timestamp,
     ...(file.StationType ? { stationType: file.StationType } : {}),
