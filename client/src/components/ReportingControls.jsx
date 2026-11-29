@@ -89,6 +89,7 @@ export function ReportingPanel({ reporting, commander, showSettingsLink = true }
 
   const services = enabledServices(reporting, commander);
   const pausedCategories = new Set(commander.paused);
+  const totalHeld = Object.values(commander.heldWhilePaused).reduce((total, count) => total + count, 0);
   return (
     <div className="reporting-panel" role="group" aria-label={`Reporting for CMDR ${commander.name}`}>
       <div className="reporting-panel-top">
@@ -100,9 +101,20 @@ export function ReportingPanel({ reporting, commander, showSettingsLink = true }
             </li>
           ))}
         </ul>
-        {pausedCategories.size < 3 && (
-          <button type="button" className="reporting-pause-all" disabled={isBusy} onClick={() => run(`${commander.id}/pause`, { categories: Object.keys(CATEGORY_LABELS) })}>Pause Everything</button>
-        )}
+        <div className="reporting-pause-all">
+          {pausedCategories.size < 3 && (
+            <button type="button" disabled={isBusy} onClick={() => run(`${commander.id}/pause`, { categories: Object.keys(CATEGORY_LABELS) })}>Pause Everything</button>
+          )}
+          {pausedCategories.size === 3 && totalHeld === 0 && (
+            <button type="button" disabled={isBusy} onClick={() => run(`${commander.id}/resume`, { categories: Object.keys(CATEGORY_LABELS), held: 'discard' })}>Resume Everything</button>
+          )}
+          {pausedCategories.size === 3 && totalHeld > 0 && (
+            <>
+              <button type="button" disabled={isBusy} title="Resume everything, and send what was held" onClick={() => run(`${commander.id}/resume`, { categories: Object.keys(CATEGORY_LABELS), held: 'send' })}>Resume & Send All</button>
+              <button type="button" disabled={isBusy} title="Resume everything, and discard what was held" onClick={() => run(`${commander.id}/resume`, { categories: Object.keys(CATEGORY_LABELS), held: 'discard' })}>Resume & Discard All</button>
+            </>
+          )}
+        </div>
       </div>
 
       {commander.catchUp.count > 0 && (

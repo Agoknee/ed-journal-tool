@@ -315,7 +315,8 @@ button.last-tick:hover { border-color: var(--color-border); }
 .reporting-panel { text-align: left; font-size: 0.9rem; }
 .reporting-panel-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
 .reporting-panel-top .reporting-services { flex: 1; }
-.reporting-panel .reporting-pause-all { flex-shrink: 0; font-size: 0.8rem; padding: 2px 8px; }
+.reporting-panel .reporting-pause-all { flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.reporting-panel .reporting-pause-all button { font-size: 0.8rem; padding: 2px 8px; }
 /* On a narrow screen the button can be anywhere across the card, so the panel is placed on the
    screen instead of beside it, where its left edge would go off the side. */
 @media (max-width: 860px) {
