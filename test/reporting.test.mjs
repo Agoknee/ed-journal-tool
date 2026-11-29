@@ -367,6 +367,14 @@ test('reporting: a service that needs a key and name can’t be turned on withou
     assert.equal((await call('DELETE', `${servicePath}/api-key`)).status, 200);
     assert.equal(isEnabled(), false, 'removing the key turns it off');
     assert.equal((await call('PUT', servicePath, { enabled: false })).status, 200, 'turning off always works');
+
+    // With the name there, adding the key turns the service on; replacing the key leaves it as it is.
+    assert.equal(isEnabled(), false, 'the name is set, the key isn’t');
+    assert.equal((await call('PUT', `${servicePath}/api-key`, { apiKey: 'def' })).status, 200);
+    assert.equal(isEnabled(), true, 'the first key turns it on');
+    assert.equal((await call('PUT', servicePath, { enabled: false })).status, 200);
+    assert.equal((await call('PUT', `${servicePath}/api-key`, { apiKey: 'ghi' })).status, 200);
+    assert.equal(isEnabled(), false, 'a replaced key doesn’t turn it back on');
   } finally {
     if (server) await new Promise((resolve) => server.close(resolve));
     await setup.close();

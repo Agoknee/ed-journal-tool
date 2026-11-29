@@ -15,7 +15,8 @@ const MAX_SERVICE_NAME_LENGTH = 100;
  * GET    /api/reporting                                          -> summary (reporter.getSummary) and isLocal
  * PUT    /api/reporting/commanders/:id/services/:service         { enabled?, serviceName? }  (this computer only;
  *        turning on needs the service's API key and name first; clearing the name, or removing the key, turns it off)
- * PUT    /api/reporting/commanders/:id/services/:service/api-key { apiKey }                  (this computer only)
+ * PUT    /api/reporting/commanders/:id/services/:service/api-key { apiKey }                  (this computer only;
+ *        the first key turns the service on, if it has its name)
  * DELETE /api/reporting/commanders/:id/services/:service/api-key                             (this computer only)
  * POST   /api/reporting/commanders/:id/pause                     { categories }
  * POST   /api/reporting/commanders/:id/resume                    { categories, held: 'send' | 'discard' }
@@ -85,8 +86,15 @@ export function createReportingRoutes({ reporter, isLocal = isLocalRequest }) {
     if (!target.service.needsApiKey) return response.status(400).json({ error: `${target.service.title} doesn't use an API key.` });
     const apiKey = typeof request.body?.apiKey === 'string' ? request.body.apiKey.trim() : '';
     if (!apiKey || apiKey.length > MAX_API_KEY_LENGTH || /\s/.test(apiKey)) return response.status(400).json({ error: 'That doesn’t look like an API key.' });
-    await reporter.reportingSettings.setApiKey(target.commander.key, target.service.name, apiKey);
-    reporter.publish();
+    const { reportingSettings } = reporter;
+    const { commander, service } = target;
+    const isFirstKey = !reportingSettings.hasApiKey(commander.key, service.name);
+    await reportingSettings.setApiKey(commander.key, service.name, apiKey);
+    // Adding the key is turning the service on, once nothing else is missing (EDSM's name). A
+    // replaced key leaves it as it was, so a service turned off stays off.
+    const hasName = !service.serviceNameLabel || Boolean(reportingSettings.getServiceName(commander.key, service.name));
+    if (isFirstKey && hasName && !reportingSettings.isEnabled(commander.key, service.name)) reporter.setServiceEnabled(commander, service.name, true);
+    else reporter.publish();
     sendSummary(request, response);
   });
 
