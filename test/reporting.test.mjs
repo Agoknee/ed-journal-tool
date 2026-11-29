@@ -338,6 +338,41 @@ test('reporting: settings and keys can only be changed on this computer; pausing
   }
 });
 
+test('reporting: a service that needs a key and name can’t be turned on without them, and is turned off when they go', async () => {
+  const setup = await createReportingFixture({ services: [createFakeService({ needsApiKey: true, serviceNameLabel: 'Fake name' })] });
+  let server;
+  try {
+    setup.fixture.writeJournal(sessionStart());
+    await setup.fixture.build();
+    const app = express();
+    app.use(express.json());
+    app.use('/api/reporting', createReportingRoutes({ reporter: setup.reporter, isLocal: () => true }));
+    await new Promise((resolve) => { server = app.listen(0, '127.0.0.1', resolve); });
+    const servicePath = `/api/reporting/commanders/${setup.fixture.commanderId()}/services/fake`;
+    const call = async (method, apiPath, body) => {
+      const response = await fetch(`http://127.0.0.1:${server.address().port}${apiPath}`, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+      return { status: response.status, body: await response.json() };
+    };
+    const isEnabled = () => setup.reportingSettings.isEnabled(setup.commander().key, 'fake');
+
+    assert.deepEqual(await call('PUT', servicePath, { enabled: true }), { status: 400, body: { error: 'Add the Fake API key first.' } });
+    assert.equal((await call('PUT', `${servicePath}/api-key`, { apiKey: 'abc' })).status, 200);
+    assert.deepEqual(await call('PUT', servicePath, { enabled: true }), { status: 400, body: { error: 'Add the Fake name first.' } });
+    assert.equal((await call('PUT', servicePath, { enabled: true, serviceName: 'Name' })).status, 200, 'the name can come with turning it on');
+    assert.equal(isEnabled(), true);
+
+    assert.equal((await call('PUT', servicePath, { serviceName: '' })).status, 200);
+    assert.equal(isEnabled(), false, 'clearing the name turns it off');
+    assert.equal((await call('PUT', servicePath, { enabled: true, serviceName: 'Name' })).status, 200);
+    assert.equal((await call('DELETE', `${servicePath}/api-key`)).status, 200);
+    assert.equal(isEnabled(), false, 'removing the key turns it off');
+    assert.equal((await call('PUT', servicePath, { enabled: false })).status, 200, 'turning off always works');
+  } finally {
+    if (server) await new Promise((resolve) => server.close(resolve));
+    await setup.close();
+  }
+});
+
 test('reporting: API keys are encrypted at rest and unreadable without the key file', async () => {
   const directory = mkdtempSync(path.join(os.tmpdir(), 'edjt-secrets-'));
   try {

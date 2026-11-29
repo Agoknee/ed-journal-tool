@@ -13,7 +13,8 @@ const MAX_SERVICE_NAME_LENGTH = 100;
  * one is set.
  *
  * GET    /api/reporting                                          -> summary (reporter.getSummary) and isLocal
- * PUT    /api/reporting/commanders/:id/services/:service         { enabled?, serviceName? }  (this computer only)
+ * PUT    /api/reporting/commanders/:id/services/:service         { enabled?, serviceName? }  (this computer only;
+ *        turning on needs the service's API key and name first; clearing the name, or removing the key, turns it off)
  * PUT    /api/reporting/commanders/:id/services/:service/api-key { apiKey }                  (this computer only)
  * DELETE /api/reporting/commanders/:id/services/:service/api-key                             (this computer only)
  * POST   /api/reporting/commanders/:id/pause                     { categories }
@@ -62,9 +63,18 @@ export function createReportingRoutes({ reporter, isLocal = isLocalRequest }) {
     if (serviceName !== undefined) {
       if (!target.service.serviceNameLabel) return response.status(400).json({ error: `${target.service.title} doesn't need a name.` });
       if (typeof serviceName !== 'string' || serviceName.trim().length > MAX_SERVICE_NAME_LENGTH) return response.status(400).json({ error: `The ${target.service.serviceNameLabel} is too long.` });
-      reporter.reportingSettings.setServiceName(target.commander.key, target.service.name, serviceName.trim());
     }
-    if (enabled !== undefined) reporter.setServiceEnabled(target.commander, target.service.name, enabled);
+    const { reportingSettings } = reporter;
+    const { commander, service } = target;
+    // A service can't be on without what it needs to send.
+    if (enabled === true) {
+      const name = serviceName !== undefined ? serviceName.trim() : reportingSettings.getServiceName(commander.key, service.name);
+      if (service.needsApiKey && !reportingSettings.hasApiKey(commander.key, service.name)) return response.status(400).json({ error: `Add the ${service.title} API key first.` });
+      if (service.serviceNameLabel && !name) return response.status(400).json({ error: `Add the ${service.serviceNameLabel} first.` });
+    }
+    if (serviceName !== undefined) reportingSettings.setServiceName(commander.key, service.name, serviceName.trim());
+    if (enabled !== undefined) reporter.setServiceEnabled(commander, service.name, enabled);
+    else if (serviceName !== undefined && !serviceName.trim() && reportingSettings.isEnabled(commander.key, service.name)) reporter.setServiceEnabled(commander, service.name, false);
     else reporter.publish();
     sendSummary(request, response);
   });
@@ -84,7 +94,9 @@ export function createReportingRoutes({ reporter, isLocal = isLocalRequest }) {
     const target = findTarget(request, response, { needsService: true, onlyHere: true });
     if (!target) return;
     reporter.reportingSettings.removeApiKey(target.commander.key, target.service.name);
-    reporter.publish();
+    // Without its key the service can't send, so it's turned off.
+    if (reporter.reportingSettings.isEnabled(target.commander.key, target.service.name)) reporter.setServiceEnabled(target.commander, target.service.name, false);
+    else reporter.publish();
     sendSummary(request, response);
   });
 

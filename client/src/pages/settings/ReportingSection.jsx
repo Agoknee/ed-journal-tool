@@ -129,16 +129,29 @@ function ServiceCell({ commander, service, canChange, isEditing, onEdit }) {
   }
 
   const needsDetails = service.needsApiKey || service.serviceNameLabel;
-  const isMissingDetails = (service.needsApiKey && !state.hasApiKey) || (service.serviceNameLabel && !state.serviceName);
+  const missing = [
+    service.serviceNameLabel && !state.serviceName && service.serviceNameLabel,
+    service.needsApiKey && !state.hasApiKey && 'API key',
+  ].filter(Boolean);
+  // Turning on needs what the service sends with (the server checks too); off always works.
+  const canTurnOn = missing.length === 0;
+  const title = !state.enabled && !canTurnOn
+    ? `Add the ${service.title} ${missing.join(' and ')} first`
+    : `Sending to ${service.title} is ${state.enabled ? 'on' : 'off'}`;
   return (
     <div className="reporting-cell">
-      <label className="checkbox-label" title={state.enabled ? `Sending to ${service.title} is on` : `Sending to ${service.title} is off`}>
-        <input type="checkbox" checked={isSaving ? chosenEnabled : state.enabled} disabled={!canChange || isSaving} onChange={(changeEvent) => setEnabled(changeEvent.target.checked)} />
+      <label className="checkbox-label" title={title}>
+        <input
+          type="checkbox"
+          checked={isSaving ? chosenEnabled : state.enabled}
+          disabled={!canChange || isSaving || (!state.enabled && !canTurnOn)}
+          onChange={(changeEvent) => setEnabled(changeEvent.target.checked)}
+        />
         {isSaving ? <span className="muted">Saving…</span> : (state.enabled ? 'On' : 'Off')}
       </label>
       {needsDetails && (
         <button type="button" className={`link-button${isEditing ? ' is-active' : ''}`} onClick={onEdit}>
-          {isMissingDetails ? (service.needsApiKey && !state.hasApiKey ? 'Add key' : 'Add name') : 'Key set'}
+          {missing.length > 0 ? `Add ${missing.includes('API key') ? 'key' : 'name'}` : 'Key set'}
         </button>
       )}
       {state.error && <span className="text-danger small" title={state.error}>Stopped</span>}
