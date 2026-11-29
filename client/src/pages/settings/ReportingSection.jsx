@@ -149,8 +149,8 @@ function ServiceCell({ commander, service, canChange, isEditing, onEdit }) {
         />
         {isSaving ? <span className="muted">Saving…</span> : (state.enabled ? 'On' : 'Off')}
       </label>
-      {/* Keys and names can only be added on this computer; elsewhere there's nothing to open. */}
-      {needsDetails && (canChange || missing.length === 0) && (
+      {/* Keys and names can only be changed on this computer; elsewhere there's nothing to open. */}
+      {needsDetails && canChange && (
         <button type="button" className={`link-button${isEditing ? ' is-active' : ''}`} onClick={onEdit}>
           {missing.length > 0 ? `Add ${missing.includes('API key') ? 'Key' : 'Name'}` : 'Key Set'}
         </button>

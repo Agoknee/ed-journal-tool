@@ -337,6 +337,8 @@ button.last-tick:hover { border-color: var(--color-border); }
 .reporting-table td { vertical-align: middle; }
 .reporting-cell { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .reporting-cell .checkbox-label { display: inline-flex; align-items: center; gap: 6px; }
+/* Browsers give checkboxes a few pixels of left margin, which sets them in from their column's header. */
+.reporting-cell .checkbox-label input { margin: 0; }
 .reporting-cell .link-button { font-size: 0.85em; }
 .reporting-cell .link-button.is-active { text-decoration: underline; }
 .reporting-edit-row > td { background: var(--color-surface-raised); }
