@@ -2,7 +2,7 @@ import { Fragment, useState } from 'react';
 import { fetchJson, putJson } from '../../api.js';
 import { ReportingPanel } from '../../components/ReportingControls.jsx';
 import { Badge, Section } from '../../components/ui.jsx';
-import { useReporting } from '../../hooks/use-reporting.js';
+import { usePendingChange, useReporting } from '../../hooks/use-reporting.js';
 import { describePaused } from '../../reporting-text.js';
 
 /** In the row being edited, the pause controls rather than a service's key. */
@@ -118,18 +118,14 @@ export default function ReportingSection() {
 function ServiceCell({ commander, service, canChange, isEditing, onEdit }) {
   const state = commander.services[service.name];
   const [error, setError] = useState(null);
-  const [isSaving, setIsSaving] = useState(false);
+  // The value just chosen is shown (with the box disabled) until the refreshed summary has it.
+  const { isPending: isSaving, run } = usePendingChange(String(state.enabled));
+  const [chosenEnabled, setChosenEnabled] = useState(state.enabled);
 
   async function setEnabled(isEnabled) {
-    setIsSaving(true);
+    setChosenEnabled(isEnabled);
     setError(null);
-    try {
-      await putJson(`/api/reporting/commanders/${commander.id}/services/${service.name}`, { enabled: isEnabled });
-    } catch (saveError) {
-      setError(saveError.message);
-    } finally {
-      setIsSaving(false);
-    }
+    setError(await run(() => putJson(`/api/reporting/commanders/${commander.id}/services/${service.name}`, { enabled: isEnabled })));
   }
 
   const needsDetails = service.needsApiKey || service.serviceNameLabel;
@@ -137,8 +133,8 @@ function ServiceCell({ commander, service, canChange, isEditing, onEdit }) {
   return (
     <div className="reporting-cell">
       <label className="checkbox-label" title={state.enabled ? `Sending to ${service.title} is on` : `Sending to ${service.title} is off`}>
-        <input type="checkbox" checked={state.enabled} disabled={!canChange || isSaving} onChange={(changeEvent) => setEnabled(changeEvent.target.checked)} />
-        {state.enabled ? 'On' : 'Off'}
+        <input type="checkbox" checked={isSaving ? chosenEnabled : state.enabled} disabled={!canChange || isSaving} onChange={(changeEvent) => setEnabled(changeEvent.target.checked)} />
+        {isSaving ? <span className="muted">Saving…</span> : (state.enabled ? 'On' : 'Off')}
       </label>
       {needsDetails && (
         <button type="button" className={`link-button${isEditing ? ' is-active' : ''}`} onClick={onEdit}>

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { postJson } from '../api.js';
 import { formatNumber, formatRelativeTime } from '../format.js';
-import { useReporting } from '../hooks/use-reporting.js';
+import { usePendingChange, useReporting } from '../hooks/use-reporting.js';
 import { CATEGORY_DETAILS, CATEGORY_LABELS } from '../reporting-text.js';
 
 /**
@@ -24,6 +24,11 @@ function commanderTone(reporting, commander) {
   if (services.some((service) => service.error || service.stoppedReason)) return 'danger';
   if (commander.paused.length > 0 || commander.catchUp.count > 0) return 'warning';
   return 'live';
+}
+
+/** What pausing, resuming and a catch-up decision change, to know when the summary shows it. */
+function commanderSnapshot(commander) {
+  return JSON.stringify([commander.paused, commander.heldWhilePaused, commander.catchUp]);
 }
 
 async function changeReporting(path, body) {
@@ -75,18 +80,11 @@ export function ReportingStatusButton({ commanderId }) {
 /** What's sent for a commander, and pausing and resuming it (also shown in Settings). */
 export function ReportingPanel({ reporting, commander, showSettingsLink = true }) {
   const [error, setError] = useState(null);
-  const [isBusy, setIsBusy] = useState(false);
+  const { isPending: isBusy, run: runChange } = usePendingChange(commanderSnapshot(commander));
 
   async function run(path, body) {
-    setIsBusy(true);
     setError(null);
-    try {
-      await changeReporting(path, body);
-    } catch (changeError) {
-      setError(changeError.message);
-    } finally {
-      setIsBusy(false);
-    }
+    setError(await runChange(() => changeReporting(path, body)));
   }
 
   const services = enabledServices(reporting, commander);
@@ -141,6 +139,7 @@ export function ReportingPanel({ reporting, commander, showSettingsLink = true }
           </div>
         )}
       </div>
+      {isBusy && <p className="muted small">Saving…</p>}
       {error && <div className="notice notice-error">{error}</div>}
       {showSettingsLink && <p className="muted small"><a href="#/settings">Reporting settings</a></p>}
     </div>
@@ -158,43 +157,43 @@ function describeService(service) {
   return parts.join(', ') || 'nothing to send yet';
 }
 
+/** A commander's catch-up, waiting to be sent or discarded. */
+function CatchUpNotice({ commander, waitsForCatchUp }) {
+  const [error, setError] = useState(null);
+  const { isPending, run } = usePendingChange(JSON.stringify(commander.catchUp));
+  const resolve = async (action) => setError(await run(() => changeReporting(`${commander.id}/catch-up`, { action })));
+  return (
+    <div className="notice notice-warning notice-with-action" role="status">
+      <span>
+        Reporting for CMDR {commander.name}: {formatNumber(commander.catchUp.count)} {commander.catchUp.count === 1 ? 'message' : 'messages'} from
+        while EDJT wasn’t running (oldest {formatRelativeTime(commander.catchUp.oldest)}) wait to be sent or discarded.
+        {waitsForCatchUp && ' Inara and EDSM send nothing newer until then.'}
+        {error && <span className="text-danger"> {error}</span>}
+      </span>
+      <span className="settings-actions">
+        {isPending && <span className="muted">Saving…</span>}
+        <button type="button" disabled={isPending} onClick={() => resolve('send')}>Send</button>
+        <button type="button" disabled={isPending} onClick={() => resolve('discard')}>Discard</button>
+      </span>
+    </div>
+  );
+}
+
 /**
  * Banners for reporting that needs a decision or attention: a catch-up waiting to be sent or
  * discarded, a pause, a service that stopped.
  */
 export function ReportingBanner() {
   const reportingRequest = useReporting();
-  const [isBusy, setIsBusy] = useState(false);
   const reporting = reportingRequest.data;
   if (!reporting) return null;
-
-  async function resolveCatchUp(commanderId, action) {
-    setIsBusy(true);
-    try {
-      await changeReporting(`${commanderId}/catch-up`, { action });
-    } finally {
-      setIsBusy(false);
-    }
-  }
 
   const notices = [];
   for (const commander of reporting.commanders) {
     const services = enabledServices(reporting, commander);
     if (services.length === 0) continue;
     if (commander.catchUp.count > 0) {
-      notices.push(
-        <div key={`catch-up-${commander.id}`} className="notice notice-warning notice-with-action" role="status">
-          <span>
-            Reporting for CMDR {commander.name}: {formatNumber(commander.catchUp.count)} {commander.catchUp.count === 1 ? 'message' : 'messages'} from
-            while EDJT wasn’t running (oldest {formatRelativeTime(commander.catchUp.oldest)}) wait to be sent or discarded.
-            {services.some((service) => service.waitsForCatchUp) && ' Inara and EDSM send nothing newer until then.'}
-          </span>
-          <span className="settings-actions">
-            <button type="button" disabled={isBusy} onClick={() => resolveCatchUp(commander.id, 'send')}>Send</button>
-            <button type="button" disabled={isBusy} onClick={() => resolveCatchUp(commander.id, 'discard')}>Discard</button>
-          </span>
-        </div>,
-      );
+      notices.push(<CatchUpNotice key={`catch-up-${commander.id}`} commander={commander} waitsForCatchUp={services.some((service) => service.waitsForCatchUp)} />);
     }
     if (commander.paused.length > 0) {
       const heldCount = Object.values(commander.heldWhilePaused).reduce((total, count) => total + count, 0);
