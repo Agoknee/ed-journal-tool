@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { postJson } from '../api.js';
 import { formatNumber, formatRelativeTime } from '../format.js';
+import { commanderCardHref, showCommanderCard } from '../commander-links.js';
 import { usePendingChange, useReporting } from '../hooks/use-reporting.js';
 import { CATEGORY_DETAILS, CATEGORY_LABELS } from '../reporting-text.js';
 
@@ -212,7 +213,7 @@ export function ReportingBanner() {
       notices.push(
         <div key={`paused-${commander.id}`} className="notice notice-warning" role="status">
           Reporting for CMDR {commander.name} is paused ({commander.paused.length === 3 ? 'everything' : commander.paused.map((category) => CATEGORY_LABELS[category].toLowerCase()).join(', ')})
-          {heldCount > 0 ? `, ${formatNumber(heldCount)} held` : ''}. Resume it from the Reporting button on the <a href="#/commanders">commander’s card</a>.
+          {heldCount > 0 ? `, ${formatNumber(heldCount)} held` : ''}. Resume it from the Reporting button on the <a href={commanderCardHref(commander.id)} onClick={(clickEvent) => showCommanderCard(clickEvent, commander.id)}>commander’s card</a>.
         </div>,
       );
     }

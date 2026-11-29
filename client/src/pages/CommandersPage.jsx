@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { commanderIdFromHash } from '../commander-links.js';
 import CopyableText from '../components/CopyableText.jsx';
 import { getRankImageUrl } from '../components/inara-images.js';
 import RankIcon from '../components/RankIcon.jsx';
@@ -52,6 +53,23 @@ export default function CommandersPage({ commanderFilter }) {
     if (commanderFilter === 'all' && commanderId !== detailCommanderId) pickCommander(commanderId);
     setFocusRequest((previous) => ({ target, commanderId, nonce: (previous?.nonce ?? 0) + 1 }));
   };
+  // "#/commanders/<id>" (the reporting banner links there): scroll to that commander's card once
+  // the cards are there. Each link followed counts once.
+  const [cardToShow, setCardToShow] = useState(commanderIdFromHash);
+  const shownCardRef = useRef(null);
+  useEffect(() => {
+    const handleHashChange = () => setCardToShow(commanderIdFromHash());
+    window.addEventListener('hashchange', handleHashChange);
+    return () => window.removeEventListener('hashchange', handleHashChange);
+  }, []);
+  useEffect(() => {
+    if (!cardToShow || shownCardRef.current === cardToShow || !profilesRequest.data) return;
+    const card = document.getElementById(`commander-card-${cardToShow}`);
+    if (!card) return;
+    shownCardRef.current = cardToShow;
+    card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [cardToShow, profilesRequest.data]);
+
   const picker = commanderFilter === 'all' && profiles.length > 1 ? (
     <select className="commander-picker" aria-label="Commander" value={detailCommanderId ?? ''} onChange={(changeEvent) => pickCommander(Number(changeEvent.target.value))}>
       {profiles.map((profile) => <option key={profile.id} value={profile.id}>CMDR {profile.name}</option>)}
@@ -154,7 +172,7 @@ function CommanderCard({ profile, location, onShowShip, onShowCredits }) {
   const isOnline = profile.active_journal_count > 0;
   const showsReporting = hasReportingTurnedOn(useReporting().data, profile.id);
   return (
-    <article className="card commander-card">
+    <article className="card commander-card" id={`commander-card-${profile.id}`}>
       <header className="card-header">
         <div>
           <h3><CopyableText copyText={profile.name}>CMDR {profile.name}</CopyableText></h3>

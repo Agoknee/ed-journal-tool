@@ -124,7 +124,8 @@ const PAGES = [
 const COMMANDER_STORAGE_KEY = 'selectedCommander';
 
 function getPageIdFromHash() {
-  const hashPageId = window.location.hash.replace('#/', '').replace('#', '');
+  // "#/commanders/5": the page is the first part; the rest is for the page (CommandersPage scrolls to that card).
+  const hashPageId = window.location.hash.replace('#/', '').replace('#', '').split('/')[0];
   return PAGES.some((page) => page.id === hashPageId) ? hashPageId : PAGES[0].id;
 }
 

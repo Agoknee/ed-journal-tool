@@ -185,7 +185,8 @@ button.last-tick:hover { border-color: var(--color-border); }
 .rank-list { display: grid; gap: 10px; margin-top: 14px; }
 /* The cards in a row are as tall as the tallest; the ranks sit at the bottom of each, the spare
    space above them, so they line up across the row. */
-.commander-card { display: flex; flex-direction: column; }
+/* Scrolled to from "#/commanders/<id>" links: clear of the sticky mobile header. */
+.commander-card { display: flex; flex-direction: column; scroll-margin-top: 72px; }
 .commander-card .rank-list { margin-top: auto; padding-top: 14px; }
 .rank-row { display: flex; justify-content: center; gap: 12px; }
 .rank-row .rank-mini { flex: 0 0 calc((100% - 24px) / 3); min-width: 0; }
