@@ -5,6 +5,7 @@ import { useStoredState } from './hooks/use-stored-state.js';
 import { copyToClipboard } from './clipboard.js';
 import { formatDateTime, formatRelativeTime } from './format.js';
 import NavIcon from './components/NavIcon.jsx';
+import { ReportingBanner } from './components/ReportingControls.jsx';
 import BgsPage from './pages/BgsPage.jsx';
 import CarriersPage from './pages/CarriersPage.jsx';
 import ChatPage from './pages/ChatPage.jsx';
@@ -286,6 +287,7 @@ export default function App() {
         <CompressionBanner />
         <ClockBanner />
         <UpdateBanner />
+        <ReportingBanner />
         <ActivePage commanderFilter={commanderFilter} commanders={commanders} />
       </main>
     </div>

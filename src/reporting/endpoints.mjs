@@ -1,0 +1,42 @@
+/**
+ * Where reports go. Normally the real services, from the executables and from source alike, so
+ * EDJT run from source (npm start) works for playing too. Testing changes to EDJT happens in a
+ * separate copy (npm run start:test: a copy of the database and settings in a scratch folder, on
+ * port 4269), started with --mock-reporting, which sends everything to the local stand-ins
+ * (mock-servers.mjs) instead. Tests start their own stand-ins.
+ *
+ * EDDN messages use its test schemas (`/test` on $schemaRef, which listeners ignore) until
+ * EDJT's messages have been checked against the live listeners (docs/data-networks.md, "Moving
+ * EDDN from /test to live"); a release flips EDDN_USES_TEST_SCHEMAS. There's no user setting for
+ * any of this.
+ */
+export const LIVE_ENDPOINTS = Object.freeze({
+  eddn: 'https://eddn.edcd.io:4430/upload/',
+  inara: 'https://inara.cz/inapi/v1/',
+  edsm: 'https://www.edsm.net/api-journal-v1',
+  edsmDiscard: 'https://www.edsm.net/api-journal-v1/discard',
+});
+
+export const EDDN_USES_TEST_SCHEMAS = true;
+
+export const MOCK_REPORTING_PORT = 4268;
+
+/** The stand-ins' addresses on a port (tests start their own on a free one). */
+export function mockEndpoints(port = MOCK_REPORTING_PORT) {
+  const base = `http://127.0.0.1:${port}`;
+  return Object.freeze({
+    eddn: `${base}/eddn/upload/`,
+    inara: `${base}/inara/inapi/v1/`,
+    edsm: `${base}/edsm/api-journal-v1`,
+    edsmDiscard: `${base}/edsm/api-journal-v1/discard`,
+  });
+}
+
+/**
+ * @param {{ useMocks: boolean }} options  useMocks: --mock-reporting
+ * @returns {{ eddn: string, inara: string, edsm: string, edsmDiscard: string, eddnTestSchemas: boolean, isMock: boolean }}
+ */
+export function reportingEndpoints({ useMocks }) {
+  if (useMocks) return { ...mockEndpoints(), eddnTestSchemas: true, isMock: true };
+  return { ...LIVE_ENDPOINTS, eddnTestSchemas: EDDN_USES_TEST_SCHEMAS, isMock: false };
+}

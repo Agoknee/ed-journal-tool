@@ -112,9 +112,10 @@ Dependabot (`.github/dependabot.yml`) opens weekly pull requests for package and
 
 Setting up the repository, once:
 
-1. Import the branch rules, `.github/rulesets/main.json`: Settings → Rules → Rulesets → New ruleset → Import a ruleset. (It requires both "Checks passed" and "Version raised".)
-2. Create the labels: `gh label create no-release --description "Merged without a release" --color cccccc` (`dependencies` too, if it isn't there).
-3. Settings → Actions → General: tick "Require actions to be pinned to a full-length commit SHA", so an unpinned action can't be added.
+1. Import the branch rules, `.github/rulesets/main.json`: Settings → Rules → Rulesets → New ruleset → Import a ruleset. (It requires both "Checks passed" and "Version raised".) Import `.github/rulesets/killswitches.json` the same way: it stops the `killswitches` branch being deleted or force-pushed.
+2. Create the `killswitches` branch with the reporting off-switch file, empty to start with: `git switch --orphan killswitches`, add `killswitches.json` containing `{ "version": 1, "switches": [] }`, commit and push. To stop a released version sending something, add a switch there (format in `src/github/kill-switches.mjs`) and push; EDJT reads it within the hour.
+3. Create the labels: `gh label create no-release --description "Merged without a release" --color cccccc` (`dependencies` too, if it isn't there).
+4. Settings → Actions → General: tick "Require actions to be pinned to a full-length commit SHA", so an unpinned action can't be added.
 
 ## How it works
 
@@ -138,6 +139,18 @@ journal files ──▶ JournalIngester ──▶ journal_files / journal_entrie
   - **Frontier's server time** (`api.orerve.net`), at startup and hourly, to check this computer's clock (`src/clock-check.mjs`).
   - **GitHub's latest release** (`api.github.com/repos/Agoknee/ed-journal-tool/releases/latest`), at startup and hourly, unless "Check for updates" is turned off under Settings (`src/github/update-check.mjs`). Drafts and prereleases aren't counted, so a release shows once it's published.
   - **Inara's rank, Powerplay and engineer images**, on first run and whenever some are missing, unless started with `--no-download-images` (`src/assets/inara-assets.mjs`).
+  - **The reporting off-switch** (`raw.githubusercontent.com/Agoknee/ed-journal-tool/killswitches/killswitches.json`), at startup and hourly: lets a released version be stopped from sending something to EDDN, Inara or EDSM. If it can't be read, nothing is blocked (`src/github/kill-switches.mjs`).
+  - **EDDN, Inara and EDSM**, only for the commanders and services turned on under Settings → Reporting (see below).
+- **Reporting to EDDN, Inara and EDSM** (`src/reporting`, plan and research in `docs/data-networks.md`). Off for every commander and service until turned on under Settings → Reporting, which only works on the computer running EDJT. Sending isn't built yet: services can be set up, and keep their place in the journals.
+  - **What's sent:** only journal entries read after a service is turned on. Entries from while EDJT wasn't running (or read more than 10 minutes after they were written) wait until you choose **Send** or **Discard** in the banner; market data from then is dropped, as it's stale.
+  - **Pausing**, from the Reporting button on a commander's card: exploration data, market data, everything else, or everything. While paused, exploration and other data is held, and sent or discarded when you resume; market data is dropped.
+  - **API keys** (Inara, EDSM) are encrypted in `settings.json`: on Windows with Windows' own protected storage (DPAPI), which only your Windows account on this computer can decrypt; on Linux with a random key in `~/.config/edjt/secret.key` (or `$XDG_CONFIG_HOME/edjt`), readable only by you and kept outside the data folder. Copied to another computer, the settings and database work as before except that the API keys have to be entered again. EDJT has to decrypt them to send while you're away, so a program running as you could too. Saved keys are never shown again.
+  - **Database reset:** what was waiting to be sent is dropped, and nothing read again is sent.
+  - **Testing changes to EDJT:** run from source (`npm start`), EDJT reports to the real services like the executables, so it can be used for playing. Try changes in a separate test copy instead, which runs in the background beside yours:
+    - `npm run start:test` copies your database and `settings.json` to a scratch folder (`%TEMP%\edjt-test\edjt`) and starts EDJT from source on port 4269, with no tray icon (so only yours has one). It runs with `--mock-reporting`, which sends every report to stand-ins for EDDN, Inara and EDSM that it runs on port 4268, logging each request to `%TEMP%\edjt-dev\mock-reporting.jsonl`. Its own log is `%TEMP%\edjt-dev\test-server.log`.
+    - `npm run restart:test` restarts it to pick up server changes, keeping its copy; `npm run stop:test` stops it. The dashboard hot-reloads as usual.
+    - `npm run restart` and these never touch each other's EDJT.
+    - Restart the one you play with (`npm run restart`) once a change works in the copy. `npm run mock-reporting` runs the stand-ins on their own. Until EDDN messages have been checked against the live listeners, every EDDN message uses its test schemas.
 
 ## Adding or removing a stat
 

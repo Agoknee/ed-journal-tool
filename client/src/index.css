@@ -299,6 +299,39 @@ button.last-tick:hover { border-color: var(--color-border); }
 .notice-info { background: var(--color-info-soft); color: var(--color-info); }
 .notice-warning { background: var(--color-warning-soft); color: var(--color-warning); }
 .notice-with-action { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.text-danger { color: var(--color-danger); }
+.text-warning { color: var(--color-warning); }
+
+/* Reporting (components/ReportingControls.jsx, pages/settings/ReportingSection.jsx) */
+.reporting-status { position: relative; display: inline-flex; align-items: center; }
+/* Sized like a badge, so it lines up with the others in a card's header. */
+.reporting-status-button { display: inline-flex; align-items: center; gap: 6px; font-size: 0.75rem; font-weight: 600; line-height: 1.4; padding: 1px 8px; border-radius: 999px; }
+.reporting-status-button .status-dot, .reporting-pause-button .status-dot { width: 7px; height: 7px; margin-top: 0; }
+.reporting-popover {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: min(360px, 90vw);
+  padding: 12px; border-radius: 8px; background: var(--color-surface-raised); border: 1px solid var(--color-border);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+.reporting-panel { text-align: left; font-size: 0.9rem; }
+.reporting-pause-button { display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; padding: 2px 8px; }
+.reporting-panel p { margin: 0 0 8px; }
+.reporting-services { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; }
+.reporting-panel-block { border-top: 1px solid var(--color-border); padding-top: 8px; margin-top: 8px; display: grid; gap: 8px; }
+.reporting-category { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.reporting-category-actions { display: flex; gap: 6px; flex-shrink: 0; }
+.reporting-category-actions button, .reporting-panel .settings-actions button { font-size: 0.8rem; padding: 2px 8px; }
+.reporting-service-list { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0 0 8px; }
+.reporting-service-list dt { font-weight: 600; display: flex; gap: 6px; align-items: center; }
+.reporting-service-list dd { margin: 0; }
+.reporting-table td { vertical-align: middle; }
+.reporting-cell { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.reporting-cell .checkbox-label { display: inline-flex; align-items: center; gap: 6px; }
+.reporting-cell .link-button.is-active { text-decoration: underline; }
+.reporting-edit-row > td { background: var(--color-surface-raised); }
+.reporting-details { display: grid; gap: 8px; padding: 4px 0; }
+.reporting-fields { display: flex; gap: 12px; flex-wrap: wrap; }
+.reporting-fields label { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 200px; max-width: 360px; }
+.reporting-fields label span { color: var(--color-text-muted); font-size: 0.85rem; display: flex; gap: 6px; align-items: center; }
 
 /* Login (other devices) and the Settings page's forms. */
 .auth-screen { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px; }

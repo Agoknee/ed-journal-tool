@@ -9,6 +9,7 @@ import {
   formatCredits, formatDuration, formatNumber, formatRankTitle, formatRelativeTime, formatShipName,
   formatSystemName,
 } from '../format.js';
+import { ReportingStatusButton } from '../components/ReportingControls.jsx';
 import CreditsSection from './commanders/CreditsSection.jsx';
 import EngineersSection from './commanders/EngineersSection.jsx';
 import FleetSection from './commanders/FleetSection.jsx';
@@ -161,6 +162,7 @@ function CommanderCard({ profile, location, onShowShip, onShowCredits }) {
         </div>
         <div className="badge-row commander-card-badges">
           {isOnline && <Badge tone="live">Online</Badge>}
+          <ReportingStatusButton commanderId={profile.id} />
           {currentShip && (
             <ShipRouteButtons
               commanderId={profile.id}
