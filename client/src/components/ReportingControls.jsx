@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { postJson } from '../api.js';
 import { formatNumber, formatRelativeTime } from '../format.js';
-import { commanderCardHref, showCommanderCard } from '../commander-links.js';
+import {
+  commanderCardHref, REPORTING_SETTINGS_ELEMENT_ID, REPORTING_SETTINGS_HREF, scrollToLinkTarget, showCommanderCard,
+} from '../commander-links.js';
 import { usePendingChange, useReporting } from '../hooks/use-reporting.js';
 import { CATEGORY_DETAILS, CATEGORY_LABELS } from '../reporting-text.js';
 
@@ -193,10 +195,26 @@ function CatchUpNotice({ commander, waitsForCatchUp }) {
 }
 
 /**
- * Banners for reporting that needs a decision or attention: a catch-up waiting to be sent or
- * discarded, a pause, a service that stopped.
+ * Where a paused commander's banner sends them to resume: their card for an online commander
+ * shown on the Commanders page, otherwise the Reporting section in Settings (which has the same
+ * controls). Offline commanders' cards are further down among the others, or not shown at all
+ * when another commander is picked at the top.
  */
-export function ReportingBanner() {
+function ResumeLink({ commander, commanders, commanderFilter }) {
+  const isOnline = commanders.some((candidate) => candidate.id === commander.id && candidate.active_journal_count > 0);
+  const isCardShown = commanderFilter === 'all' || commanderFilter === String(commander.id);
+  if (isOnline && isCardShown) {
+    return <>the Reporting button on the <a href={commanderCardHref(commander.id)} onClick={(clickEvent) => showCommanderCard(clickEvent, commander.id)}>commander’s card</a></>;
+  }
+  return <><a href={REPORTING_SETTINGS_HREF} onClick={(clickEvent) => scrollToLinkTarget(clickEvent, REPORTING_SETTINGS_HREF, REPORTING_SETTINGS_ELEMENT_ID)}>Reporting settings</a></>;
+}
+
+/**
+ * Banners for reporting that needs a decision or attention: a catch-up waiting to be sent or
+ * discarded, a pause, a service that stopped. `commanders` (GET /api/commanders, with who's online)
+ * and `commanderFilter` (the commander picked at the top) decide where a pause links to.
+ */
+export function ReportingBanner({ commanders = [], commanderFilter = 'all' }) {
   const reportingRequest = useReporting();
   const reporting = reportingRequest.data;
   if (!reporting) return null;
@@ -213,7 +231,7 @@ export function ReportingBanner() {
       notices.push(
         <div key={`paused-${commander.id}`} className="notice notice-warning" role="status">
           Reporting for CMDR {commander.name} is paused ({commander.paused.length === 3 ? 'everything' : commander.paused.map((category) => CATEGORY_LABELS[category].toLowerCase()).join(', ')})
-          {heldCount > 0 ? `, ${formatNumber(heldCount)} held` : ''}. Resume it from the Reporting button on the <a href={commanderCardHref(commander.id)} onClick={(clickEvent) => showCommanderCard(clickEvent, commander.id)}>commander’s card</a>.
+          {heldCount > 0 ? `, ${formatNumber(heldCount)} held` : ''}. Resume it from <ResumeLink commander={commander} commanders={commanders} commanderFilter={commanderFilter} />.
         </div>,
       );
     }

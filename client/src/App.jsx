@@ -290,7 +290,7 @@ export default function App() {
         <CompressionBanner />
         <ClockBanner />
         <UpdateBanner />
-        <ReportingBanner />
+        <ReportingBanner commanders={commanders} commanderFilter={commanderFilter} />
         <ActivePage commanderFilter={commanderFilter} commanders={commanders} />
       </main>
     </div>
