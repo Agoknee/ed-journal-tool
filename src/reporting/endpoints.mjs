@@ -5,10 +5,11 @@
  * port 4269), started with --mock-reporting, which sends everything to the local stand-ins
  * (mock-servers.mjs) instead. Tests start their own stand-ins.
  *
- * EDDN messages use its test schemas (`/test` on $schemaRef, which listeners ignore) until
- * EDJT's messages have been checked against the live listeners (docs/data-networks.md, "Moving
- * EDDN from /test to live"); a release flips EDDN_USES_TEST_SCHEMAS. There's no user setting for
- * any of this.
+ * EDDN messages go to its live schemas, since EDJT's messages were checked on the test ones
+ * (`/test` on $schemaRef, which listeners ignore; docs/data-networks.md, "Moving EDDN from /test
+ * to live"). Setting EDDN_USES_TEST_SCHEMAS back to true sends everything to /test again, for a
+ * release whose EDDN messages change a lot. Beta game data always goes to /test, and the stand-ins
+ * get /test too. There's no user setting for any of this.
  */
 export const LIVE_ENDPOINTS = Object.freeze({
   eddn: 'https://eddn.edcd.io:4430/upload/',
@@ -17,7 +18,7 @@ export const LIVE_ENDPOINTS = Object.freeze({
   edsmDiscard: 'https://www.edsm.net/api-journal-v1/discard',
 });
 
-export const EDDN_USES_TEST_SCHEMAS = true;
+export const EDDN_USES_TEST_SCHEMAS = false;
 
 export const MOCK_REPORTING_PORT = 4268;
 
