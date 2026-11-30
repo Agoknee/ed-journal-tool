@@ -191,6 +191,70 @@ test('Inara: materials picked up after session start are sent, up to the grade�
   }
 });
 
+test('Inara: friends are added when they come online (once a session) or accept, and removed when lost', async () => {
+  const setup = await createInaraFixture();
+  try {
+    await setup.start();
+    const friend = (status, name, time) => event('Friends', { Status: status, Name: name }, `2026-01-01T${time}Z`);
+    await setup.play([
+      ...sessionStart('2026-01-01T01:00:00Z'),
+      friend('Online', 'ALICE', '01:00:10'), friend('Offline', 'ALICE', '01:00:20'), friend('Online', 'ALICE', '01:00:30'),
+      friend('Requested', 'BOB', '01:00:40'), friend('Added', 'BOB', '01:00:50'),
+      friend('Lost', 'CAROL', '01:01:00'), friend('Declined', 'DAVE', '01:01:10'),
+    ]);
+    await setup.play([...sessionStart('2026-01-01T01:02:00Z'), friend('Online', 'ALICE', '01:02:10')]);
+    await setup.sendAll();
+    assert.deepEqual(setup.sentEvents().filter((inaraEvent) => inaraEvent.eventName.endsWith('Friend')).map((inaraEvent) => [inaraEvent.eventName, inaraEvent.eventData.commanderName, inaraEvent.eventData.gamePlatform]), [
+      ['addCommanderFriend', 'ALICE', 'pc'], ['addCommanderFriend', 'BOB', 'pc'], ['delCommanderFriend', 'CAROL', 'pc'], ['delCommanderFriend', 'DAVE', 'pc'],
+      ['addCommanderFriend', 'ALICE', 'pc'],
+    ]);
+  } finally {
+    await setup.close();
+  }
+});
+
+test('Inara: a suit loadout is sent whole when it changes, and deleted when it is', async () => {
+  const setup = await createInaraFixture();
+  try {
+    await setup.start();
+    const suit = { SuitID: 1849961637757304, SuitName: 'explorationsuit_class5', SuitName_Localised: '$ExplorationSuit_Class1_Name;', SuitMods: ['suit_nightvision'], LoadoutID: 4293000002 };
+    const rifle = { SlotName: 'PrimaryWeapon1', SuitModuleID: 1836585513300546, ModuleName: 'wpn_m_assaultrifle_kinetic_fauto', ModuleName_Localised: 'Karma AR-50', Class: 3, WeaponMods: ['weapon_stability'] };
+    const pistol = { SlotName: 'SecondaryWeapon', SuitModuleID: 1819000000000001, ModuleName: 'wpn_s_pistol_kinetic_sauto', Class: 1, WeaponMods: [] };
+    await setup.play([
+      ...sessionStart('2026-01-01T01:00:00Z'),
+      event('SuitLoadout', { ...suit, LoadoutName: 'Exo', Modules: [rifle] }, '2026-01-01T01:00:01Z'),
+    ]);
+    await setup.sendAll();
+    // Each sendAll moves the clock on 400 s, so the next sessions come after it (not as a catch-up).
+    await setup.play([
+      ...sessionStart('2026-01-01T01:12:00Z'),
+      // The same loadout at the next session start: sent again (a new session sends the profile once).
+      event('SuitLoadout', { ...suit, LoadoutName: 'Exo', Modules: [rifle] }, '2026-01-01T01:12:01Z'),
+      event('RenameSuitLoadout', { SuitID: suit.SuitID, SuitName: suit.SuitName, LoadoutID: suit.LoadoutID, LoadoutName: 'Explorer' }, '2026-01-01T01:12:10Z'),
+      event('LoadoutEquipModule', { LoadoutName: 'Explorer', SuitID: suit.SuitID, SuitName: suit.SuitName, LoadoutID: suit.LoadoutID, ...pistol }, '2026-01-01T01:12:20Z'),
+      event('UpgradeWeapon', { Name: 'wpn_s_pistol_kinetic_sauto', SuitModuleID: pistol.SuitModuleID, Class: 2, Cost: 1000 }, '2026-01-01T01:12:30Z'),
+      event('LoadoutRemoveModule', { LoadoutName: 'Explorer', SuitID: suit.SuitID, SuitName: suit.SuitName, LoadoutID: suit.LoadoutID, ...rifle }, '2026-01-01T01:12:40Z'),
+    ]);
+    await setup.sendAll();
+    await setup.play([...sessionStart('2026-01-01T01:19:00Z'), event('DeleteSuitLoadout', { SuitID: suit.SuitID, SuitName: suit.SuitName, LoadoutID: suit.LoadoutID, LoadoutName: 'Explorer' }, '2026-01-01T01:19:10Z')]);
+    await setup.sendAll();
+
+    const suitEvents = setup.sentEvents().filter((inaraEvent) => inaraEvent.eventName.endsWith('SuitLoadout'));
+    assert.deepEqual(suitEvents.map((inaraEvent) => inaraEvent.eventName), ['setCommanderSuitLoadout', 'setCommanderSuitLoadout', 'delCommanderSuitLoadout'], 'the changes in a request collapse into the newest');
+    assert.deepEqual(suitEvents[0].eventData, {
+      loadoutGameID: 4293000002, loadoutName: 'Exo', suitGameID: 1849961637757304, suitType: 'explorationsuit_class5', suitMods: ['suit_nightvision'],
+      suitLoadout: [{ slotName: 'PrimaryWeapon1', itemName: 'wpn_m_assaultrifle_kinetic_fauto', itemClass: 3, itemGameID: 1836585513300546, engineering: [{ blueprintName: 'weapon_stability' }] }],
+    });
+    assert.deepEqual(suitEvents[1].eventData, {
+      loadoutGameID: 4293000002, loadoutName: 'Explorer', suitGameID: 1849961637757304, suitType: 'explorationsuit_class5', suitMods: ['suit_nightvision'],
+      suitLoadout: [{ slotName: 'SecondaryWeapon', itemName: 'wpn_s_pistol_kinetic_sauto', itemClass: 2, itemGameID: 1819000000000001 }],
+    });
+    assert.deepEqual(suitEvents[2].eventData, { loadoutGameID: 4293000002 });
+  } finally {
+    await setup.close();
+  }
+});
+
 test('Inara: nothing from a beta or while crewing on someone else’s ship, and unchanged lists aren’t sent again', async () => {
   const setup = await createInaraFixture();
   try {

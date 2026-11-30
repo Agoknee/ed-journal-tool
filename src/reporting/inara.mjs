@@ -19,7 +19,8 @@ import { readCompanionFile } from './companion-files.mjs';
  * Not sent: anything from the Legacy game client or a beta, anything while crewing on someone
  * else's ship, a dock in the same session start as the Location that says where the commander is
  * docked (Inara asks), credits other than at session start (the journal doesn't follow them
- * reliably). Not built yet: community goals, friends, Odyssey suit loadouts.
+ * reliably). Not built yet: community goals (Inara ignores them while isBeingDeveloped is set, so
+ * they can't be checked until then).
  */
 export const INARA_APP_NAME = 'ED Journal Tool';
 const SEND_TIMEOUT_MS = 30 * 1000;
@@ -61,6 +62,7 @@ function trackSession(entry, journalFile, state) {
   // A new session (Commander comes first; Materials comes before LoadGame) sends the whole profile again.
   if (entry.event === 'Commander') {
     state.fingerprints = {};
+    state.friendsAddedThisSession = [];
     state.materials = null;
     state.station = null;
     state.isUndocked = false;
@@ -429,6 +431,72 @@ function buildEvents(entry, journalFile, state, add) {
     case 'PVPKill':
       if (data.Victim) add('addCommanderCombatKill', { ...systemOf(state), opponentName: data.Victim });
       break;
+
+    // Friends: the journal never lists them, so a friend coming online is added too (once a
+    // session), as EDMC does; adding one Inara already has keeps the friendship. EDJT reads PC journals.
+    case 'Friends': {
+      if (!data.Name) break;
+      state.friendsAddedThisSession ??= [];
+      if (data.Status === 'Added' || (data.Status === 'Online' && !state.friendsAddedThisSession.includes(data.Name))) {
+        state.friendsAddedThisSession.push(data.Name);
+        add('addCommanderFriend', { commanderName: data.Name, gamePlatform: 'pc' });
+      } else if (data.Status === 'Lost' || data.Status === 'Declined') {
+        state.friendsAddedThisSession = state.friendsAddedThisSession.filter((name) => name !== data.Name);
+        add('delCommanderFriend', { commanderName: data.Name, gamePlatform: 'pc' });
+      }
+      break;
+    }
+
+    // Odyssey suit loadouts: each one is kept in the state as Inara has it, and sent whole when it
+    // changes (EDMC sends renames empty and never sends a weapon taken out).
+    case 'SuitLoadout':
+    case 'SwitchSuitLoadout':
+    case 'CreateSuitLoadout':
+      if (!Number.isInteger(data.LoadoutID) || !Number.isInteger(data.SuitID)) break;
+      (state.suitLoadouts ??= {})[data.LoadoutID] = {
+        loadoutGameID: data.LoadoutID, loadoutName: data.LoadoutName ?? '', suitGameID: data.SuitID, suitType: data.SuitName,
+        suitMods: (data.SuitMods ?? []).filter((mod) => typeof mod === 'string'),
+        suitLoadout: (data.Modules ?? []).map(suitModule).filter(Boolean),
+      };
+      addSuitLoadout(state, add, data.LoadoutID);
+      break;
+    case 'LoadoutEquipModule':
+    case 'LoadoutRemoveModule': {
+      const loadout = state.suitLoadouts?.[data.LoadoutID];
+      if (!loadout || !data.SlotName) break;
+      const others = loadout.suitLoadout.filter((module) => module.slotName !== data.SlotName);
+      const equipped = event === 'LoadoutEquipModule' ? suitModule(data) : null;
+      loadout.suitLoadout = equipped ? [...others, equipped] : others;
+      if (data.LoadoutName) loadout.loadoutName = data.LoadoutName;
+      addSuitLoadout(state, add, data.LoadoutID);
+      break;
+    }
+    case 'RenameSuitLoadout': {
+      if (!Number.isInteger(data.LoadoutID) || !data.LoadoutName) break;
+      const loadout = state.suitLoadouts?.[data.LoadoutID];
+      if (loadout) {
+        loadout.loadoutName = data.LoadoutName;
+        addSuitLoadout(state, add, data.LoadoutID);
+      } else {
+        add('updateCommanderSuitLoadout', { loadoutGameID: data.LoadoutID, loadoutName: data.LoadoutName });
+      }
+      break;
+    }
+    case 'UpgradeWeapon':
+      // A weapon's class changes in every loadout it's in.
+      for (const [loadoutId, loadout] of Object.entries(state.suitLoadouts ?? {})) {
+        const module = loadout.suitLoadout.find((candidate) => candidate.itemGameID === data.SuitModuleID);
+        if (!module || !Number.isInteger(data.Class)) continue;
+        module.itemClass = data.Class;
+        addSuitLoadout(state, add, Number(loadoutId));
+      }
+      break;
+    case 'DeleteSuitLoadout':
+      if (!Number.isInteger(data.LoadoutID)) break;
+      if (state.suitLoadouts) delete state.suitLoadouts[data.LoadoutID];
+      delete state.fingerprints?.[`suit-loadout/${data.LoadoutID}`];
+      add('delCommanderSuitLoadout', { loadoutGameID: data.LoadoutID });
+      break;
     default:
       break;
   }
@@ -472,6 +540,25 @@ function factionEffect(effect) {
   const influence = (effect.Influence ?? []).map((change) => change.Influence).filter((value) => typeof value === 'string')
     .reduce((biggest, value) => (value.length > biggest.length ? value : biggest), '');
   return { minorfactionName: effect.Faction, ...(influence ? { influenceGain: influence } : {}), ...(typeof effect.Reputation === 'string' && effect.Reputation ? { reputationGain: effect.Reputation } : {}) };
+}
+
+/** A suit loadout's module (a weapon) as Inara's setCommanderSuitLoadout takes it, or null. */
+function suitModule(module) {
+  if (!module.SlotName || !module.ModuleName) return null;
+  const weaponMods = (module.WeaponMods ?? []).filter((mod) => typeof mod === 'string' && mod);
+  return {
+    slotName: module.SlotName, itemName: module.ModuleName,
+    ...pickAs(module, { Class: 'itemClass', SuitModuleID: 'itemGameID' }),
+    ...(weaponMods.length > 0 ? { engineering: weaponMods.map((blueprintName) => ({ blueprintName })) } : {}),
+  };
+}
+
+/** A suit loadout, whole, when it differs from the last sent (slots in a steady order). */
+function addSuitLoadout(state, add, loadoutId) {
+  const loadout = state.suitLoadouts[loadoutId];
+  const data = { ...loadout, suitLoadout: [...loadout.suitLoadout].sort((a, b) => (a.slotName < b.slotName ? -1 : a.slotName > b.slotName ? 1 : 0)) };
+  const key = `suit-loadout/${loadoutId}`;
+  if (isChanged(state, key, data)) add('setCommanderSuitLoadout', data, key);
 }
 
 /** A Loadout module as Inara's setCommanderShipLoadout takes it. */
