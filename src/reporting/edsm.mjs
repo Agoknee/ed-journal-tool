@@ -108,6 +108,16 @@ export function buildEdsmMessages(entry, { journalFile, state, endpoints }) {
   }];
 }
 
+/**
+ * Catches up on where the commander is from entries that won't be sent: the session so far, when
+ * EDSM is turned on mid-session (reporter.mjs startCursor). Otherwise the ship (from the session's
+ * Loadout) would be missing until the next ship change, and the system until the next jump.
+ */
+export function primeEdsmState(entry, { journalFile, state }) {
+  trackSession(entry, journalFile, state);
+  trackTransientState(entry, state);
+}
+
 /** The game version and build (Fileheader's, untrimmed), and crewing on someone else's ship. */
 function trackSession(entry, journalFile, state) {
   const { data } = entry;

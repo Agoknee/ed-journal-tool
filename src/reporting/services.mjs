@@ -24,7 +24,7 @@
  */
 
 import { buildEddnMessages, sendEddnMessages } from './eddn.mjs';
-import { buildEdsmMessages, sendEdsmMessages } from './edsm.mjs';
+import { buildEdsmMessages, primeEdsmState, sendEdsmMessages } from './edsm.mjs';
 import { buildInaraMessages, sendInaraMessages } from './inara.mjs';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -43,6 +43,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * @property {number} minSendIntervalMs  per commander
  * @property {boolean} isSending  whether building and sending are written yet
  * @property {(endpoints: object) => boolean} [isReady]  whether it sends where these endpoints go (sends everywhere when missing)
+ * @property {(entry: object, context: { journalFile: object, state: object }) => void} [primeState]  when the service is
+ *   turned on, reads the session so far into its state without building messages (EDSM: where the commander is)
  * @property {((entry: object, context: object) => object[]) | null} buildMessages
  * @property {((batch: object) => Promise<object>) | null} send
  */
@@ -93,6 +95,7 @@ export const REPORTING_SERVICES = [
     isSending: true,
     // Only to the test copy's stand-ins until EDJT's EDSM messages have been checked (endpoints.mjs EDSM_SENDS_LIVE).
     isReady: (endpoints) => endpoints.edsmSendsLive === true,
+    primeState: primeEdsmState,
     buildMessages: buildEdsmMessages,
     send: sendEdsmMessages,
   },

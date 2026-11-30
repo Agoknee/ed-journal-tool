@@ -72,8 +72,8 @@ async function createEdsmFixture({ sendsLive = true } = {}) {
       await reportingSettings.setApiKey(commander.key, 'edsm', 'test-edsm-key');
       reporter.setServiceEnabled(commander, 'edsm', true);
     },
-    async play(events) {
-      fixture.writeJournal(events);
+    async play(events, journalOptions) {
+      fixture.writeJournal(events, journalOptions);
       await fixture.build();
       await reporter.processNewEntries();
     },
@@ -137,6 +137,34 @@ test('EDSM: journal lines go as written, with EDSM’s transient state, and with
 function pickTransient(entry) {
   return Object.fromEntries(Object.entries(entry).filter(([key]) => key.startsWith('_')));
 }
+
+test('EDSM: turned on mid-session, it knows the ship and system from the session so far', async () => {
+  const setup = await createEdsmFixture();
+  try {
+    const sessionSoFar = [
+      ...sessionStart('2026-01-01T01:00:00Z'),
+      event('Location', { ...SOL, Docked: true, StationName: 'Abraham Lincoln', MarketID: 128016640, StationType: 'Orbis' }, '2026-01-01T01:00:02Z'),
+      event('Loadout', { Ship: 'sidewinder', ShipID: 7, Modules: [] }, '2026-01-01T01:00:03Z'),
+      event('Undocked', { StationName: 'Abraham Lincoln', MarketID: 128016640 }, '2026-01-01T01:00:10Z'),
+    ];
+    const fileName = setup.fixture.writeJournal(sessionSoFar);
+    await setup.fixture.build();
+    setup.reporter.start();
+    const commander = setup.commander();
+    setup.reportingSettings.setServiceName(commander.key, 'edsm', 'Tester On EDSM');
+    await setup.reportingSettings.setApiKey(commander.key, 'edsm', 'test-edsm-key');
+    setup.reporter.setServiceEnabled(commander, 'edsm', true);
+
+    await setup.play([...sessionSoFar, event('FSSDiscoveryScan', { Progress: 0.5, BodyCount: 3, NonBodyCount: 1, SystemName: 'Sol', SystemAddress: SOL.SystemAddress }, '2026-01-01T01:00:20Z')], { fileName });
+    await setup.sendAll();
+    const events = setup.sentEvents();
+    assert.deepEqual(events.map((entry) => entry.event), ['FSSDiscoveryScan'], 'nothing from before it was turned on');
+    assert.deepEqual(pickTransient(events[0]), { _systemAddress: SOL.SystemAddress, _systemName: 'Sol', _systemCoordinates: [0, 0, 0], _marketId: null, _stationName: null, _shipId: 7 });
+    assert.equal(setup.sent()[0].fromGameVersion, '4.2.1.0');
+  } finally {
+    await setup.close();
+  }
+});
 
 test('EDSM: outside the test copy it isn’t sent yet, and builds nothing', async () => {
   const setup = await createEdsmFixture({ sendsLive: false });
