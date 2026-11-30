@@ -70,6 +70,9 @@ Documentation, CI and dependency PRs needn't make a release. They're labelled `n
 ### One build workflow for checks, releases and manual builds
 `.github/workflows/build.yml` is called by the PR checks and the release, and can be run by hand for any branch (then the version gets the commit added, `0.4.0+abc1234`, so it can't pass for a release). It runs `npm run dist`, then the smoke test on each executable as on a new system, the Linux one also through its installer, and the Windows one in its console and in the background.
 
+### Dependabot's PRs go to `develop`, and only they are checked there
+`.github/workflows/checks.yml`, the repository's default branch. Work flows `develop` → `main`, so `develop` is the default branch and Dependabot's PRs (which go to the default branch) reach `main` with the next release instead of landing there on their own. Checking every PR into `develop` used too much runner time, so Checks runs there only for PRs Dependabot opened: each job repeats the condition, so skipped jobs start no runner. Runs started by hand are always checked.
+
 ### Actions pinned to commits
 Tags like `@v4` can be moved by whoever controls the action (as happened to tj-actions/changed-files), and the release job can write releases. Every action is pinned to a full commit SHA with the version in a comment; Dependabot moves the pins.
 
