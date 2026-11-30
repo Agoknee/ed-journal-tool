@@ -136,6 +136,7 @@ export async function startApp() {
     inaraAssetDirectory,
     settings,
     databaseReset,
+    trustedProxies: options.trustProxy,
   });
 
   const httpServer = http.createServer(app);

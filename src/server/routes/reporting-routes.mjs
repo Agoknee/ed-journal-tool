@@ -1,23 +1,24 @@
 import express from 'express';
 import { REPORTING_CATEGORIES } from '../../reporting/services.mjs';
-import { isLocalRequest } from '../auth.mjs';
+import { isLocalRequest, isPrivateRequest } from '../auth.mjs';
 
 const MAX_API_KEY_LENGTH = 200;
 const MAX_SERVICE_NAME_LENGTH = 100;
 
 /**
  * Reporting to EDDN, Inara and EDSM (src/reporting). Turning services on or off, and their API
- * keys and names, can only be changed on the computer running EDJT: EDJT serves plain HTTP, so a
- * key typed on another device would cross the network unencrypted. Pausing, resuming and the
- * catch-up decision work from any logged-in device. API keys are never sent back, only whether
- * one is set.
+ * keys and names, can only be changed over a private connection (auth.mjs): on the computer
+ * running EDJT, or over HTTPS through a trusted reverse proxy. EDJT itself serves plain HTTP, so a
+ * key typed on another device would otherwise cross the network unencrypted. Pausing, resuming
+ * and the catch-up decision work from any logged-in device. API keys are never sent back, only
+ * whether one is set.
  *
- * GET    /api/reporting                                          -> summary (reporter.getSummary) and isLocal
- * PUT    /api/reporting/commanders/:id/services/:service         { enabled?, serviceName? }  (this computer only;
+ * GET    /api/reporting                                          -> summary (reporter.getSummary), isLocal and canChangeServices
+ * PUT    /api/reporting/commanders/:id/services/:service         { enabled?, serviceName? }  (private connections only;
  *        turning on needs the service's API key and name first; clearing the name, or removing the key, turns it off)
- * PUT    /api/reporting/commanders/:id/services/:service/api-key { apiKey }                  (this computer only;
+ * PUT    /api/reporting/commanders/:id/services/:service/api-key { apiKey }                  (private connections only;
  *        the first key turns the service on, if it has its name)
- * DELETE /api/reporting/commanders/:id/services/:service/api-key                             (this computer only)
+ * DELETE /api/reporting/commanders/:id/services/:service/api-key                             (private connections only)
  * POST   /api/reporting/commanders/:id/pause                     { categories }
  * POST   /api/reporting/commanders/:id/resume                    { categories, held: 'send' | 'discard' }
  * POST   /api/reporting/commanders/:id/catch-up                  { action: 'send' | 'discard' }
@@ -29,14 +30,12 @@ const MAX_SERVICE_NAME_LENGTH = 100;
 export function createReportingRoutes({ reporter, isLocal = isLocalRequest }) {
   const router = express.Router();
 
-  router.get('/', (request, response) => {
-    response.json({ ...reporter.getSummary(), isLocal: isLocal(request) });
-  });
+  router.get('/', (request, response) => sendSummary(request, response));
 
   /** The commander and service named in the path, or an error answer (and null). */
-  function findTarget(request, response, { needsService = false, onlyHere = false } = {}) {
-    if (onlyHere && !isLocal(request)) {
-      response.status(403).json({ error: 'Reporting settings and API keys can only be changed on the computer running EDJT.' });
+  function findTarget(request, response, { needsService = false, onlyPrivate = false } = {}) {
+    if (onlyPrivate && !isPrivateRequest(request, isLocal)) {
+      response.status(403).json({ error: 'Reporting settings and API keys can only be changed on the computer running EDJT, or over HTTPS.' });
       return null;
     }
     const commander = reporter.findCommander(Number(request.params.id));
@@ -53,11 +52,11 @@ export function createReportingRoutes({ reporter, isLocal = isLocalRequest }) {
   }
 
   function sendSummary(request, response) {
-    response.json({ ...reporter.getSummary(), isLocal: isLocal(request) });
+    response.json({ ...reporter.getSummary(), isLocal: isLocal(request), canChangeServices: isPrivateRequest(request, isLocal) });
   }
 
   router.put('/commanders/:id/services/:service', (request, response) => {
-    const target = findTarget(request, response, { needsService: true, onlyHere: true });
+    const target = findTarget(request, response, { needsService: true, onlyPrivate: true });
     if (!target) return;
     const { enabled, serviceName } = request.body ?? {};
     if (enabled !== undefined && typeof enabled !== 'boolean') return response.status(400).json({ error: 'enabled must be true or false.' });
@@ -81,7 +80,7 @@ export function createReportingRoutes({ reporter, isLocal = isLocalRequest }) {
   });
 
   router.put('/commanders/:id/services/:service/api-key', async (request, response) => {
-    const target = findTarget(request, response, { needsService: true, onlyHere: true });
+    const target = findTarget(request, response, { needsService: true, onlyPrivate: true });
     if (!target) return;
     if (!target.service.needsApiKey) return response.status(400).json({ error: `${target.service.title} doesn't use an API key.` });
     const apiKey = typeof request.body?.apiKey === 'string' ? request.body.apiKey.trim() : '';
@@ -99,7 +98,7 @@ export function createReportingRoutes({ reporter, isLocal = isLocalRequest }) {
   });
 
   router.delete('/commanders/:id/services/:service/api-key', (request, response) => {
-    const target = findTarget(request, response, { needsService: true, onlyHere: true });
+    const target = findTarget(request, response, { needsService: true, onlyPrivate: true });
     if (!target) return;
     reporter.reportingSettings.removeApiKey(target.commander.key, target.service.name);
     // Without its key the service can't send, so it's turned off.

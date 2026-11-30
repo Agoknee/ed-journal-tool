@@ -303,7 +303,7 @@ test('reporting: a service that needs an API key stops with a clear error until 
   }
 });
 
-test('reporting: settings and keys can only be changed on this computer; pausing works anywhere', async () => {
+test('reporting: settings and keys can only be changed on this computer or over HTTPS; pausing works anywhere', async () => {
   const setup = await createReportingFixture();
   let server;
   try {
@@ -311,16 +311,25 @@ test('reporting: settings and keys can only be changed on this computer; pausing
     await setup.fixture.build();
     const requestOrigin = { isLocal: false };
     const app = express();
+    // As server.mjs sets it with --trust-proxy loopback: X-Forwarded-Proto is believed from here.
+    app.set('trust proxy', ['loopback']);
     app.use(express.json());
     app.use('/api/reporting', createReportingRoutes({ reporter: setup.reporter, isLocal: () => requestOrigin.isLocal }));
     await new Promise((resolve) => { server = app.listen(0, '127.0.0.1', resolve); });
-    const call = async (method, apiPath, body) => {
-      const response = await fetch(`http://127.0.0.1:${server.address().port}/api/reporting${apiPath}`, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+    const call = async (method, apiPath, body, headers = {}) => {
+      const response = await fetch(`http://127.0.0.1:${server.address().port}/api/reporting${apiPath}`, { method, headers: { 'Content-Type': 'application/json', ...headers }, body: body && JSON.stringify(body) });
       return { status: response.status, body: await response.json() };
     };
     const commanderId = setup.fixture.commanderId();
 
     assert.equal((await call('PUT', `/commanders/${commanderId}/services/fake`, { enabled: true })).status, 403);
+    assert.equal((await call('GET', '')).body.canChangeServices, false);
+    const https = { 'X-Forwarded-Proto': 'https' };
+    assert.equal((await call('GET', '', undefined, https)).body.canChangeServices, true);
+    const overHttps = await call('PUT', `/commanders/${commanderId}/services/fake`, { enabled: true }, https);
+    assert.equal(overHttps.status, 200, 'another device, over HTTPS through the trusted proxy');
+    assert.equal(overHttps.body.isLocal, false);
+    assert.equal((await call('PUT', `/commanders/${commanderId}/services/fake`, { enabled: false }, https)).status, 200);
     assert.equal((await call('POST', `/commanders/${commanderId}/pause`, { categories: ['exploration'] })).status, 200);
     assert.equal((await call('POST', `/commanders/${commanderId}/pause`, { categories: ['everything'] })).status, 400);
     assert.equal((await call('POST', `/commanders/${commanderId}/resume`, { categories: ['exploration'], held: 'maybe' })).status, 400);

@@ -55,7 +55,7 @@ export default function SettingsPage() {
   if (!state) return <p className="muted">Loading…</p>;
   return (
     <>
-      <PasswordSection hasPassword={state.hasPassword} isLocal={state.isLocal} onChanged={() => setLoadCount((count) => count + 1)} />
+      <PasswordSection hasPassword={state.hasPassword} isLocal={state.isLocal} isPrivate={state.isPrivate} onChanged={() => setLoadCount((count) => count + 1)} />
       <UpdatesSection checkForUpdates={state.settings.checkForUpdates} onChanged={() => setLoadCount((count) => count + 1)} />
       <ReportingSection />
       <DatabaseSection needsPassword={state.hasPassword && !state.isLocal} />
@@ -298,7 +298,7 @@ function describeUpdateStatus(currentVersion, checkForUpdates, update) {
 
 const MIN_PASSWORD_LENGTH = 8;
 
-function PasswordSection({ hasPassword, isLocal, onChanged }) {
+function PasswordSection({ hasPassword, isLocal, isPrivate, onChanged }) {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [message, setMessage] = useState(null);
@@ -349,7 +349,8 @@ function PasswordSection({ hasPassword, isLocal, onChanged }) {
       description="Other devices (a phone, another computer) log in with this password to use the dashboard. On the computer running EDJT it's never asked. Without one, other devices can't use EDJT."
     >
       <form className="settings-form" onSubmit={savePassword}>
-        {!isLocal && (
+        {/* Private: this computer, or HTTPS through a trusted reverse proxy (see the server's auth.mjs). */}
+        {!isPrivate && (
           <p className="notice notice-warning">
             Your connection to EDJT isn’t encrypted, so others on your network could see the password as it’s sent. Use one you
             don’t use anywhere else.

@@ -38,6 +38,9 @@ Putting entries back in time order (`src/journals/entry-order.mjs`) sorts in SQL
 ### Plain HTTP, for now
 The password crosses the network unencrypted, and browsers won't install a PWA or run a service worker except over HTTPS (or on localhost). Open: whether EDJT generates its own certificate authority (installed once per phone), takes a certificate the user provides (mkcert, Tailscale), or both. Plain self-signed certificates don't work: service workers refuse them even after clicking through.
 
+### HTTPS through a reverse proxy counts only from proxies named with --trust-proxy
+`src/server/auth.mjs` (`isPrivateRequest`), `--trust-proxy` in `src/cli.mjs`. Changing reporting services and API keys, and typing the password without a warning, need a private connection: local, or HTTPS. EDJT only knows a connection was HTTPS from the proxy's `X-Forwarded-Proto`, which any device could send itself, so it's believed only from addresses given with `--trust-proxy` (Express's "trust proxy"); there's no default and no "trust all". Loopback isn't trusted by default either: a proxy on the same computer that also serves plain HTTP and passes the browser's header through would let anyone claim HTTPS. Separately, a request carrying `X-Forwarded-For` or `Forwarded` is never local, so a proxy on the same computer that rewrites `Host` to `localhost` doesn't make every device behind it "this computer".
+
 ## Running on Windows and Linux
 
 ### Journal folders are found unless given

@@ -4,7 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import express from 'express';
-import { createAuth, hashPassword, isLocalRequest, verifyPassword } from '../src/server/auth.mjs';
+import { parseTrustedProxies } from '../src/cli.mjs';
+import { createAuth, hashPassword, isLocalRequest, isPrivateRequest, verifyPassword } from '../src/server/auth.mjs';
 import { SettingsStore } from '../src/settings/settings-store.mjs';
 
 /**
@@ -148,6 +149,92 @@ test('auth: a request is local only over loopback and addressed to a local name'
   assert.equal(isLocalRequest(request('192.168.1.20', 'localhost:4267')), false, 'another device');
   assert.equal(isLocalRequest(request('127.0.0.1', 'rebound.example:4267')), false, 'a web page pointing its own name at 127.0.0.1');
   assert.equal(isLocalRequest(request('127.0.0.1', '192.168.1.5:4267')), false, 'this computer by its network address');
+});
+
+test('auth: a request a proxy forwarded is never local, even when it rewrote Host to localhost', () => {
+  const forwarded = (headers) => ({ socket: { remoteAddress: '127.0.0.1' }, headers: { host: 'localhost:4267', ...headers } });
+  assert.equal(isLocalRequest(forwarded({ 'x-forwarded-for': '192.168.1.20' })), false);
+  assert.equal(isLocalRequest(forwarded({ forwarded: 'for=192.168.1.20;proto=https' })), false);
+});
+
+/**
+ * The real local check behind Express's "trust proxy" (as server.mjs sets it): requests come from
+ * 127.0.0.1 with X-Forwarded-For, as a reverse proxy on this computer sends them. (fetch can't set
+ * Host, so it's X-Forwarded-For that keeps them from being local.)
+ */
+async function startProxiedServer(settings, trustedProxies) {
+  const auth = createAuth({ settings });
+  const app = express();
+  if (trustedProxies) app.set('trust proxy', trustedProxies);
+  app.use(express.json());
+  app.use('/api', auth.refuseOtherSites, auth.protectApi);
+  app.use('/api/auth', auth.authRouter);
+  app.use('/api/settings', auth.settingsRouter);
+  app.get('/api/private', (request, response) => response.json({ isPrivate: isPrivateRequest(request) }));
+  const server = await new Promise((resolve) => { const listening = app.listen(0, '127.0.0.1', () => resolve(listening)); });
+  const call = async (apiPath, { method = 'GET', body, headers = {} } = {}) => {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}${apiPath}`, {
+      method,
+      headers: { 'X-Forwarded-For': '192.168.1.20', ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    return { status: response.status, body: await response.json(), setCookie: response.headers.get('set-cookie') };
+  };
+  return { call, close: () => new Promise((resolve) => server.close(resolve)) };
+}
+
+test('auth: HTTPS through a reverse proxy is private only when the proxy is trusted', async () => {
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'edjt-auth-'));
+  const settings = new SettingsStore({ filePath: path.join(directory, 'settings.json'), definitions: {} });
+  settings.setInternal({ passwordHash: await hashPassword('correct horse'), sessionKey: 'c2Vzc2lvbiBrZXkgZm9yIHRlc3Rz' });
+  const https = { 'X-Forwarded-Proto': 'https' };
+  const untrusted = await startProxiedServer(settings, null);
+  const trusted = await startProxiedServer(settings, ['loopback']);
+  try {
+    // Untrusted: the header is ignored, so anyone sending it over plain HTTP isn't believed.
+    const plainLogin = await untrusted.call('/api/auth/login', { method: 'POST', body: { password: 'correct horse' }, headers: https });
+    assert.equal(plainLogin.status, 200);
+    assert.doesNotMatch(plainLogin.setCookie, /Secure/i);
+    const plainCookie = plainLogin.setCookie.split(';')[0];
+    assert.deepEqual((await untrusted.call('/api/private', { headers: { ...https, Cookie: plainCookie } })).body, { isPrivate: false });
+    assert.equal((await untrusted.call('/api/settings', { headers: { ...https, Cookie: plainCookie } })).body.isPrivate, false);
+
+    // Trusted: HTTPS at the proxy makes it private, and the session cookie Secure.
+    const login = await trusted.call('/api/auth/login', { method: 'POST', body: { password: 'correct horse' }, headers: https });
+    assert.match(login.setCookie, /Secure/i);
+    const cookie = login.setCookie.split(';')[0];
+    const settingsAnswer = (await trusted.call('/api/settings', { headers: { ...https, Cookie: cookie } })).body;
+    assert.equal(settingsAnswer.isPrivate, true);
+    assert.equal(settingsAnswer.isLocal, false, 'still another device');
+    assert.deepEqual((await trusted.call('/api/private', { headers: { 'X-Forwarded-Proto': 'http', Cookie: cookie } })).body, { isPrivate: false }, 'plain HTTP at the proxy');
+  } finally {
+    await untrusted.close();
+    await trusted.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('auth: behind a trusted proxy, wrong passwords lock out the device that sent them, not everyone', async () => {
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'edjt-auth-'));
+  const settings = new SettingsStore({ filePath: path.join(directory, 'settings.json'), definitions: {} });
+  settings.setInternal({ passwordHash: await hashPassword('correct horse'), sessionKey: 'c2Vzc2lvbiBrZXkgZm9yIHRlc3Rz' });
+  const server = await startProxiedServer(settings, ['loopback']);
+  try {
+    const login = (password, address) => server.call('/api/auth/login', { method: 'POST', body: { password }, headers: { 'X-Forwarded-For': address } });
+    for (let attempt = 0; attempt < 5; attempt += 1) assert.equal((await login(`guess ${attempt}`, '192.168.1.66')).status, 401);
+    assert.equal((await login('correct horse', '192.168.1.66')).status, 429);
+    assert.equal((await login('correct horse', '192.168.1.20')).status, 200);
+  } finally {
+    await server.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('auth: --trust-proxy takes addresses, ranges and Express\'s names, never "trust everything"', () => {
+  assert.deepEqual(parseTrustedProxies(['loopback', '10.0.0.0/8, 192.168.1.5', '::1', 'fd00::/8']), ['loopback', '10.0.0.0/8', '192.168.1.5', '::1', 'fd00::/8']);
+  for (const value of ['true', '*', 'proxy.example.com', '10.0.0.0/33', '10.0.0.0/8/1', '']) {
+    assert.throws(() => parseTrustedProxies([value]), /--trust-proxy/, value);
+  }
 });
 
 test('auth: passwords are checked against their scrypt hash', async () => {

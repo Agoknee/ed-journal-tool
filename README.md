@@ -28,7 +28,7 @@ This tool is 100% vibe-coded by Claude. It's something I've been wanting to buil
 - **Notes** on any carrier or commander.
 - **Finds your journals by itself:** the usual Windows folder, or on Linux Steam/Proton, Heroic, Lutris, Bottles and Wine folders. It can read several journal folders at once (one synced from another PC, say), and if none is found yet it keeps looking.
 - **Keeps every journal entry** in its database (compressed), so the original journal files can be deleted once they've been read.
-- **Use it from any device on your network,** phones included: the dashboard is a web page served on port 4267 (monitoring AFK sessions from your phone is amazing). Other devices log in with a password you set under Settings; on the PC running EDJT it's never asked.
+- **Use it from any device on your network,** phones included: the dashboard is a web page served on port 4267 (monitoring AFK sessions from your phone is amazing). Other devices log in with a password you set under Settings; on the PC running EDJT it's never asked. It can also be put behind a reverse proxy, for HTTPS ([how](#using-it-through-a-reverse-proxy-https)).
 - **Says when there's a new release.** It checks GitHub once an hour and shows a banner when a newer version is out; it never installs anything itself. It can be turned off under Settings.
 - **The Windows tray icon** opens the dashboard, shows the log, or quits. The Windows EXE runs in the background with no console window.
 - **Windows and Linux.** The Linux installer adds a menu entry, and can run EDJT as a service so it keeps running in the background. That should let it work on a Steam Deck in Game Mode as well as Desktop Mode, but it hasn't been tried on one yet.
@@ -59,6 +59,7 @@ The Linux installer `.sh` is a self-extracting shell script, which will install 
 | --- | --- | --- |
 | `-p, --port` | `4267` | Web server port |
 | `-b, --bind` | `0.0.0.0` | Host/IP to bind (all interfaces by default) |
+| `--trust-proxy` | | A reverse proxy serving EDJT over HTTPS: an IP address, a range (`10.0.0.0/8`), or `loopback` for one on the same computer. Repeatable. See [Using it through a reverse proxy (HTTPS)](#using-it-through-a-reverse-proxy-https) |
 | `-d, --debug` | `false` | Verbose logging |
 | `-j, --journaldir` | Found automatically | The journal folder. Windows: `%USERPROFILE%\Saved Games\Frontier Developments\Elite Dangerous`. Linux: searched for in Steam/Proton (including Flatpak and Snap Steam), Heroic, Lutris, Bottles and Wine folders, and looked for again every minute until found. Repeat it (`-j A -j B`), or separate folders with `;` (or `:` on Linux), to read several at once |
 | `--database` | `%LOCALAPPDATA%\edjt\journals.db` (`~/.local/share/edjt/journals.db` on Linux) | SQLite database path |
@@ -69,6 +70,59 @@ The Linux installer `.sh` is a self-extracting shell script, which will install 
 | `--log-file` | | Windows: the file this run's output is redirected to, for the tray icon's "Show Log" (the background exe uses `%LOCALAPPDATA%\edjt\edjt.log` by itself) |
 | `--dev-client` | `false` | Serve the dashboard from client source with Vite (hot reload); used by `npm start` |
 | `-h, --help` / `-v, --version` | | Show the options / the version |
+
+### Using it through a reverse proxy (HTTPS)
+
+EDJT serves plain HTTP. To reach it over HTTPS (from outside your network, say, or so the password isn't sent unencrypted), put a reverse proxy such as nginx in front of it, and tell EDJT which proxy to trust with `--trust-proxy`. Over HTTPS through that proxy, other devices can then do what's otherwise only allowed on the PC running EDJT: change reporting services and API keys, and set the password without the "isn't encrypted" warning. Without `--trust-proxy` the dashboard still works through the proxy, but every device is treated as being on plain HTTP.
+
+1. **Set a password first**, under Settings, on the PC running EDJT (`http://localhost:4267`). Every device that comes through the proxy has to log in, and with no password set, they're refused.
+2. **Configure the proxy.** For nginx (`edjt.example.com` and the certificate are yours):
+
+   ```nginx
+   # In the http block, outside server: only needed for npm start's hot reload (see Developer Setup)
+   map $http_upgrade $connection_upgrade {
+       default upgrade;
+       ''      close;
+   }
+
+   server {
+       listen 443 ssl;
+       server_name edjt.example.com;
+       # ssl_certificate and ssl_certificate_key ...
+
+       location / {
+           proxy_pass http://127.0.0.1:4267;   # or the EDJT PC's address
+           proxy_http_version 1.1;
+
+           proxy_set_header Host $http_host;
+           proxy_set_header X-Forwarded-Proto $scheme;
+           proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+
+           proxy_set_header Upgrade $http_upgrade;
+           proxy_set_header Connection $connection_upgrade;
+
+           proxy_buffering off;
+           proxy_read_timeout 1h;
+       }
+   }
+   ```
+
+   - `Host $http_host` passes the browser's own host name (with its port). Without it, anything that changes something is refused as coming from another website.
+   - `X-Forwarded-Proto` and `X-Forwarded-For` must be set by the proxy, as here, not passed on from the browser. They tell EDJT the connection was HTTPS, and which device it came from (wrong-password lockouts are per device).
+   - `proxy_buffering off` keeps the dashboard's live updates (a server-sent event stream, `/api/events`) from being held back.
+   - The `Upgrade` and `Connection` lines and the long timeout are only needed for hot reload when running from source (`npm start`). They do no harm otherwise.
+   - It has to be served at the root of a host name (`https://edjt.example.com/`), not under a path (`https://example.com/edjt/`).
+3. **Start EDJT with `--trust-proxy`**: `loopback` when the proxy runs on the same PC, otherwise the proxy's IP address. A proxy's `X-Forwarded-Proto` header could be sent by any device, so it's only believed from the addresses given here, and there's no "trust everyone".
+   - **Windows `.exe`**: add the option to a shortcut's target, `"C:\path\to\ed-journal-tool-<version>.exe" --trust-proxy loopback`, or run it from a terminal the same way. If EDJT is already running, starting it again only opens the dashboard: quit it from the tray icon first.
+   - **Linux, without `--service`**: start it from a terminal as `~/.local/bin/ed-journal-tool --trust-proxy loopback`. The menu entry starts it without the option, and the installer rewrites that entry each time it runs. To keep it running in the background, install with `--service` instead (below).
+   - **Linux, installed with `--service`**: the installer rewrites the service each time it runs, so add the option with an override, which upgrades keep. Run `systemctl --user edit ed-journal-tool` and enter the lines below; add `--journaldir DIR` too if you installed with it. The empty `ExecStart=` clears the installer's line before replacing it. Then run `systemctl --user restart ed-journal-tool`.
+     ```ini
+     [Service]
+     ExecStart=
+     ExecStart=%h/.local/bin/ed-journal-tool --trust-proxy loopback
+     ```
+
+A request that came through a proxy (it has `X-Forwarded-For`) is never treated as the PC running EDJT, even when the proxy runs on that PC.
 
 ## Developer Setup
 
@@ -89,6 +143,19 @@ Then open http://localhost:4267.
 ### Client development
 
 `npm start` runs Vite inside the server, so the dashboard and API share port 4267 with hot reload. Alternatively, run `npm run start:built` and `npm run client:dev` for a standalone Vite server that proxies `/api` to port 4267 (set `API_SERVER_URL` to change that).
+
+`npm run restart -- <options>` replaces the server's options rather than adding to them, so give every option it should run with. A plain `npm run restart` then keeps them.
+
+### Through a reverse proxy while developing
+
+Set up the proxy as in [Using it through a reverse proxy (HTTPS)](#using-it-through-a-reverse-proxy-https), then:
+
+- **With `npm start` (live dashboard, hot reload)**:
+  - Vite only answers to `localhost` unless told otherwise. Put the proxy's host name in `client/.env.local`, which git ignores, as `EDJT_ALLOWED_HOSTS=edjt.example.com`. Separate several names with commas, or use `true` for any name. It's read by `client/vite.config.js` and can also be set as an environment variable.
+  - The proxy has to pass WebSocket upgrades through (the `Upgrade` and `Connection` lines). Hot reload runs over a WebSocket on the same port.
+  - Restart with every option: `npm run restart -- --dev-client --trust-proxy loopback`. Leaving out `--dev-client` would serve `client/dist` instead.
+- **With the built dashboard**: `npm run client:build`, then `npm run restart -- --trust-proxy loopback` (or `npm run start:built -- --trust-proxy loopback`). Vite isn't running, so `EDJT_ALLOWED_HOSTS` and the WebSocket lines don't matter. It serves `client/dist` until restarted with `--dev-client`.
+- **The test copy** (`npm run restart:test`, port 4269) needs its own options repeated the same way: `npm run restart:test -- --port 4269 --dev-client --mock-reporting --no-tray --trust-proxy loopback`. Point the proxy at port 4269 to use it.
 
 ### Standalone executables
 
@@ -134,7 +201,8 @@ journal files ──▶ JournalIngester ──▶ journal_files / journal_entrie
 - **Active journals**: an unclosed file (no `Shutdown`/`Continued`), modified within the last hour, that is the newest file for its commander. chokidar catches new files and changes, and active files are also polled every 2 seconds because Windows can delay change notifications for open files.
 - **Stats** (`src/stats`): each module keeps a cursor (the last entry id it processed), so updates only touch new entries.
 - **Database upgrades and downgrades** (`src/database/schema-version.mjs`): migrations run on startup. The database records its schema version and the oldest version that can still use it, so an older EDJT runs on a newer database unless a migration made that impossible, in which case it refuses to start and says which version is needed. A new migration raises `SCHEMA_VERSION`, adds only nullable or defaulted columns, and raises `OLDEST_COMPATIBLE_SCHEMA_VERSION` only if older code can't use the result (see `docs/decisions.md`).
-- **Other devices and the password** (`src/server/auth.mjs`): on the PC running EDJT nothing is asked; a request counts as local when it arrives over loopback *and* is addressed to `localhost`, `127.0.0.1` or `[::1]` (so a web page can't pass as local by pointing its own name at 127.0.0.1). Anywhere else, `/api` needs a session from logging in with the password set under Settings, and with no password set other devices can't use it at all. The password is stored as an scrypt hash; a login gets a 30-day cookie (HttpOnly, SameSite=Strict), and changing the password logs every device out. After 5 wrong passwords, an address's logins are refused for a minute. Requests that change something from another website are refused. EDJT serves plain HTTP, so on your network the password travels unencrypted.
+- **Other devices and the password** (`src/server/auth.mjs`): on the PC running EDJT nothing is asked; a request counts as local when it arrives over loopback *and* is addressed to `localhost`, `127.0.0.1` or `[::1]` (so a web page can't pass as local by pointing its own name at 127.0.0.1). Anywhere else, `/api` needs a session from logging in with the password set under Settings, and with no password set other devices can't use it at all. The password is stored as an scrypt hash; a login gets a 30-day cookie (HttpOnly, SameSite=Strict), and changing the password logs every device out. After 5 wrong passwords, an address's logins are refused for a minute. Requests that change something from another website are refused. EDJT serves plain HTTP, so on your network the password travels unencrypted, unless a reverse proxy serves it over HTTPS (below).
+- **Private connections and reverse proxies** (`isPrivateRequest` in `src/server/auth.mjs`; setup in [Using it through a reverse proxy (HTTPS)](#using-it-through-a-reverse-proxy-https)): a connection is private when it's local, or HTTPS through a proxy given with `--trust-proxy`. Only from those proxies does Express read `X-Forwarded-Proto` (`request.secure`, which also makes the session cookie `Secure`) and `X-Forwarded-For` (`request.ip`, which wrong-password lockouts are kept by). Changing reporting services and API keys needs a private connection, and the Settings page warns about typing the password over one that isn't (`isPrivate` from `GET /api/settings`, `canChangeServices` from `GET /api/reporting`). A request with `X-Forwarded-For` or `Forwarded` is never local.
 - **Settings** (`src/settings/settings-store.mjs`): kept in `settings.json` in the data folder (`%LOCALAPPDATA%\edjt`, or `~/.local/share/edjt`), not in the database, so the SQL tool can't read the password hash and deleting `journals.db` to start afresh keeps them. New settings are added to `SETTING_DEFINITIONS` there, with a default and a check; the dashboard reads them from `GET /api/settings`.
 - **Connections EDJT makes by itself.** Nothing about you or your journals is sent in any of them:
   - **Frontier's server time** (`api.orerve.net`), at startup and hourly, to check this computer's clock (`src/clock-check.mjs`).
@@ -142,7 +210,7 @@ journal files ──▶ JournalIngester ──▶ journal_files / journal_entrie
   - **Inara's rank, Powerplay and engineer images**, on first run and whenever some are missing, unless started with `--no-download-images` (`src/assets/inara-assets.mjs`).
   - **The reporting off-switch** (`raw.githubusercontent.com/Agoknee/ed-journal-tool/killswitches/killswitches.json`), at startup and hourly: lets a released version be stopped from sending something to EDDN, Inara or EDSM. If it can't be read, nothing is blocked (`src/github/kill-switches.mjs`).
   - **EDDN, Inara and EDSM**, only for the commanders and services turned on under Settings → Reporting (see below).
-- **Reporting to EDDN, Inara and EDSM** (`src/reporting`, plan and research in `docs/data-networks.md`). Off for every commander and service until turned on under Settings → Reporting, which only works on the computer running EDJT. EDDN is sent to, on its live schemas (beta game data goes to its test schemas, which listeners ignore). Inara is sent to (the test copy flags it as an app still being developed). EDSM is sent to (its journal API, with the transient state fields its page asks for).
+  - **Reporting to EDDN, Inara and EDSM** (`src/reporting`, plan and research in `docs/data-networks.md`). Off for every commander and service until turned on under Settings → Reporting, which only works on the computer running EDJT (or over HTTPS through a trusted reverse proxy). EDDN is sent on its live schemas (beta game data goes to its test schemas, which listeners ignore). Inara is sent as required. EDSM is sent to its journal API, with the transient state fields its page asks for.
   - **EDDN** (`src/reporting/eddn.mjs`): systems, bodies, signals, codex entries, settlements, docking, stations' markets, outfitting and shipyards, nav routes and carrier bartenders, under EDJT's name ("ED Journal Tool"). Each message is built from its EDDN schema's own list of fields, so nothing about you goes besides your commander name (which EDDN hides). Location is only added to a message after checking it's the system the event was in. Nothing is sent while you're crew on another commander's ship, or from the Legacy game client; beta game data only ever goes to the test schemas. Market, outfitting, shipyard, nav route and bartender data come from the files the game writes beside the journals, so they're only sent if read straight away (never in a catch-up). Not yet: ScanOrganic, whose schema isn't on EDDN's live list yet.
   - **Inara** (`src/reporting/inara.mjs`): your Inara commander profile, as "ED Journal Tool": credits and game statistics (at session start), pilot, engineer and Powerplay ranks, major and minor faction reputation, materials, cargo and Odyssey ship locker, ships, loadouts and stored modules, the flight log (jumps, docks, carrier jumps, landings) and location, missions, combat (deaths, interdictions, commander kills), friends (added when they accept or come online, once a session; removed when lost), Odyssey suit loadouts, and community goals with your progress in them (your progress when it changes; the goal when its tier or state changes, or its totals at most once an hour). Needs your Inara API key (Inara → Settings → API key). One request per commander at most every 35 seconds with everything waiting; of repeated whole-list updates (materials, cargo, a loadout, ...) only the newest is sent, and a list isn't sent again unchanged. Nothing over 30 days old, nothing from a beta or the Legacy client, nothing while crewing on someone else's ship. If Inara refuses the API key, sending stops for that commander, keeping what's waiting, until the key is entered again.
   - **EDSM** (`src/reporting/edsm.mjs`): your EDSM flight log and commander profile, and the discoveries credited to you. EDSM takes journal lines as the game wrote them, with the system, station and ship you were in added (EDSM asks for them), and decides itself what to keep; events on EDSM's discard list aren't sent (the list is read from EDSM every 2 hours). Needs your EDSM commander name and API key (EDSM → My API Key). Up to 200 events a request, at most every 10 seconds per commander, following EDSM's rate limit. Nothing from a beta, the Legacy client or an unknown game version, nothing while crewing on someone else's ship. If EDSM refuses the name or key, sending stops for that commander until they're entered again; if it refuses EDJT's version, EDSM reporting stops until EDJT is updated. To hold scans back, pause exploration data (that holds them for every service). Separately, EDSM's own account setting "Delay scanned celestial bodies until docked?" makes EDSM keep the bodies it receives off its public map until you dock; EDJT has no part in it.

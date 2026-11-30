@@ -5,7 +5,12 @@
  *
  * - Local means both: the request came over loopback, and was addressed to localhost, 127.0.0.1 or
  *   [::1]. A web page can't then pass itself off as local by pointing a name of its own at
- *   127.0.0.1 (DNS rebinding).
+ *   127.0.0.1 (DNS rebinding). A request a proxy forwarded (X-Forwarded-For or Forwarded) is never
+ *   local: a reverse proxy on this computer would otherwise make every device using it local.
+ * - Private means local, or over HTTPS: what's typed there (a password, an API key) can't be read
+ *   on the way. EDJT serves plain HTTP itself, so HTTPS only comes through a reverse proxy, and is
+ *   only believed from proxies given with --trust-proxy (Express's "trust proxy", which reads
+ *   X-Forwarded-Proto from them alone).
  * - The password is stored as an scrypt hash. A login gets a session cookie for 30 days (HttpOnly,
  *   SameSite=Strict), signed with a key kept with the settings; changing or removing the password
  *   makes a new key, logging every device out.
@@ -42,8 +47,14 @@ const LOCAL_HOST_NAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
 /** Whether a request comes from this computer, addressed to it by a local name (see above). */
 export function isLocalRequest(request) {
   if (!LOOPBACK_ADDRESSES.has(request.socket.remoteAddress)) return false;
+  if (request.headers['x-forwarded-for'] !== undefined || request.headers.forwarded !== undefined) return false;
   const hostName = String(request.headers.host ?? '').replace(/:\d+$/, '').toLowerCase();
   return LOCAL_HOST_NAMES.has(hostName);
+}
+
+/** Whether what's typed in a request can't be read on the way: it's local, or came over HTTPS (see above). */
+export function isPrivateRequest(request, isLocal = isLocalRequest) {
+  return isLocal(request) || request.secure === true;
 }
 
 /** An scrypt hash of a password, with its salt and parameters, for storing. */
@@ -172,7 +183,9 @@ export function createAuth({ settings, isLocal = isLocalRequest, now = Date.now 
 
   // POST /api/auth/login { password } -> a session cookie
   authRouter.post('/login', async (request, response) => {
-    const address = request.socket.remoteAddress;
+    // The device's own address, also through a trusted proxy (otherwise every device behind it
+    // would share the proxy's lockout).
+    const address = request.ip;
     forgetOldFailedLogins();
     const failures = failedLogins.get(address);
     if (failures?.lockedUntil > now()) {
@@ -207,9 +220,10 @@ export function createAuth({ settings, isLocal = isLocalRequest, now = Date.now 
   // Behind protectApi: only local requests and logged-in sessions get here.
   const settingsRouter = express.Router();
 
-  // GET /api/settings -> the Settings page's settings, and the password's state
+  // GET /api/settings -> the Settings page's settings, the password's state, and whether this
+  // connection is private (if not, the page warns that a password typed there can be read)
   settingsRouter.get('/', (request, response) => {
-    response.json({ settings: settings.getSettings(), hasPassword: hasPassword(), isLocal: isLocal(request) });
+    response.json({ settings: settings.getSettings(), hasPassword: hasPassword(), isLocal: isLocal(request), isPrivate: isPrivateRequest(request, isLocal) });
   });
 
   // PATCH /api/settings { key: value, ... }
