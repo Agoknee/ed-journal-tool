@@ -141,6 +141,40 @@ export const coreSchemaSql = `
   );
   CREATE INDEX IF NOT EXISTS idx_bgs_adjustments_time ON bgs_adjustments(timestamp);
 
+  -- Reporting to EDDN, Inara and EDSM (src/reporting): how far each service has looked through a
+  -- commander's entries, and what it remembers between them (the system the commander is in, say).
+  -- A commander and service without a row start from the newest entry, so a database reset (which
+  -- empties this) never sends anything read again.
+  CREATE TABLE IF NOT EXISTS report_cursors (
+    service        TEXT NOT NULL,
+    commander_id   INTEGER NOT NULL REFERENCES commanders(id),
+    last_entry_id  INTEGER NOT NULL,
+    state          TEXT NOT NULL DEFAULT '{}',
+    PRIMARY KEY (service, commander_id)
+  );
+
+  -- Messages for EDDN, Inara and EDSM, built from journal entries and sent from here. They never
+  -- hold API keys (added when sending). Sent and skipped ones are kept for a while, for the dashboard.
+  CREATE TABLE IF NOT EXISTS report_outbox (
+    id               INTEGER PRIMARY KEY,
+    service          TEXT NOT NULL,
+    commander_id     INTEGER NOT NULL REFERENCES commanders(id),
+    entry_id         INTEGER,             -- the journal entry it was built from, if one
+    event            TEXT NOT NULL,       -- the journal event (or file) it came from
+    category         TEXT NOT NULL,       -- exploration | market | other (what pausing goes by)
+    event_timestamp  TEXT NOT NULL,
+    message          TEXT NOT NULL,       -- JSON, as the service will be sent it
+    state            TEXT NOT NULL,       -- pending | held | sent | skipped | failed
+    reason           TEXT,                -- held: paused | catch-up; skipped and failed: why
+    attempts         INTEGER NOT NULL DEFAULT 0,
+    next_attempt_at  TEXT,                -- a failed send is tried again from then
+    http_status      INTEGER,
+    created_at       TEXT NOT NULL,
+    updated_at       TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_report_outbox_queue ON report_outbox(service, commander_id, state, id);
+  CREATE INDEX IF NOT EXISTS idx_report_outbox_updated ON report_outbox(state, updated_at);
+
   -- Small key/value store for stat modules that need to remember state between entries.
   CREATE TABLE IF NOT EXISTS stat_state (
     module_name    TEXT NOT NULL,

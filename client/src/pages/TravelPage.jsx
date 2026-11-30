@@ -124,7 +124,7 @@ export default function TravelPage({ commanderFilter }) {
           title="A 3D map of the jumps these filters pick, with a time-lapse replay"
         >
           <GalaxyIcon />
-          {isMapShown ? 'Hide galaxy map' : 'Show galaxy map'}
+          {isMapShown ? 'Hide Galaxy Map' : 'Show Galaxy Map'}
         </button>
       </div>
       {isMapShown && (

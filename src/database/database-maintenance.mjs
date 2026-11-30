@@ -7,6 +7,7 @@ import { existsSync, readdirSync, statfsSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { runInTransaction } from './database.mjs';
 import { forgetEntryDictionaries } from './entry-compression.mjs';
+import { SCHEMA_VERSION_TABLE } from './schema-version.mjs';
 
 /** Copies kept on reset sit beside the database: journals.before-reset-2026-11-24T19-12-48.db (local time). */
 function copyPrefix(databasePath) {
@@ -111,11 +112,13 @@ function getDiskSpace(databasePath) {
 
 /**
  * Deletes everything in every table (keeping the tables), restarts their ids, and shrinks the file
- * to match. The connection stays open, so whatever has it carries on with an empty database.
+ * to match. The connection stays open, so whatever has it carries on with an empty database. The
+ * schema version is kept: the tables still have the shape it describes.
  * @param {import('node:sqlite').DatabaseSync} database
  */
 export function clearDatabase(database) {
-  const tables = database.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all().map((row) => row.name);
+  const tables = database.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name != ?")
+    .all(SCHEMA_VERSION_TABLE).map((row) => row.name);
   // Off while deleting, so the order tables are emptied in doesn't matter (it can't change inside a transaction).
   database.exec('PRAGMA foreign_keys = OFF;');
   try {

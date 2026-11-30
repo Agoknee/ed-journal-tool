@@ -5,6 +5,7 @@ import { useStoredState } from './hooks/use-stored-state.js';
 import { copyToClipboard } from './clipboard.js';
 import { formatDateTime, formatRelativeTime } from './format.js';
 import NavIcon from './components/NavIcon.jsx';
+import { ReportingBanner } from './components/ReportingControls.jsx';
 import BgsPage from './pages/BgsPage.jsx';
 import CarriersPage from './pages/CarriersPage.jsx';
 import ChatPage from './pages/ChatPage.jsx';
@@ -110,7 +111,14 @@ const PAGES = [
     ],
   },
   { id: 'chat', label: 'Chat', component: ChatPage },
-  { id: 'settings', label: 'Settings', component: SettingsPage, subSections: [{ label: 'Password' }, { label: 'Database', targetId: 'settings-database' }] },
+  { id: 'settings', label: 'Settings', component: SettingsPage, subSections: [
+    { label: 'Password' },
+    { label: 'Updates', targetId: 'settings-updates' },
+    { label: 'Reporting', targetId: 'settings-reporting' },
+    { label: 'Database', targetId: 'settings-database' },
+    { label: 'SQL Query', targetId: 'settings-sql' },
+    { label: 'Stat Modules', targetId: 'settings-stat-modules' },
+  ] },
   // Opened from the connection status at the bottom of the sidebar instead of the nav.
   { id: 'journals', label: 'Journals', component: JournalsPage, isHiddenFromNav: true },
 ];
@@ -118,7 +126,8 @@ const PAGES = [
 const COMMANDER_STORAGE_KEY = 'selectedCommander';
 
 function getPageIdFromHash() {
-  const hashPageId = window.location.hash.replace('#/', '').replace('#', '');
+  // "#/commanders/5": the page is the first part; the rest is for the page (CommandersPage scrolls to that card).
+  const hashPageId = window.location.hash.replace('#/', '').replace('#', '').split('/')[0];
   return PAGES.some((page) => page.id === hashPageId) ? hashPageId : PAGES[0].id;
 }
 
@@ -280,6 +289,8 @@ export default function App() {
         <StatsBuildBanner />
         <CompressionBanner />
         <ClockBanner />
+        <UpdateBanner />
+        <ReportingBanner commanders={commanders} commanderFilter={commanderFilter} />
         <ActivePage commanderFilter={commanderFilter} commanders={commanders} />
       </main>
     </div>
@@ -448,7 +459,7 @@ function ConnectionStatus({ activeJournalCount, isActive }) {
   const { statusTone, statusText } = useConnectionState(activeJournalCount);
 
   return (
-    <a href="#/journals" className={isActive ? 'connection-status connection-status-active' : 'connection-status'} title="Show journals">
+    <a href="#/journals" className={isActive ? 'connection-status connection-status-active' : 'connection-status'} title="Show Journal Details">
       <span className={`status-dot status-dot-${statusTone}`} />
       <div>
         <div>{statusText}</div>
@@ -476,6 +487,27 @@ function ClockBanner() {
       {statusRequest.data.canOpenTimeSettings
         ? <>Synchronize the clock to fix it: <a href="ms-settings:dateandtime">open Date &amp; Time settings</a> and click <b>Sync now</b>.</>
         : 'Synchronize the system clock to fix it.'}
+    </div>
+  );
+}
+
+/**
+ * Says when a newer release is out (the server checks GitHub hourly, unless turned off in
+ * Settings). Hiding it is remembered in this browser for that version only, so the next release
+ * shows again.
+ */
+function UpdateBanner() {
+  const statusRequest = useApi('/api/status', {}, ['update']);
+  const update = statusRequest.data?.update;
+  const [hiddenVersion, setHiddenVersion] = useStoredState('update.hiddenVersion', null);
+  if (!update?.isNewer || hiddenVersion === update.latestVersion) return null;
+  return (
+    <div className="notice notice-info notice-with-action" role="status">
+      <span>
+        ED Journal Tool {update.latestVersion} is available (this is {update.currentVersion}).{' '}
+        <a href={update.url} target="_blank" rel="noreferrer">Download it from GitHub</a>.
+      </span>
+      <button type="button" onClick={() => setHiddenVersion(update.latestVersion)}>Hide</button>
     </div>
   );
 }

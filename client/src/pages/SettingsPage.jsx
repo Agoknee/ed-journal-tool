@@ -1,14 +1,19 @@
 import { useEffect, useState } from 'react';
 import { fetchJson, postJson, putJson } from '../api.js';
+import { REPORTING_SETTINGS_ELEMENT_ID, REPORTING_SETTINGS_HREF } from '../commander-links.js';
 import CopyableText from '../components/CopyableText.jsx';
 import { Badge, Section, StatCard, StatGrid } from '../components/ui.jsx';
 import { formatBytes, formatDateTime, formatNumber } from '../format.js';
 import { useApi } from '../hooks/use-api.js';
+import ReportingSection from './settings/ReportingSection.jsx';
+import SqlQuerySection from './settings/SqlQuerySection.jsx';
+import StatModulesSection from './settings/StatModulesSection.jsx';
 
 /**
- * Settings, kept by the server in settings.json in its data folder. For now, the password other
- * devices log in with; later settings get sections of their own here (their values come from
- * GET /api/settings, and PATCH /api/settings changes them).
+ * Settings, kept by the server in settings.json in its data folder: the password other devices log
+ * in with, and checking for updates (each setting gets a section of its own here; their values
+ * come from GET /api/settings, and PATCH /api/settings changes them). Then the database and the
+ * tools for looking into it: the stat modules and SQL queries.
  */
 export default function SettingsPage() {
   const [state, setState] = useState(null);
@@ -32,12 +37,30 @@ export default function SettingsPage() {
     };
   }, [loadCount]);
 
+  // "#/settings/reporting" (the reporting banner links there): scroll to Reporting once the
+  // sections are there, and each time the link is followed again.
+  const [linkCount, setLinkCount] = useState(0);
+  useEffect(() => {
+    const handleHashChange = () => setLinkCount((count) => count + 1);
+    window.addEventListener('hashchange', handleHashChange);
+    return () => window.removeEventListener('hashchange', handleHashChange);
+  }, []);
+  const isLoaded = state !== null;
+  useEffect(() => {
+    if (!isLoaded || window.location.hash !== REPORTING_SETTINGS_HREF) return;
+    document.getElementById(REPORTING_SETTINGS_ELEMENT_ID)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [isLoaded, linkCount]);
+
   if (loadError) return <div className="notice notice-error">{loadError}</div>;
   if (!state) return <p className="muted">Loading…</p>;
   return (
     <>
       <PasswordSection hasPassword={state.hasPassword} isLocal={state.isLocal} onChanged={() => setLoadCount((count) => count + 1)} />
+      <UpdatesSection checkForUpdates={state.settings.checkForUpdates} onChanged={() => setLoadCount((count) => count + 1)} />
+      <ReportingSection />
       <DatabaseSection needsPassword={state.hasPassword && !state.isLocal} />
+      <SqlQuerySection />
+      <StatModulesSection />
     </>
   );
 }
@@ -213,6 +236,64 @@ function ResetDatabase({ database, needsPassword, onClose }) {
       </div>
     </form>
   );
+}
+
+/**
+ * Checking GitHub for a newer release (hourly, on the server): turning it on or off, and the last
+ * result. A newer release also shows as a banner at the top of every page.
+ */
+function UpdatesSection({ checkForUpdates, onChanged }) {
+  const statusRequest = useApi('/api/status', {}, ['update']);
+  const status = statusRequest.data;
+  const update = status?.update;
+  const [error, setError] = useState(null);
+  const [isSaving, setIsSaving] = useState(false);
+
+  async function setCheckForUpdates(isOn) {
+    setIsSaving(true);
+    setError(null);
+    try {
+      await fetchJson('/api/settings', { method: 'PATCH', body: { checkForUpdates: isOn } });
+      await onChanged();
+    } catch (saveError) {
+      setError(saveError.message);
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  return (
+    <Section
+      id="settings-updates"
+      title="Updates"
+      actions={update?.isNewer ? <Badge tone="warning">Update available</Badge> : null}
+      description="EDJT can check GitHub once an hour for a newer release, and say so at the top of the dashboard. Nothing is sent besides the request itself, and updates are never installed by themselves."
+    >
+      <div className="settings-form">
+        <label className="checkbox-label">
+          <input type="checkbox" checked={checkForUpdates} disabled={isSaving} onChange={(changeEvent) => setCheckForUpdates(changeEvent.target.checked)} />
+          Check for updates
+        </label>
+        {status && <p className="muted small">{describeUpdateStatus(status.version, checkForUpdates, update)}</p>}
+        {update?.isNewer && (
+          <div className="settings-actions">
+            <a className="button" href={update.url} target="_blank" rel="noreferrer">Download {update.latestVersion}</a>
+          </div>
+        )}
+        {error && <div className="notice notice-error">{error}</div>}
+      </div>
+    </Section>
+  );
+}
+
+function describeUpdateStatus(currentVersion, checkForUpdates, update) {
+  const thisVersion = `This is version ${currentVersion}.`;
+  if (!checkForUpdates) return thisVersion;
+  if (!update) return `${thisVersion} Not checked yet.`;
+  const checked = `Last checked ${formatDateTime(update.checkedAt)}.`;
+  if (update.isNewer) return `${thisVersion} ${update.latestVersion} is available. ${checked}`;
+  if (!update.latestVersion) return `${thisVersion} No release has been published yet. ${checked}`;
+  return `${thisVersion} It’s up to date (the latest release is ${update.latestVersion}). ${checked}`;
 }
 
 const MIN_PASSWORD_LENGTH = 8;

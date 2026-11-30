@@ -6,8 +6,15 @@
  *   npm run restart                  the options it was running with (--dev-client if none was)
  *   npm run restart -- --debug ...   these options instead
  *
- * The log is %TEMP%\edjt-dev\dev-server.log (/tmp/edjt-dev on Linux), so
- * `Get-Content $env:TEMP\edjt-dev\dev-server.log -Wait -Tail 100` follows it across restarts.
+ * With --test it does the same for the test copy (scripts/test-copy.mjs) instead, and leaves yours
+ * alone (and without it, the test copy is left alone): a server started with --mock-reporting is
+ * the test copy.
+ *   npm run start:test     --test --fresh-copy: a new copy of your database and settings first
+ *   npm run restart:test   --test: keeps the copy's data (makes one if there's none yet)
+ *   npm run stop:test      --test --stop: stops it
+ *
+ * The log is %TEMP%\edjt-dev\dev-server.log (test-server.log for the test copy; /tmp/edjt-dev on
+ * Linux), so `Get-Content $env:TEMP\edjt-dev\dev-server.log -Wait -Tail 100` follows it across restarts.
  *
  * On Windows the new copy is started through WMI (Win32_Process.Create, window hidden): it isn't a
  * child of this script or of the terminal (or Claude session) that ran it, so it keeps running when
@@ -21,7 +28,12 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { copyRealData, hasTestCopy, TEST_ARGS, TEST_ROOT } from './test-copy.mjs';
 
+const OWN_FLAGS = ['--test', '--fresh-copy', '--stop'];
+const isTestCopy = process.argv.includes('--test');
+const isFreshCopy = process.argv.includes('--fresh-copy');
+const isStopOnly = process.argv.includes('--stop');
 const DEFAULT_PORT = 4267;
 const STOP_TIMEOUT_MS = 15 * 1000;
 const START_TIMEOUT_MS = 60 * 1000;
@@ -30,15 +42,17 @@ const isWindows = process.platform === 'win32';
 const projectRootPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const entryPointPath = path.join(projectRootPath, 'src', 'index.mjs');
 const logDirectoryPath = path.join(os.tmpdir(), 'edjt-dev');
-const logPath = path.join(logDirectoryPath, 'dev-server.log');
+const logPath = path.join(logDirectoryPath, isTestCopy ? 'test-server.log' : 'dev-server.log');
 const powerShellPath = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 
-const runningServers = findRunningServers();
-const givenArgs = process.argv.slice(2);
+// Yours, or the test copy: never both.
+const runningServers = findRunningServers().filter((server) => server.args.includes('--mock-reporting') === isTestCopy);
+const givenArgs = process.argv.slice(2).filter((arg) => !OWN_FLAGS.includes(arg));
 // The options of the copy being replaced, without the log file (this script picks that).
 const serverArgs = givenArgs.length > 0
   ? givenArgs
-  : withoutLogFile(runningServers[0]?.args ?? ['--dev-client']);
+  : withoutLogFile(runningServers[0]?.args ?? (isTestCopy ? TEST_ARGS : ['--dev-client']));
+if (isTestCopy && !serverArgs.includes('--mock-reporting')) serverArgs.push('--mock-reporting');
 const port = portFrom(serverArgs);
 // Where to check it answers: what it's bound to, unless that's every interface.
 const bindHost = optionValue(serverArgs, /^(?:--bind|-b)(?:=(.*))?$/);
@@ -52,10 +66,16 @@ if (runningServers.length > 0 && !(await waitFor(async () => !(await isPortAnswe
   console.error(`Port ${port} still answers ${STOP_TIMEOUT_MS / 1000}s after stopping the server; something else may be using it.`);
   process.exit(1);
 }
+if (isStopOnly) {
+  console.log(runningServers.length > 0 ? 'Stopped.' : `No ${isTestCopy ? 'test copy' : 'server'} was running.`);
+  process.exit(0);
+}
 if (runningServers.length === 0 && await isPortAnswering(port)) {
   console.error(`Port ${port} is in use, but not by a "node src/index.mjs" of ${projectRootPath} (an installed EDJT?). Stop that first.`);
   process.exit(1);
 }
+
+if (isTestCopy && (isFreshCopy || !hasTestCopy())) copyRealData();
 
 mkdirSync(logDirectoryPath, { recursive: true });
 // The cmd that was appending the old copy's output to the log holds it open for a moment after
@@ -187,7 +207,10 @@ function startServer(args) {
   if (isWindows) {
     // cmd does the appending to the log (WMI can't redirect output). /s: the outer quotes are
     // removed and the rest kept as it is.
-    const command = [process.execPath, 'src\\index.mjs', ...args, '--log-file', logPath].map(quoteForCmd).join(' ');
+    // WMI starts it with the user's own environment, not this script's, so the test copy's data
+    // folder (LOCALAPPDATA) is set by cmd.
+    const setDataFolder = isTestCopy ? `set "LOCALAPPDATA=${TEST_ROOT}" && ` : '';
+    const command = setDataFolder + [process.execPath, 'src\\index.mjs', ...args, '--log-file', logPath].map(quoteForCmd).join(' ');
     const processId = runPowerShell(`
       $startup = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 }
       $result = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
@@ -206,6 +229,7 @@ function startServer(args) {
     const logFile = openSync(logPath, 'a');
     const child = spawn(process.execPath, [entryPointPath, ...args], {
       cwd: projectRootPath,
+      env: isTestCopy ? { ...process.env, LOCALAPPDATA: TEST_ROOT } : process.env,
       detached: true,
       stdio: ['ignore', logFile, logFile],
     });

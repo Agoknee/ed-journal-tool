@@ -1,5 +1,6 @@
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { ensureInaraAssets } from './assets/inara-assets.mjs';
 import { appVersion, parseCommandLineOptions, projectRootPath } from './cli.mjs';
@@ -8,8 +9,16 @@ import { ClockMonitor } from './clock-check.mjs';
 import { openDatabase } from './database/database.mjs';
 import { clearDatabase, keepResetCopy } from './database/database-maintenance.mjs';
 import { compactJournalEntries, vacuumIfDue } from './database/entry-compression.mjs';
+import { IncompatibleDatabaseError } from './database/schema-version.mjs';
 import { ensureDataDirectory, inaraAssetDirectory } from './data-paths.mjs';
 import { EventHub } from './events/event-hub.mjs';
+import { KillSwitchMonitor } from './github/kill-switches.mjs';
+import { UpdateMonitor } from './github/update-check.mjs';
+import { MOCK_REPORTING_PORT, reportingEndpoints } from './reporting/endpoints.mjs';
+import { startMockReportingServers } from './reporting/mock-servers.mjs';
+import { Reporter } from './reporting/reporter.mjs';
+import { ReportingSettings } from './reporting/reporting-settings.mjs';
+import { SecretStore } from './settings/secret-store.mjs';
 import { JournalIngester } from './journals/journal-ingester.mjs';
 import { SettingsStore } from './settings/settings-store.mjs';
 import { defaultJournalDirectories, describeJournalSearch } from './journals/journal-locations.mjs';
@@ -69,7 +78,15 @@ export async function startApp() {
 
   const databasePath = path.resolve(options.database);
   logger.debug(`Opening database "${databasePath}"`);
-  const database = openDatabase(databasePath);
+  let database;
+  try {
+    database = openDatabase(databasePath, { appVersion });
+  } catch (error) {
+    if (!(error instanceof IncompatibleDatabaseError)) throw error;
+    // Started in the background, the starting window shows the end of the log, this included.
+    logger.error(`Can't use the database "${databasePath}": ${error.message}`);
+    process.exit(1);
+  }
   await compactJournalEntries(database);
   vacuumIfDue(database);
 
@@ -89,7 +106,19 @@ export async function startApp() {
 
   const compression = createCompressionProgress(eventHub);
   const settings = new SettingsStore();
-  const databaseReset = createDatabaseReset({ database, databasePath, statsEngine, journalMonitor, statusMonitor, eventHub, compression });
+  const updateMonitor = new UpdateMonitor({ eventHub, settings });
+  // Reporting to EDDN, Inara and EDSM: off until turned on in Settings. --mock-reporting (the test
+  // copy, npm run start:test) sends to local stand-ins instead (reporting/endpoints.mjs).
+  const killSwitches = new KillSwitchMonitor();
+  const reporter = new Reporter({
+    database,
+    eventHub,
+    reportingSettings: new ReportingSettings({ settings, secrets: new SecretStore() }),
+    killSwitches,
+    endpoints: reportingEndpoints({ useMocks: options.mockReporting }),
+  });
+  const mockReportingServers = options.mockReporting ? await startMockReporting() : null;
+  const databaseReset = createDatabaseReset({ database, databasePath, statsEngine, journalMonitor, statusMonitor, eventHub, compression, reporter });
 
   const app = createServer({
     database,
@@ -97,6 +126,8 @@ export async function startApp() {
     statsEngine,
     journalMonitor,
     clockMonitor,
+    updateMonitor,
+    reporter,
     statusMonitor,
     eventHub,
     journalDirectories: ingester.journalDirectories,
@@ -131,7 +162,11 @@ export async function startApp() {
     clearInterval(journalSearchTimer);
     clearInterval(missingFolderTimer);
     await journalMonitor.stop();
+    await reporter.stop();
+    await mockReportingServers?.close();
     clockMonitor.stop();
+    updateMonitor.stop();
+    killSwitches.stop();
     tickMonitor.stop();
     statusMonitor.stop();
     await viteServer?.close();
@@ -170,6 +205,8 @@ export async function startApp() {
   });
 
   clockMonitor.start();
+  updateMonitor.start();
+  killSwitches.start();
   tickMonitor.start();
   // The rank, Powerplay and engineer images: downloaded the first time (and whenever some are
   // missing), in the background so it doesn't hold up reading the journals.
@@ -187,11 +224,33 @@ export async function startApp() {
   }
   journalMonitor.start();
   statusMonitor.start();
+  // After the startup scan: entries read in it are from before EDJT started, so they're a catch-up.
+  reporter.start();
   databaseReset.markStarted();
   if (journalSearch.status) {
     journalSearchTimer = watchForJournalFolders({ options, journalSearch, journalMonitor, statusMonitor, eventHub });
   }
   missingFolderTimer = watchForReturningFolders(journalMonitor);
+}
+
+/**
+ * --mock-reporting (the test copy, scripts/test-copy.mjs): runs the stand-ins for EDDN, Inara and
+ * EDSM in this process, logging each request to %TEMP%\edjt-dev\mock-reporting.jsonl. If their
+ * port is taken, `npm run mock-reporting` is assumed to be running them.
+ */
+async function startMockReporting() {
+  logger.warn('Reporting goes to the local stand-ins (--mock-reporting), not to EDDN, Inara or EDSM.');
+  const logDirectory = path.join(os.tmpdir(), 'edjt-dev');
+  mkdirSync(logDirectory, { recursive: true });
+  try {
+    const servers = await startMockReportingServers({ port: MOCK_REPORTING_PORT, logFilePath: path.join(logDirectory, 'mock-reporting.jsonl') });
+    logger.info(`Reporting stand-ins on http://127.0.0.1:${MOCK_REPORTING_PORT} (requests logged to ${path.join(logDirectory, 'mock-reporting.jsonl')})`);
+    return servers;
+  } catch (error) {
+    if (error.code !== 'EADDRINUSE') throw error;
+    logger.info(`Port ${MOCK_REPORTING_PORT} is in use: taking it that the reporting stand-ins are running there (npm run mock-reporting).`);
+    return null;
+  }
 }
 
 /**
@@ -262,7 +321,7 @@ function createCompressionProgress(eventHub) {
  * journals are scanned again. Refused while the app is busy (starting, scanning, building stats,
  * compressing, or already resetting).
  */
-function createDatabaseReset({ database, databasePath, statsEngine, journalMonitor, statusMonitor, eventHub, compression }) {
+function createDatabaseReset({ database, databasePath, statsEngine, journalMonitor, statusMonitor, eventHub, compression, reporter }) {
   let hasStarted = false;
   let isResetting = false;
 
@@ -292,6 +351,9 @@ function createDatabaseReset({ database, databasePath, statsEngine, journalMonit
       statusMonitor.stop();
       await journalMonitor.pauseForReset();
       await statsEngine.runningUpdate;
+      // Reporting restarts once the journals have been read again: the reset empties its cursors,
+      // so it starts from the newest entry and nothing read again is sent.
+      await reporter?.stop();
       if (keepCopy) {
         try {
           copy = keepResetCopy(database, databasePath);
@@ -305,6 +367,7 @@ function createDatabaseReset({ database, databasePath, statsEngine, journalMonit
             .finally(() => {
               journalMonitor.start();
               statusMonitor.start();
+              reporter?.start();
             });
           throw error;
         }
@@ -336,6 +399,7 @@ function createDatabaseReset({ database, databasePath, statsEngine, journalMonit
       } finally {
         journalMonitor.start();
         statusMonitor.start();
+        reporter?.start();
         isResetting = false;
         eventHub.publish('journals', { reason: 'database-reset-done' });
       }

@@ -60,12 +60,13 @@ $quitItem.add_Click({
 $tray.ContextMenuStrip = $menu
 $tray.add_MouseClick({ if ($_.Button -eq [System.Windows.Forms.MouseButtons]::Left) { Start-Process $url } })
 
-# Gone with the app, however it ended.
+# Gone with the app, however it ended. The app's process is opened once (as in tray.cs.mjs) rather
+# than looked up every second, which made a new Process object each time.
+$parent = [System.Diagnostics.Process]::GetProcessById($parentId)
+$parent.EnableRaisingEvents = $true # keeps its handle open, so HasExited doesn't reopen it by id
 $timer = New-Object System.Windows.Forms.Timer
 $timer.Interval = 1000
-$timer.add_Tick({
-  try { [void][System.Diagnostics.Process]::GetProcessById($parentId) } catch { Remove-TrayIcon }
-})
+$timer.add_Tick({ if ($parent.HasExited) { Remove-TrayIcon } })
 $timer.Start()
 
 $tray.Visible = $true

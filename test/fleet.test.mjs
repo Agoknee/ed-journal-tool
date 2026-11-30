@@ -94,6 +94,8 @@ test('fleet: ships, loadouts, sales, suits, weapons, vehicles and export', async
     assert.deepEqual(fleet.weapons.map((weapon) => [weapon.name, weapon.class, weapon.mods]), [['Karma AR-50', 2, ['Greater Range']]]);
     assert.equal(fleet.suitLoadouts[0].weapons[0].weapon.name, 'Karma AR-50');
     assert.deepEqual(fleet.vehicles.map((vehicle) => `${vehicle.kind}:${vehicle.name}`).sort(), ['fighter:Taipan', 'srv:SRV Scarab']);
+    const taipan = fleet.vehicles.find((vehicle) => vehicle.name === 'Taipan');
+    assert.deepEqual([taipan.useCount, taipan.crewUseCount], [0, 1], 'a fighter launched for crew counts as theirs');
     assert.equal(fleet.ownedCounts.ships, 2);
 
     // The export links carry the Loadout event exactly as logged (sorted keys, gzipped, base64url).
@@ -224,6 +226,8 @@ test('fleet: logging in on foot, in an SRV or on a transport doesn\'t add a ship
       login('UtilitySuit_Class1', 4293000001, 'Maverick Suit', 3),
       login('FlightSuit', 4293000000, 'Flight Suit', 4),
       login('Lander01', 36, 'Nomad', 5),
+      login('MEV_Rhino', 43, 'SRV Rhino', 5),
+      login('Combat_Multicrew_SRV_01', 44, 'SRV Scorpion', 5),
       // A shipyard listing later: the vehicles aren't in it, which mustn't make them "sold or lost" ships.
       event('Docked', { StationName: 'Home', StationType: 'Coriolis', StarSystem: 'Sol', MarketID: 10 }, T(6)),
       event('StoredShips', { StationName: 'Home', MarketID: 10, StarSystem: 'Sol', ShipsHere: [], ShipsRemote: [] }, T(7)),
@@ -257,6 +261,47 @@ test('fleet: a sold ship stays listed when the game gives its ID to the next shi
     const ships = fleet.ships.map((ship) => [ship.shipId, ship.shipTypeName, ship.isCurrent, ship.isSold]);
     assert.deepEqual(ships, [[2, 'Python', true, false], [1, 'Sidewinder', false, false], [-1, 'Anaconda', false, true]]);
     assert.equal(fleet.ships.find((ship) => ship.shipId === -1).soldAt, T(4), 'sold when it was sold, not when its ID was reused');
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('fleet: fighter launches that don\'t name the fighter are matched to it by loadout', async () => {
+  const fixture = await createFixture();
+  try {
+    const launch = (loadout, isPlayer, minute, fields = {}) => event('LaunchFighter', { Loadout: loadout, ID: 16, PlayerControlled: isPlayer, ...fields }, T(minute));
+    const restock = (type, loadout, minute) => event('RestockVehicle', { Type: type, Loadout: loadout, Cost: 1030, Count: 1 }, T(minute));
+    fixture.writeJournal([
+      ...sessionStart(),
+      LOADOUT,
+      // Before any restock: matched when the list is shown, as only the Taipan uses "four".
+      launch('four', false, 2),
+      restock('independent_fighter', 'four', 3),
+      launch('four', true, 4),
+      launch('four', false, 5),
+      // Two fighters with a loadout called "one" on this ship: which one flew can't be told.
+      restock('independent_fighter', 'one', 6),
+      restock('empire_fighter', 'one', 6),
+      launch('one', true, 7),
+      // Nothing says what this one is.
+      launch('mystery', true, 8, { ID: 50 }),
+      // The Nomad is launched with LaunchFighter too: known by its ID once restocked, and the
+      // launch before that is put right when it docks.
+      launch('galactic', true, 10, { ID: 36 }),
+      event('DockSRV', { SRVType: 'lander01', SRVType_Localised: 'Nomad', ID: 36 }, T(11)),
+      event('RestockVehicle', { Type: 'lander01', Type_Localised: 'Nomad', Loadout: 'galactic', ID: 36, Cost: 0, Count: 1 }, T(12)),
+      launch('galactic', true, 13, { ID: 36 }),
+    ]);
+    await fixture.build();
+    const { vehicles } = (await fixture.get(`/api/stats/fleet?commander=${fixture.commanderId()}`)).body;
+    const summary = Object.fromEntries(vehicles.map((vehicle) => [vehicle.name, [vehicle.loadouts.join(','), vehicle.useCount, vehicle.crewUseCount]]));
+    assert.deepEqual(summary, {
+      Taipan: ['four,one', 1, 2],
+      'GU-97': ['one', 0, 0],
+      Fighter: ['mystery,one', 2, 0],
+      Nomad: ['galactic', 2, 0],
+    });
+    assert.equal(vehicles.find((vehicle) => vehicle.name === 'Nomad').kind, 'srv');
   } finally {
     await fixture.close();
   }

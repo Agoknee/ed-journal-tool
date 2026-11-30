@@ -9,7 +9,8 @@
  * - The password is stored as an scrypt hash. A login gets a session cookie for 30 days (HttpOnly,
  *   SameSite=Strict), signed with a key kept with the settings; changing or removing the password
  *   makes a new key, logging every device out.
- * - After 5 wrong passwords from an address, logins from it are refused for a minute.
+ * - After 5 wrong passwords from an address, logins from it are refused for a minute. Wrong
+ *   passwords are forgotten after 15 minutes without another.
  * - Requests that change something (not GET) from another website are refused, whoever sends them.
  *
  * The dashboard's own files aren't protected (they hold no data); /api is, apart from /api/auth.
@@ -26,6 +27,12 @@ const SESSION_DAYS = 30;
 const MIN_PASSWORD_LENGTH = 8;
 const MAX_FAILED_LOGINS = 5;
 const LOGIN_LOCKOUT_MS = 60 * 1000;
+/**
+ * An address's wrong passwords are forgotten once it has had none for this long (and isn't locked
+ * out), so they aren't kept for ever. Longer than the lockout, so it allows no more guesses than
+ * the lockout does: at most 4 per 15 minutes without being locked out, against 5 a minute.
+ */
+const FAILED_LOGIN_MEMORY_MS = 15 * 60 * 1000;
 const SCRYPT_PARAMETERS = { N: 16384, r: 8, p: 1 };
 const SCRYPT_KEY_LENGTH = 64;
 
@@ -108,10 +115,18 @@ function passwordProblem(password) {
  * @param {object} options
  * @param {import('../settings/settings-store.mjs').SettingsStore} options.settings
  * @param {(request: import('express').Request) => boolean} [options.isLocal]  (for tests)
- * @returns {{ protectApi: import('express').RequestHandler, refuseOtherSites: import('express').RequestHandler, authRouter: import('express').Router, settingsRouter: import('express').Router, hasPassword: () => boolean, checkCurrentPassword: (request: import('express').Request, response: import('express').Response) => Promise<boolean> }}
+ * @param {() => number} [options.now]  the time in milliseconds (for tests)
+ * @returns {{ protectApi: import('express').RequestHandler, refuseOtherSites: import('express').RequestHandler, authRouter: import('express').Router, settingsRouter: import('express').Router, hasPassword: () => boolean, checkCurrentPassword: (request: import('express').Request, response: import('express').Response) => Promise<boolean>, failedLoginAddressCount: () => number }}
  */
-export function createAuth({ settings, isLocal = isLocalRequest }) {
+export function createAuth({ settings, isLocal = isLocalRequest, now = Date.now }) {
+  /** Wrong passwords by address: { count, lockedUntil, lastFailureAt }. */
   const failedLogins = new Map();
+  /** Forgets addresses whose wrong passwords are old enough (checked on each login, so no timer). */
+  function forgetOldFailedLogins() {
+    for (const [address, failures] of failedLogins) {
+      if (failures.lockedUntil <= now() && now() - failures.lastFailureAt >= FAILED_LOGIN_MEMORY_MS) failedLogins.delete(address);
+    }
+  }
   const hasPassword = () => Boolean(settings.getInternal('passwordHash'));
   const hasSession = (request) => isValidSessionToken(readCookie(request, SESSION_COOKIE), settings.getInternal('sessionKey'));
   const isAuthenticated = (request) => isLocal(request) || (hasPassword() && hasSession(request));
@@ -158,8 +173,9 @@ export function createAuth({ settings, isLocal = isLocalRequest }) {
   // POST /api/auth/login { password } -> a session cookie
   authRouter.post('/login', async (request, response) => {
     const address = request.socket.remoteAddress;
+    forgetOldFailedLogins();
     const failures = failedLogins.get(address);
-    if (failures?.lockedUntil > Date.now()) {
+    if (failures?.lockedUntil > now()) {
       response.status(429).json({ error: 'Too many wrong passwords. Try again in a minute.' });
       return;
     }
@@ -169,7 +185,9 @@ export function createAuth({ settings, isLocal = isLocalRequest }) {
     }
     if (!(await verifyPassword(request.body?.password, settings.getInternal('passwordHash')))) {
       const count = (failures?.count ?? 0) + 1;
-      failedLogins.set(address, count >= MAX_FAILED_LOGINS ? { count: 0, lockedUntil: Date.now() + LOGIN_LOCKOUT_MS } : { count, lockedUntil: 0 });
+      failedLogins.set(address, count >= MAX_FAILED_LOGINS
+        ? { count: 0, lockedUntil: now() + LOGIN_LOCKOUT_MS, lastFailureAt: now() }
+        : { count, lockedUntil: 0, lastFailureAt: now() });
       if (count >= MAX_FAILED_LOGINS) logger.warn(`${MAX_FAILED_LOGINS} wrong dashboard passwords from ${address}; its logins are refused for a minute.`);
       response.status(401).json({ error: 'Wrong password.' });
       return;
@@ -239,5 +257,5 @@ export function createAuth({ settings, isLocal = isLocalRequest }) {
     response.json({ hasPassword: false });
   });
 
-  return { protectApi, refuseOtherSites, authRouter, settingsRouter, hasPassword, checkCurrentPassword };
+  return { protectApi, refuseOtherSites, authRouter, settingsRouter, hasPassword, checkCurrentPassword, failedLoginAddressCount: () => failedLogins.size };
 }

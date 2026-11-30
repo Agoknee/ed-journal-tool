@@ -3,6 +3,8 @@ import { defineStatModule } from '../define-stat-module.mjs';
 import { describeMaterial } from '../../game-data/materials.mjs';
 import { capitalizeName } from '../../game-data/names.mjs';
 import { requireCommanderId } from '../query-helpers.mjs';
+import { CARGO_EVENTS, applyCargoEvent, createEmptyCargo, getShownCargo } from '../cargo.mjs';
+import { DOCKING_EVENTS, getDockedLocation, trackDockingState } from '../docking-state.mjs';
 
 /**
  * Each commander's inventory: engineering materials, on-foot items in the ship locker and backpack,
@@ -10,7 +12,8 @@ import { requireCommanderId } from '../query-helpers.mjs';
  *
  * Materials are listed in full only at login; changes after that (collecting, discarding, trading,
  * crafting, synthesis, engineer unlocks, tech brokers and mission rewards) are applied to the
- * snapshot so the counts stay current, never above a grade's storage cap.
+ * snapshot so the counts stay current, never above a grade's storage cap. Cargo is kept current
+ * the same way, and checked against the game's own totals (see cargo.mjs).
  */
 const ON_FOOT_CATEGORIES = ['items', 'components', 'consumables', 'data'];
 const MATERIAL_CATEGORIES = ['raw', 'manufactured', 'encoded'];
@@ -18,12 +21,12 @@ const MATERIAL_CATEGORIES = ['raw', 'manufactured', 'encoded'];
 export default defineStatModule({
   name: 'inventory',
   title: 'Inventory',
-  description: 'Materials, ship locker, backpack and cargo (latest snapshot of each).',
-  version: 1,
-  events: [
+  description: 'Materials, ship locker, backpack and cargo (kept current between the game\'s full lists).',
+  version: 2,
+  events: [...new Set([
     'Materials', 'MaterialCollected', 'MaterialDiscarded', 'MaterialTrade', 'EngineerCraft', 'Synthesis', 'TechnologyBroker',
-    'EngineerContribution', 'MissionCompleted', 'ShipLocker', 'Backpack', 'Cargo',
-  ],
+    'EngineerContribution', 'MissionCompleted', 'ShipLocker', 'Backpack', ...CARGO_EVENTS, ...DOCKING_EVENTS,
+  ])],
   ownedObjects: [{ type: 'table', name: 'inventory_snapshots' }],
   schemaSql: `
     CREATE TABLE IF NOT EXISTS inventory_snapshots (
@@ -68,7 +71,25 @@ export default defineStatModule({
       saveSnapshot(commanderId, 'materials', timestamp, materials);
     };
 
-    return ({ commanderId, event, timestamp, data }) => {
+    const selectDirectory = database.prepare('SELECT directory FROM journal_files WHERE id = ?');
+    const selectUpdatedAt = database.prepare('SELECT updated_at FROM inventory_snapshots WHERE commander_id = ? AND kind = ?');
+    // The cargo after one event. A change of state alone (into the SRV, say) keeps its "as of" time.
+    const updateCargo = (commanderId, journalFileId, entry, moduleState) => {
+      const existingRow = selectSnapshot.get(commanderId, 'cargo');
+      const cargo = existingRow ? { ...createEmptyCargo(), ...JSON.parse(existingRow.data) } : createEmptyCargo();
+      const before = JSON.stringify([cargo.count, cargo.inventory, cargo.isExact]);
+      const context = {
+        isDocked: Boolean(getDockedLocation(moduleState)),
+        directory: entry.event === 'Cargo' ? selectDirectory.get(journalFileId)?.directory || null : null,
+      };
+      if (!applyCargoEvent(cargo, entry, context)) return;
+      const hasChanged = !existingRow || JSON.stringify([cargo.count, cargo.inventory, cargo.isExact]) !== before;
+      upsertSnapshot.run(commanderId, 'cargo', JSON.stringify(cargo), hasChanged ? entry.timestamp : selectUpdatedAt.get(commanderId, 'cargo').updated_at);
+    };
+
+    return ({ commanderId, journalFileId, event, timestamp, data }, moduleState) => {
+      trackDockingState(event, data, moduleState);
+      if (CARGO_EVENTS.includes(event)) updateCargo(commanderId, journalFileId, { event, timestamp, data }, moduleState);
       switch (event) {
         case 'Materials':
           saveSnapshot(commanderId, 'materials', timestamp, {
@@ -120,20 +141,6 @@ export default defineStatModule({
             ));
           }
           return;
-
-        case 'Cargo':
-          if (data.Vessel === 'Ship' && Array.isArray(data.Inventory)) {
-            saveSnapshot(commanderId, 'cargo', timestamp, {
-              count: data.Count ?? 0,
-              inventory: data.Inventory.map((cargoItem) => ({
-                name: cargoItem.Name_Localised ?? cargoItem.Name,
-                count: cargoItem.Count,
-                stolen: cargoItem.Stolen ?? 0,
-                missionId: cargoItem.MissionID ?? null,
-              })),
-            });
-          }
-          return;
       }
     };
   },
@@ -143,9 +150,9 @@ export default defineStatModule({
     const selectSnapshots = database.prepare('SELECT kind, data, updated_at FROM inventory_snapshots WHERE commander_id = ?');
 
     // GET /api/stats/inventory?commander=<id>
-    // Materials (with grade, family and storage cap), ship locker, backpack and cargo, with display
-    // names, and when each was last updated.
-    router.get('/', (request, response) => {
+    // Materials (with grade, family and storage cap), ship locker, backpack and cargo (isExact false
+    // when it's approximate), with display names, and when each was last updated.
+    router.get('/', async (request, response) => {
       const commanderId = requireCommanderId(request, response);
       if (commanderId === null) return;
       const inventory = { materials: null, shipLocker: null, backpack: null, cargo: null, updatedAt: {} };
@@ -169,6 +176,7 @@ export default defineStatModule({
           category, (inventory[key][category] ?? []).map((item) => ({ ...item, name: capitalizeName(item.name) })),
         ]));
       }
+      inventory.cargo = await getShownCargo(inventory.cargo);
       if (inventory.cargo) {
         inventory.cargo = { ...inventory.cargo, inventory: inventory.cargo.inventory.map((item) => ({ ...item, name: capitalizeName(item.name) })) };
       }
@@ -178,6 +186,16 @@ export default defineStatModule({
     return router;
   },
 });
+
+/**
+ * Each commander's ship cargo as shown (see getShownCargo), keyed by commander id.
+ * @param {import('node:sqlite').DatabaseSync} database
+ * @param {number | null} commanderId  null for every commander
+ */
+export async function getShownCargoByCommander(database, commanderId) {
+  const rows = database.prepare("SELECT commander_id, data FROM inventory_snapshots WHERE kind = 'cargo' AND (? IS NULL OR commander_id = ?)").all(commanderId, commanderId);
+  return new Map(await Promise.all(rows.map(async (row) => [row.commander_id, await getShownCargo(JSON.parse(row.data))])));
+}
 
 /**
  * Item totals per commander for the commander overview: materials, ship locker items and cargo

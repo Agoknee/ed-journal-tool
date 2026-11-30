@@ -13,5 +13,12 @@ export function ensureDataDirectory() {
   mkdirSync(dataDirectoryPath, { recursive: true });
 }
 
+/**
+ * Where the key that encrypts saved API keys is kept on Linux and macOS (settings/secret-store.mjs):
+ * $XDG_CONFIG_HOME/edjt, or ~/.config/edjt. Outside the data folder on purpose, so a copy of the
+ * data folder doesn't carry the key that unlocks the API keys in it.
+ */
+export const configDirectoryPath = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'edjt');
+
 /** Where the Inara artwork is downloaded to (src/assets/inara-assets.mjs) and served from (/inara). */
 export const inaraAssetDirectory = path.join(dataDirectoryPath, 'inara');

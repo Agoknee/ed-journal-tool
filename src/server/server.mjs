@@ -9,6 +9,7 @@ import { createDatabaseRoutes } from './routes/database-routes.mjs';
 import { createEventRoutes } from './routes/event-routes.mjs';
 import { createJournalRoutes } from './routes/journal-routes.mjs';
 import { createNoteRoutes } from './routes/note-routes.mjs';
+import { createReportingRoutes } from './routes/reporting-routes.mjs';
 import { createSqlRoutes } from './routes/sql-routes.mjs';
 
 /**
@@ -19,6 +20,8 @@ import { createSqlRoutes } from './routes/sql-routes.mjs';
  * @param {string} options.databasePath
  * @param {import('../stats/stats-engine.mjs').StatsEngine} options.statsEngine
  * @param {import('../journals/journal-monitor.mjs').JournalMonitor} options.journalMonitor
+ * @param {import('../github/update-check.mjs').UpdateMonitor} [options.updateMonitor]  the check for a newer release
+ * @param {import('../reporting/reporter.mjs').Reporter} [options.reporter]  reporting to EDDN, Inara and EDSM
  * @param {import('../journals/status-monitor.mjs').StatusMonitor} options.statusMonitor
  * @param {import('../events/event-hub.mjs').EventHub} options.eventHub
  * @param {string[]} options.journalDirectories  (folders found later are added to it)
@@ -28,7 +31,7 @@ import { createSqlRoutes } from './routes/sql-routes.mjs';
  * @param {import('../settings/settings-store.mjs').SettingsStore} options.settings  (with the password; see auth.mjs)
  * @param {{ busyReason: () => string | null, reset: (options: { keepCopy?: boolean }) => Promise<{ copy: object | null }> }} options.databaseReset  (see app.mjs)
  */
-export function createServer({ database, databasePath, statsEngine, journalMonitor, clockMonitor, statusMonitor, eventHub, journalDirectories, journalSearch, compression, inaraAssetDirectory, settings, databaseReset }) {
+export function createServer({ database, databasePath, statsEngine, journalMonitor, clockMonitor, updateMonitor, reporter, statusMonitor, eventHub, journalDirectories, journalSearch, compression, inaraAssetDirectory, settings, databaseReset }) {
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({ limit: '1mb' }));
@@ -61,6 +64,8 @@ export function createServer({ database, databasePath, statsEngine, journalMonit
       statsBuild: statsEngine.buildProgress,
       compression: compression?.status ?? null,
       clock: clockMonitor.status,
+      // The last check for a newer release (null when turned off or not checked yet).
+      update: updateMonitor?.status ?? null,
       // Whether this is the computer running EDJT (the clock warning says "this computer" there), and
       // whether its link to Windows' Date & Time settings works (only on that computer).
       isLocal: isLocalRequest(request),
@@ -80,6 +85,7 @@ export function createServer({ database, databasePath, statsEngine, journalMonit
   apiRouter.use('/events', createEventRoutes(eventHub));
   apiRouter.use('/', createNoteRoutes(database, eventHub));
   apiRouter.use('/bgs-adjustments', createBgsAdjustmentRoutes(database, eventHub));
+  if (reporter) apiRouter.use('/reporting', createReportingRoutes({ reporter }));
 
   // GET /api/stats -> registered stat modules
   apiRouter.get('/stats', (request, response) => {

@@ -1,6 +1,6 @@
 {
   "name": "ed-journal-tool",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Monitors Elite Dangerous journal files, stores them in SQLite and serves stats through an API and React dashboard.",
   "type": "module",
   "private": true,
@@ -18,6 +18,10 @@
     "start": "node src/index.mjs --dev-client",
     "start:built": "node src/index.mjs",
     "restart": "node scripts/restart-dev-server.mjs",
+    "mock-reporting": "node scripts/mock-reporting-servers.mjs",
+    "start:test": "node scripts/restart-dev-server.mjs --test --fresh-copy",
+    "restart:test": "node scripts/restart-dev-server.mjs --test",
+    "stop:test": "node scripts/restart-dev-server.mjs --test --stop",
     "debug": "node src/index.mjs --debug --dev-client",
     "debug:built": "node src/index.mjs --debug",
     "client:install": "npm install --prefix client",
@@ -36,6 +40,9 @@
   "devDependencies": {
     "@yao-pkg/pkg": "^6.25.0",
     "@yao-pkg/pkg-fetch": "^3.6.7",
+    "ajv": "^8.20.0",
+    "ajv-draft-04": "^1.0.0",
+    "ajv-formats": "^3.0.1",
     "esbuild": "^0.28.2",
     "resedit": "^3.1.1"
   },

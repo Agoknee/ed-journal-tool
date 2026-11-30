@@ -4,7 +4,8 @@ import { LiveUpdatesContext } from './live-updates-context.js';
 
 /** Refreshes are throttled so a busy play session doesn't refetch on every journal line. */
 const REFRESH_THROTTLE_MS = 1500;
-const UPDATE_TOPICS = ['journals', 'stats', 'scan', 'statsBuild', 'compression', 'clock', 'notes', 'ticks', 'adjustments', 'shipStatus'];
+/** Every topic the server publishes (src/events/event-hub.mjs): one not listed here is never heard. */
+const UPDATE_TOPICS = ['journals', 'stats', 'scan', 'statsBuild', 'compression', 'clock', 'update', 'reporting', 'notes', 'ticks', 'adjustments', 'shipStatus'];
 /** Restarting takes a few seconds: EDJT counts as unreachable once the stream has been down this long. */
 const UNREACHABLE_AFTER_MS = 4000;
 /** How long to wait before opening the stream again once the browser has given up on it. */

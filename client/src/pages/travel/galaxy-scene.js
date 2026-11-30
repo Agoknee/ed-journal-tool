@@ -73,7 +73,7 @@ export class GalaxyScene {
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.08;
     this.controls.zoomToCursor = true;
-    this.controls.screenSpacePanning = false;
+    this.controls.screenSpacePanning = false; // Alt + drag turns it on for one pan (handlePointerDown)
     this.controls.minDistance = 2;
     this.controls.maxDistance = 400_000;
     this.controls.target.set(...toScene(...GALACTIC_CENTER));
@@ -82,7 +82,10 @@ export class GalaxyScene {
       this.cameraFlight = null;
       this.isUserMoving = true;
     });
-    this.controls.addEventListener('end', () => { this.isUserMoving = false; });
+    this.controls.addEventListener('end', () => {
+      this.isUserMoving = false;
+      this.controls.screenSpacePanning = false;
+    });
     this.useControlSpeeds('mouse');
 
     this.composer = new EffectComposer(this.renderer);
@@ -124,7 +127,13 @@ export class GalaxyScene {
     this.resize();
 
     // Each gesture gets the speeds for what's doing it, so a touchscreen laptop still feels right with a mouse.
-    this.handlePointerDown = (pointerEvent) => this.useControlSpeeds(pointerEvent.pointerType);
+    // Panning normally slides along the galactic plane; with Alt held it follows the screen, so
+    // dragging up or down moves above or below the plane. Zooming to the cursor also reads this
+    // setting, so it goes back to flat panning when the drag ends.
+    this.handlePointerDown = (pointerEvent) => {
+      this.useControlSpeeds(pointerEvent.pointerType);
+      this.controls.screenSpacePanning = pointerEvent.altKey;
+    };
     this.handlePointerMove = (pointerEvent) => {
       const bounds = this.renderer.domElement.getBoundingClientRect();
       this.pointer = { x: pointerEvent.clientX - bounds.left, y: pointerEvent.clientY - bounds.top };
@@ -134,8 +143,10 @@ export class GalaxyScene {
       this.hoveredSystem = null;
       this.onHover(null);
     };
-    this.handleDoubleClick = () => {
-      if (this.hoveredSystem) this.flyTo(this.hoveredSystem.scenePosition, Math.max(40, this.camera.position.distanceTo(this.controls.target) * 0.35));
+    this.handleDoubleClick = (mouseEvent) => {
+      const commanderPosition = this.commanderAtLabel(mouseEvent.clientX, mouseEvent.clientY);
+      const target = commanderPosition ?? this.hoveredSystem?.scenePosition;
+      if (target) this.flyTo(target, Math.max(40, this.camera.position.distanceTo(this.controls.target) * 0.35));
     };
     // Capture phase: the speeds must be set before the controls see the same pointerdown.
     this.renderer.domElement.addEventListener('pointerdown', this.handlePointerDown, true);
@@ -157,6 +168,21 @@ export class GalaxyScene {
     this.controls.zoomSpeed = isTouch ? 0.55 : 1;
     this.controls.panSpeed = isTouch ? 0.45 : 1;
     this.controls.dampingFactor = isTouch ? 0.18 : 0.08;
+  }
+
+  /**
+   * Where the commander whose name label is under a point (client pixels) is now, or null. The labels
+   * don't take pointer events, so drags and wheel zooms that start on one still move the map; a
+   * double-click is matched to them here instead.
+   */
+  commanderAtLabel(clientX, clientY) {
+    if (!this.travel?.headLabels || !this.lastHeads) return null;
+    const index = this.travel.headLabels.findIndex(({ element }) => {
+      if (element.style.display === 'none') return false;
+      const bounds = element.getBoundingClientRect();
+      return clientX >= bounds.left && clientX <= bounds.right && clientY >= bounds.top && clientY <= bounds.bottom;
+    });
+    return index >= 0 && this.lastHeads.isActive[index] ? this.lastHeads.positions[index] : null;
   }
 
   addLabel(text, className, scenePosition) {
@@ -374,6 +400,7 @@ export class GalaxyScene {
     this.timeline.value = this.position;
 
     const heads = this.travel ? updateHeads(this.travel, this.position) : null;
+    this.lastHeads = heads;
     this.updateCamera(now, deltaSeconds, heads);
     this.controls.update();
 
@@ -521,8 +548,13 @@ export class GalaxyScene {
       object.material.dispose();
     }
     this.controls.dispose();
+    // The composer only frees its own render targets, not its passes' (the bloom keeps a chain of
+    // them), and the renderer doesn't give up the WebGL context: without these, each time the map
+    // was opened its graphics memory stayed until the browser collected the old context.
+    for (const pass of this.composer.passes) pass.dispose();
     this.composer.dispose();
     this.renderer.dispose();
+    this.renderer.forceContextLoss();
     this.renderer.domElement.remove();
     this.labelLayer.remove();
   }

@@ -1,11 +1,16 @@
 # The lint, tests and build a pull request into main has to pass (the main ruleset requires
 # "Checks passed"). The version check is version.yml, the only check labels change, so this isn't
 # run again when a label is added or removed.
+#
+# Pull requests into develop are only checked when Dependabot opened them (develop is the default
+# branch, so its updates go there): checking every pull request into develop used too much runner
+# time. Each job repeats the condition, so the others are skipped without starting a runner. A run
+# started by hand isn't a pull request and is always checked.
 name: Checks
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, develop]
     types: [opened, synchronize, reopened]
   workflow_dispatch:
 
@@ -20,6 +25,7 @@ concurrency:
 jobs:
   lint:
     name: Lint
+    if: github.event_name != 'pull_request' || github.base_ref == 'main' || github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -28,6 +34,7 @@ jobs:
 
   test:
     name: Test (${{ matrix.os }})
+    if: github.event_name != 'pull_request' || github.base_ref == 'main' || github.event.pull_request.user.login == 'dependabot[bot]'
     strategy:
       fail-fast: false
       matrix:
@@ -40,11 +47,12 @@ jobs:
 
   build:
     name: Build
+    if: github.event_name != 'pull_request' || github.base_ref == 'main' || github.event.pull_request.user.login == 'dependabot[bot]'
     uses: ./.github/workflows/build.yml
 
   checks-passed:
     name: Checks passed
-    if: always()
+    if: always() && (github.event_name != 'pull_request' || github.base_ref == 'main' || github.event.pull_request.user.login == 'dependabot[bot]')
     needs: [lint, test, build]
     runs-on: ubuntu-latest
     steps:
