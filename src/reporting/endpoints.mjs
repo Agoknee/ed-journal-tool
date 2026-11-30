@@ -28,11 +28,11 @@ export const EDDN_USES_TEST_SCHEMAS = false;
 export const INARA_IS_BEING_DEVELOPED = true;
 
 /**
- * Whether EDSM gets reports from the executables and from source. Until EDJT's EDSM messages have
- * been checked (docs/data-networks.md), only the test copy's stand-ins get them; elsewhere EDSM can
- * be set up but shows as not sending yet.
+ * Whether EDSM gets reports from the executables and from source. Until EDJT's EDSM messages had
+ * been checked (docs/data-networks.md), only the test copy's stand-ins got them; elsewhere EDSM
+ * could be set up but showed as not sending yet. Checked in the test copy on 2026-11-30.
  */
-export const EDSM_SENDS_LIVE = false;
+export const EDSM_SENDS_LIVE = true;
 
 export const MOCK_REPORTING_PORT = 4268;
 

@@ -93,7 +93,7 @@ export const REPORTING_SERVICES = [
     batchSize: 200,
     minSendIntervalMs: 10 * 1000,
     isSending: true,
-    // Only to the test copy's stand-ins until EDJT's EDSM messages have been checked (endpoints.mjs EDSM_SENDS_LIVE).
+    // Held back to the test copy's stand-ins until EDJT's EDSM messages were checked; now live (endpoints.mjs EDSM_SENDS_LIVE).
     isReady: (endpoints) => endpoints.edsmSendsLive === true,
     primeState: primeEdsmState,
     buildMessages: buildEdsmMessages,
