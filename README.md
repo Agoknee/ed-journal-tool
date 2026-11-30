@@ -16,6 +16,8 @@ This tool is 100% vibe-coded by Claude. It's something I've been wanting to buil
 
 ## Features
 
+The [User Guide](docs/user-guide/README.md) walks through every page of the dashboard, with screenshots.
+
 - **Stats, stats, and more stats (with more to come).** Commanders (fleet, inventory, ranks and reputation, credits, engineers), fleet carriers (details, jump history, bank history), travel, trade and markets, carrier depots, BGS activity, missions, combat and chat, across every commander in your journals.
 - **Massacre stacks.** Tracks AFK massacre stacks like OD Elite Tracker or EDMT: missions grouped by target, the kills the stack needs (as many as its largest faction asks for), progress for each faction, and the rewards. Wing mining missions (WMM) are tracked under Missions → Mining & Cargo too, but haven't been tested yet. Plans to add a button to auto-launch Pab's AFK monitor matched to the correct journal file.
 - **A live combat panel** for AFK sessions: kills and kill rate, time since the last kill, the time left to finish the stack, and warnings for your fighter (destroyed, rebuilt, or not deployed), shields, hull, hardpoints and fuel (including whether it lasts until the stack is done).
@@ -141,6 +143,10 @@ EDJT you play with is an installed release, on port 4267; it updates only with n
 `npm start -- <options>` and `npm run restart -- <options>` replace the options it runs with (a plain `npm run restart` then keeps them); the test copy's own (port, `--mock-reporting`, `--no-tray`, `--dev-client` unless `--no-dev-client`) are added whatever is given.
 
 The dashboard hot-reloads; server changes need `npm run restart`. Alternatively, run `npm run start:built` and `npm run client:dev` for a standalone Vite server that proxies `/api` to port 4269 (set `API_SERVER_URL` to change that).
+
+### User guide screenshots
+
+`npm run screenshots` retakes the [User Guide](docs/user-guide/README.md)'s screenshots from the development server (`npm start` first), into `docs/user-guide/images`; name shots to retake only those (`npm run screenshots -- galaxy-map chat`). It drives the installed Edge (Windows) or Chrome headless with `playwright-core`, and renames every commander, carrier, ship, squadron and player in the API responses as the browser gets them, so real data can be shown without anything identifying (`scripts/user-guide-screenshots/anonymizer.mjs`). Your own names go in `scripts/user-guide-screenshots/names.local.mjs`, which git ignores (copy `names.example.mjs`). After each shot the page's text is checked for the real names; it lists the shots to look at, some of which are only ordinary words that are also someone's name. The shots are listed in `shots.mjs`. The live combat panel and cargo missions only show while someone is playing, so their shots come from a simulated session (`simulated-session.mjs`): a generated journal of a made-up commander mid-way through a massacre stack, with a `Status.json`, read by a separate EDJT on port 4270 with its own data folder in `%TEMP%\edjt-simulation`, started and stopped by the script.
 
 ### Standalone executables
 
