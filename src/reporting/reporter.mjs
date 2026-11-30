@@ -95,6 +95,15 @@ export class Reporter {
     while (this.isSending) await new Promise((resolve) => setTimeout(resolve, 50));
   }
 
+  /**
+   * Whether a service builds and sends here: written, and not held back for where reports go (EDSM
+   * only goes to the stand-ins until it's been checked; services.mjs isReady). A service that
+   * doesn't still keeps its place in the journals, so nothing from before is sent once it does.
+   */
+  canSend(service) {
+    return Boolean(service.buildMessages && service.send) && (service.isReady?.(this.endpoints) ?? true);
+  }
+
   /** Every commander: { id, key, fid, name }. */
   listCommanders() {
     return this.database.prepare('SELECT id, commander_key AS key, fid, name FROM commanders ORDER BY name').all();
@@ -158,12 +167,12 @@ export class Reporter {
       if (rows.length === 0) break;
       runInTransaction(this.database, () => {
         for (const row of rows) {
-          if (service.buildMessages) {
+          if (this.canSend(service)) {
             const entry = { id: row.id, journalFileId: row.journalFileId, commanderId: row.commanderId, timestamp: row.timestamp, event: row.event, data: JSON.parse(entryCodec.decode(row.data)) };
             const journalFile = { gameVersion: row.gameVersion, gameBuild: row.gameBuild, isOdyssey: row.isOdyssey === null ? null : row.isOdyssey === 1, isLegacy: row.isLegacy === 1, directory: row.directory || null };
             let messages = [];
             try {
-              messages = service.buildMessages(entry, { journalFile, commander, state });
+              messages = service.buildMessages(entry, { journalFile, commander, state, endpoints: this.endpoints });
             } catch (error) {
               logger.warn(`Reporting: ${service.title} couldn't build a message from entry ${row.id} (${row.event}):`, error.message);
             }
@@ -182,10 +191,42 @@ export class Reporter {
     return createdCount;
   }
 
-  /** A service turned on for a commander starts from the newest entry: nothing before it is sent. */
+  /**
+   * A service turned on for a commander starts from the newest entry: nothing before it is sent.
+   * A service that keeps track of where the commander is (services.mjs primeState) first reads the
+   * session so far, since turning it on mid-session is usual (adding a first key does).
+   */
   startCursor(serviceName, commanderId) {
+    if (this.database.prepare('SELECT 1 FROM report_cursors WHERE service = ? AND commander_id = ?').get(serviceName, commanderId)) return;
     const { maxEntryId } = this.database.prepare('SELECT COALESCE(MAX(id), 0) AS maxEntryId FROM journal_entries').get();
-    this.database.prepare('INSERT OR IGNORE INTO report_cursors (service, commander_id, last_entry_id) VALUES (?, ?, ?)').run(serviceName, commanderId, maxEntryId);
+    const service = this.services.find((candidate) => candidate.name === serviceName);
+    const state = service?.primeState ? this.primeState(service, commanderId, maxEntryId) : {};
+    this.database.prepare('INSERT OR IGNORE INTO report_cursors (service, commander_id, last_entry_id, state) VALUES (?, ?, ?, ?)')
+      .run(serviceName, commanderId, maxEntryId, JSON.stringify(state));
+  }
+
+  /** The state a service would have after the commander's newest journal file up to maxEntryId (one game session). */
+  primeState(service, commanderId, maxEntryId) {
+    const state = {};
+    const newest = this.database.prepare('SELECT journal_file_id AS journalFileId FROM journal_entries WHERE commander_id = ? AND id <= ? ORDER BY id DESC LIMIT 1').get(commanderId, maxEntryId);
+    if (!newest) return state;
+    const entryCodec = getEntryCodec(this.database);
+    const rows = this.database.prepare(`
+      SELECT entry.id, entry.journal_file_id AS journalFileId, entry.commander_id AS commanderId, entry.timestamp, entry.event, entry.data,
+        file.game_version AS gameVersion, file.game_build AS gameBuild, file.is_legacy AS isLegacy
+      FROM journal_entries entry JOIN journal_files file ON file.id = entry.journal_file_id
+      WHERE entry.journal_file_id = ? AND entry.id <= ? AND (entry.commander_id = ? OR entry.commander_id IS NULL)
+      ORDER BY entry.id
+    `).all(newest.journalFileId, maxEntryId, commanderId);
+    for (const row of rows) {
+      const entry = { id: row.id, journalFileId: row.journalFileId, commanderId: row.commanderId, timestamp: row.timestamp, event: row.event, data: JSON.parse(entryCodec.decode(row.data)) };
+      try {
+        service.primeState(entry, { journalFile: { gameVersion: row.gameVersion, gameBuild: row.gameBuild, isLegacy: row.isLegacy === 1 }, state });
+      } catch (error) {
+        logger.warn(`Reporting: ${service.title} couldn't read entry ${row.id} (${row.event}) for where the commander is:`, error.message);
+      }
+    }
+    return state;
   }
 
   addMessage(serviceName, commanderId, entryId, { category, event, timestamp, message }, paused) {
@@ -280,7 +321,7 @@ export class Reporter {
     let hasChanged = false;
     try {
       for (const service of this.services) {
-        if (!service.send || this.stoppedServices.has(service.name) || this.killSwitches.check(service.name).isOff) continue;
+        if (!this.canSend(service) || this.stoppedServices.has(service.name) || this.killSwitches.check(service.name).isOff) continue;
         for (const commander of this.listCommanders()) {
           if (!this.isRunning) return;
           if (!this.reportingSettings.isEnabled(commander.key, service.name) || this.reportingSettings.getError(commander.key, service.name)) continue;
@@ -429,7 +470,7 @@ export class Reporter {
         needsApiKey: service.needsApiKey,
         serviceNameLabel: service.serviceNameLabel,
         waitsForCatchUp: service.waitsForCatchUp,
-        isSending: Boolean(service.send && service.buildMessages),
+        isSending: this.canSend(service),
         stoppedReason: this.stoppedServices.get(service.name) ?? (this.killSwitches.check(service.name).isOff ? `Switched off remotely: ${this.killSwitches.check(service.name).reason}` : null),
       })),
       commanders: this.listCommanders().map((commander) => {

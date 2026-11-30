@@ -27,6 +27,13 @@ export const EDDN_USES_TEST_SCHEMAS = false;
  */
 export const INARA_IS_BEING_DEVELOPED = true;
 
+/**
+ * Whether EDSM gets reports from the executables and from source. Until EDJT's EDSM messages had
+ * been checked (docs/data-networks.md), only the test copy's stand-ins got them; elsewhere EDSM
+ * could be set up but showed as not sending yet. Checked in the test copy on 2026-11-30.
+ */
+export const EDSM_SENDS_LIVE = true;
+
 export const MOCK_REPORTING_PORT = 4268;
 
 /** The stand-ins' addresses on a port (tests start their own on a free one). */
@@ -42,9 +49,9 @@ export function mockEndpoints(port = MOCK_REPORTING_PORT) {
 
 /**
  * @param {{ useMocks: boolean }} options  useMocks: --mock-reporting
- * @returns {{ eddn: string, inara: string, edsm: string, edsmDiscard: string, eddnTestSchemas: boolean, inaraIsBeingDeveloped: boolean, isMock: boolean }}
+ * @returns {{ eddn: string, inara: string, edsm: string, edsmDiscard: string, eddnTestSchemas: boolean, inaraIsBeingDeveloped: boolean, edsmSendsLive: boolean, isMock: boolean }}
  */
 export function reportingEndpoints({ useMocks }) {
-  if (useMocks) return { ...mockEndpoints(), eddnTestSchemas: true, inaraIsBeingDeveloped: true, isMock: true };
-  return { ...LIVE_ENDPOINTS, eddnTestSchemas: EDDN_USES_TEST_SCHEMAS, inaraIsBeingDeveloped: INARA_IS_BEING_DEVELOPED, isMock: false };
+  if (useMocks) return { ...mockEndpoints(), eddnTestSchemas: true, inaraIsBeingDeveloped: true, edsmSendsLive: true, isMock: true };
+  return { ...LIVE_ENDPOINTS, eddnTestSchemas: EDDN_USES_TEST_SCHEMAS, inaraIsBeingDeveloped: INARA_IS_BEING_DEVELOPED, edsmSendsLive: EDSM_SENDS_LIVE, isMock: false };
 }
