@@ -3,7 +3,8 @@
 # come together, one pull request per folder; major updates each on their own.
 #
 # They're labelled no-release, so they needn't raise the version and aren't released by themselves:
-# the next release includes them. The labels have to exist in the repository first (see README).
+# the next release includes them. They go to the default branch, develop, the only pull requests
+# into develop that Checks runs on (checks.yml). The labels have to exist in the repository first (see README).
 version: 2
 updates:
   - package-ecosystem: npm

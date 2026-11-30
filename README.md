@@ -108,7 +108,7 @@ Any branch can be built by hand: Actions → Build → Run workflow, choosing th
 
 Each merge into `main` not labelled `no-release` is released by `.github/workflows/release.yml`, as a **draft**: the executables, their checksums and a [provenance attestation](https://docs.github.com/actions/security-for-github-actions/using-artifact-attestations), with the commits since the last release. Publish the draft on the Releases page; that creates the `v<version>` tag. Until then, a later merge with the same version replaces the draft. A version with a suffix (`1.2.0-beta.1`) is marked as a prerelease. Anyone can check a download was built by this workflow with `gh attestation verify <file> --repo <owner>/ed-journal-tool`.
 
-Dependabot (`.github/dependabot.yml`) opens weekly pull requests for package and action updates, labelled `no-release`. The workflows' actions are pinned to commits, which Dependabot moves along.
+Dependabot (`.github/dependabot.yml`) opens weekly pull requests for package and action updates, labelled `no-release`, into `develop` (the default branch); they reach `main` with the next release. "Checks passed" runs on pull requests into `develop` only when Dependabot opened them. The workflows' actions are pinned to commits, which Dependabot moves along.
 
 Setting up the repository, once:
 
@@ -116,6 +116,7 @@ Setting up the repository, once:
 2. Create the `killswitches` branch with the reporting off-switch file, empty to start with: `git switch --orphan killswitches`, add `killswitches.json` containing `{ "version": 1, "switches": [] }`, commit and push. To stop a released version sending something, add a switch there (format in `src/github/kill-switches.mjs`) and push; EDJT reads it within the hour.
 3. Create the labels: `gh label create no-release --description "Merged without a release" --color cccccc` (`dependencies` too, if it isn't there).
 4. Settings → Actions → General: tick "Require actions to be pinned to a full-length commit SHA", so an unpinned action can't be added.
+5. Settings → General → Default branch: `develop`, so Dependabot's pull requests go there. (Pull requests then start with `develop` as the base: pick `main` for a release. Running Release by hand needs `main` chosen too.)
 
 ## How it works
 
