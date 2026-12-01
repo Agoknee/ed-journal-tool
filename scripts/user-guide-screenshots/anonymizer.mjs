@@ -131,6 +131,8 @@ export async function buildAnonymizer(runQuery, names) {
     result = result.replace(/\bF\d{7,9}\b/g, (fid) => fakeFids.get(fid) ?? 'F31999999');
     for (const [real, fake] of fakeCarrierIds) result = result.split(String(real)).join(String(fake));
     result = result.replace(new RegExp(`([\\\\/](?:Users|home)[\\\\/])${userName}\\b`, 'gi'), `$1${fakeUserName}`);
+    // The development server's copy of the data (scripts/test-copy.mjs) shown where the released app keeps it.
+    result = result.replace(/([\\/])Temp[\\/]edjt-test[\\/]edjt\b/gi, '$1edjt').replace(/([\\/])edjt-test[\\/]edjt\b/gi, '$1edjt');
     return result;
   }
 
@@ -152,7 +154,11 @@ export async function buildAnonymizer(runQuery, names) {
     const isChatFromPlayer = isPlayerChat(value);
     const result = {};
     for (const [childKey, child] of Object.entries(value)) {
-      if (isChatFromPlayer && (childKey === 'message' || childKey === 'raw_message') && typeof child === 'string') {
+      // The shots come from the development server, which reports to stand-ins (--mock-reporting); the
+      // guide is about the released app, so Settings → Reporting mustn't say "This is a test copy".
+      if (childKey === 'isMock' && child === true) {
+        result[childKey] = false;
+      } else if (isChatFromPlayer && (childKey === 'message' || childKey === 'raw_message') && typeof child === 'string') {
         result[childKey] = CHAT_LINES[hashText(child) % CHAT_LINES.length];
       } else if (isNpc && PERSON_KEYS.has(childKey) && !knownPlayerNames.has(child)) {
         result[childKey] = child;
