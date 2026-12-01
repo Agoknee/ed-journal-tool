@@ -22,7 +22,8 @@ export function createDatabaseRoutes({ database, databasePath, databaseReset, ch
 
   // POST /api/database/reset { confirmation: "RESET", keepCopy?, currentPassword? } -> deletes
   // everything stored (after keeping a copy of the database beside it, with keepCopy), then reads
-  // the journals again. From another device the password is needed too.
+  // the journals again. Only over a secure connection (this computer, or HTTPS), and from another
+  // device the password is needed too.
   router.post('/reset', async (request, response) => {
     if (request.body?.confirmation !== RESET_CONFIRMATION) {
       response.status(400).json({ error: `Type ${RESET_CONFIRMATION} to confirm.` });

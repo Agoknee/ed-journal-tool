@@ -5,15 +5,18 @@ import path from 'node:path';
 import test from 'node:test';
 import express from 'express';
 import { parseTrustedProxies } from '../src/cli.mjs';
-import { createAuth, hashPassword, isLocalRequest, isPrivateRequest, verifyPassword } from '../src/server/auth.mjs';
+import { createAuth, hashPassword, isLocalRequest, isSecureRequest, verifyPassword } from '../src/server/auth.mjs';
 import { SettingsStore } from '../src/settings/settings-store.mjs';
 
 /**
  * A server with the auth checks in front of a stand-in API route. Requests with an
- * "X-Test-Remote: 1" header count as coming from another device.
+ * "X-Test-Remote: 1" header count as coming from another device, and with "X-Test-Https: 1" too,
+ * from another device over HTTPS.
  */
 async function startServer(settings, { now } = {}) {
-  const auth = createAuth({ settings, isLocal: (request) => request.headers['x-test-remote'] !== '1', now });
+  const isLocal = (request) => request.headers['x-test-remote'] !== '1';
+  const isSecure = (request) => isLocal(request) || request.headers['x-test-https'] === '1';
+  const auth = createAuth({ settings, isLocal, isSecure, now });
   const app = express();
   app.use(express.json());
   app.use('/api', auth.refuseOtherSites, auth.protectApi);
@@ -21,16 +24,20 @@ async function startServer(settings, { now } = {}) {
   app.use('/api/settings', auth.settingsRouter);
   app.get('/api/data', (request, response) => response.json({ secret: 42 }));
   app.post('/api/data', (request, response) => response.json({ saved: true }));
+  // Like POST /api/database/reset: asks for the current password through checkCurrentPassword.
+  app.post('/api/reset', async (request, response) => {
+    if (await auth.checkCurrentPassword(request, response)) response.json({ reset: true });
+  });
   const server = await new Promise((resolve) => { const listening = app.listen(0, '127.0.0.1', () => resolve(listening)); });
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
 
   /** Like a browser on another device: keeps the session cookie between requests. */
-  function remoteClient() {
+  function remoteClient({ isHttps = false } = {}) {
     let cookie = null;
     return async (apiPath, { method = 'GET', body, headers = {} } = {}) => {
       const response = await fetch(`${baseUrl}${apiPath}`, {
         method,
-        headers: { 'X-Test-Remote': '1', ...(cookie ? { Cookie: cookie } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers },
+        headers: { 'X-Test-Remote': '1', ...(isHttps ? { 'X-Test-Https': '1' } : {}), ...(cookie ? { Cookie: cookie } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers },
         body: body ? JSON.stringify(body) : undefined,
       });
       const setCookie = response.headers.get('set-cookie');
@@ -79,7 +86,7 @@ test('auth: with a password, another device logs in, and changing it logs other 
   assert.equal(JSON.stringify(settings.data).includes('correct horse'), false);
   if (process.platform !== 'win32') assert.equal(statSync(path.join(directory, 'settings.json')).mode & 0o777, 0o600);
 
-  const phone = server.remoteClient();
+  const phone = server.remoteClient({ isHttps: true });
   assert.equal((await phone('/api/data')).body.code, 'auth-required');
   assert.equal((await phone('/api/auth/login', { method: 'POST', body: { password: 'wrong password' } })).status, 401);
   const login = await phone('/api/auth/login', { method: 'POST', body: { password: 'correct horse' } });
@@ -103,6 +110,28 @@ test('auth: with a password, another device logs in, and changing it logs other 
   // Removing the password (here, on this computer) shuts other devices out again.
   assert.equal((await server.local('/api/settings/password', { method: 'DELETE' })).status, 200);
   assert.equal((await tablet('/api/auth/login', { method: 'POST', body: { password: 'battery staple' } })).status, 403);
+}));
+
+test('auth: the password can\'t be changed or removed, nor the database reset, over a connection that isn\'t secure; logging in still works', withSettings(async ({ server }) => {
+  await server.local('/api/settings/password', { method: 'PUT', body: { newPassword: 'correct horse' } });
+  const laptop = server.remoteClient();
+  assert.equal((await laptop('/api/auth/login', { method: 'POST', body: { password: 'correct horse' } })).status, 200);
+  assert.equal((await laptop('/api/settings')).body.isSecure, false);
+  const changed = await laptop('/api/settings/password', { method: 'PUT', body: { newPassword: 'battery staple', currentPassword: 'correct horse' } });
+  assert.deepEqual([changed.status, changed.body.code], [403, 'insecure']);
+  const removed = await laptop('/api/settings/password', { method: 'DELETE', body: { currentPassword: 'correct horse' } });
+  assert.deepEqual([removed.status, removed.body.code], [403, 'insecure']);
+  const reset = await laptop('/api/reset', { method: 'POST', body: { currentPassword: 'correct horse' } });
+  assert.deepEqual([reset.status, reset.body.code], [403, 'insecure']);
+  assert.equal((await laptop('/api/data')).status, 200, 'still logged in: nothing was changed');
+
+  const phone = server.remoteClient({ isHttps: true });
+  await phone('/api/auth/login', { method: 'POST', body: { password: 'correct horse' } });
+  assert.equal((await phone('/api/settings')).body.isSecure, true);
+  assert.equal((await phone('/api/reset', { method: 'POST', body: { currentPassword: 'wrong' } })).status, 403, 'over HTTPS the password is still checked');
+  assert.equal((await phone('/api/reset', { method: 'POST', body: { currentPassword: 'correct horse' } })).status, 200);
+  assert.equal((await server.local('/api/settings')).body.isSecure, true, 'this computer is secure without HTTPS');
+  assert.equal((await server.local('/api/reset', { method: 'POST', body: {} })).status, 200, 'and needs no password');
 }));
 
 test('auth: logins are refused for a while after 5 wrong passwords', withSettings(async ({ server }) => {
@@ -170,7 +199,7 @@ async function startProxiedServer(settings, trustedProxies) {
   app.use('/api', auth.refuseOtherSites, auth.protectApi);
   app.use('/api/auth', auth.authRouter);
   app.use('/api/settings', auth.settingsRouter);
-  app.get('/api/private', (request, response) => response.json({ isPrivate: isPrivateRequest(request) }));
+  app.get('/api/secure', (request, response) => response.json({ isSecure: isSecureRequest(request) }));
   const server = await new Promise((resolve) => { const listening = app.listen(0, '127.0.0.1', () => resolve(listening)); });
   const call = async (apiPath, { method = 'GET', body, headers = {} } = {}) => {
     const response = await fetch(`http://127.0.0.1:${server.address().port}${apiPath}`, {
@@ -183,7 +212,7 @@ async function startProxiedServer(settings, trustedProxies) {
   return { call, close: () => new Promise((resolve) => server.close(resolve)) };
 }
 
-test('auth: HTTPS through a reverse proxy is private only when the proxy is trusted', async () => {
+test('auth: HTTPS through a reverse proxy is secure only when the proxy is trusted', async () => {
   const directory = mkdtempSync(path.join(os.tmpdir(), 'edjt-auth-'));
   const settings = new SettingsStore({ filePath: path.join(directory, 'settings.json'), definitions: {} });
   settings.setInternal({ passwordHash: await hashPassword('correct horse'), sessionKey: 'c2Vzc2lvbiBrZXkgZm9yIHRlc3Rz' });
@@ -196,17 +225,17 @@ test('auth: HTTPS through a reverse proxy is private only when the proxy is trus
     assert.equal(plainLogin.status, 200);
     assert.doesNotMatch(plainLogin.setCookie, /Secure/i);
     const plainCookie = plainLogin.setCookie.split(';')[0];
-    assert.deepEqual((await untrusted.call('/api/private', { headers: { ...https, Cookie: plainCookie } })).body, { isPrivate: false });
-    assert.equal((await untrusted.call('/api/settings', { headers: { ...https, Cookie: plainCookie } })).body.isPrivate, false);
+    assert.deepEqual((await untrusted.call('/api/secure', { headers: { ...https, Cookie: plainCookie } })).body, { isSecure: false });
+    assert.equal((await untrusted.call('/api/settings', { headers: { ...https, Cookie: plainCookie } })).body.isSecure, false);
 
-    // Trusted: HTTPS at the proxy makes it private, and the session cookie Secure.
+    // Trusted: HTTPS at the proxy makes it secure, and the session cookie Secure.
     const login = await trusted.call('/api/auth/login', { method: 'POST', body: { password: 'correct horse' }, headers: https });
     assert.match(login.setCookie, /Secure/i);
     const cookie = login.setCookie.split(';')[0];
     const settingsAnswer = (await trusted.call('/api/settings', { headers: { ...https, Cookie: cookie } })).body;
-    assert.equal(settingsAnswer.isPrivate, true);
+    assert.equal(settingsAnswer.isSecure, true);
     assert.equal(settingsAnswer.isLocal, false, 'still another device');
-    assert.deepEqual((await trusted.call('/api/private', { headers: { 'X-Forwarded-Proto': 'http', Cookie: cookie } })).body, { isPrivate: false }, 'plain HTTP at the proxy');
+    assert.deepEqual((await trusted.call('/api/secure', { headers: { 'X-Forwarded-Proto': 'http', Cookie: cookie } })).body, { isSecure: false }, 'plain HTTP at the proxy');
   } finally {
     await untrusted.close();
     await trusted.close();

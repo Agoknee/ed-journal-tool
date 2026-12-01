@@ -73,18 +73,12 @@ The Linux installer `.sh` is a self-extracting shell script, which will install 
 
 ### Using it through a reverse proxy (HTTPS)
 
-EDJT serves plain HTTP. To reach it over HTTPS (from outside your network, say, or so the password isn't sent unencrypted), put a reverse proxy such as nginx in front of it, and tell EDJT which proxy to trust with `--trust-proxy`. Over HTTPS through that proxy, other devices can then do what's otherwise only allowed on the PC running EDJT: change reporting services and API keys, and set the password without the "isn't encrypted" warning. Without `--trust-proxy` the dashboard still works through the proxy, but every device is treated as being on plain HTTP.
+EDJT serves plain HTTP. To reach it over HTTPS (from outside your network, say, or so the password isn't sent unencrypted), put a reverse proxy such as nginx in front of it, and tell EDJT which proxy to trust with `--trust-proxy`. Over HTTPS through that proxy, other devices can then do what's otherwise only allowed on the PC running EDJT: change the password, reset the database, and change reporting services and API keys. Without `--trust-proxy` the dashboard still works through the proxy, but every device is treated as being on plain HTTP.
 
 1. **Set a password first**, under Settings, on the PC running EDJT (`http://localhost:4267`). Every device that comes through the proxy has to log in, and with no password set, they're refused.
 2. **Configure the proxy.** For nginx (`edjt.example.com` and the certificate are yours):
 
    ```nginx
-   # In the http block, outside server: only needed for npm start's hot reload (see Developer Setup)
-   map $http_upgrade $connection_upgrade {
-       default upgrade;
-       ''      close;
-   }
-
    server {
        listen 443 ssl;
        server_name edjt.example.com;
@@ -98,19 +92,14 @@ EDJT serves plain HTTP. To reach it over HTTPS (from outside your network, say, 
            proxy_set_header X-Forwarded-Proto $scheme;
            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 
-           proxy_set_header Upgrade $http_upgrade;
-           proxy_set_header Connection $connection_upgrade;
-
            proxy_buffering off;
-           proxy_read_timeout 1h;
        }
    }
    ```
 
    - `Host $http_host` passes the browser's own host name (with its port). Without it, anything that changes something is refused as coming from another website.
    - `X-Forwarded-Proto` and `X-Forwarded-For` must be set by the proxy, as here, not passed on from the browser. They tell EDJT the connection was HTTPS, and which device it came from (wrong-password lockouts are per device).
-   - `proxy_buffering off` keeps the dashboard's live updates (a server-sent event stream, `/api/events`) from being held back.
-   - The `Upgrade` and `Connection` lines and the long timeout are only needed for hot reload when running from source (`npm start`). They do no harm otherwise.
+   - `proxy_buffering off` keeps the dashboard's live updates (a server-sent event stream, `/api/events`) from being held back. The stream sends something every 25 seconds, so nginx's default 60-second read timeout doesn't close it.
    - It has to be served at the root of a host name (`https://edjt.example.com/`), not under a path (`https://example.com/edjt/`).
 3. **Start EDJT with `--trust-proxy`**: `loopback` when the proxy runs on the same PC, otherwise the proxy's IP address. A proxy's `X-Forwarded-Proto` header could be sent by any device, so it's only believed from the addresses given here, and there's no "trust everyone".
    - **Windows `.exe`**: add the option to a shortcut's target, `"C:\path\to\ed-journal-tool-<version>.exe" --trust-proxy loopback`, or run it from a terminal the same way. If EDJT is already running, starting it again only opens the dashboard: quit it from the tray icon first.
@@ -145,17 +134,6 @@ Then open http://localhost:4267.
 `npm start` runs Vite inside the server, so the dashboard and API share port 4267 with hot reload. Alternatively, run `npm run start:built` and `npm run client:dev` for a standalone Vite server that proxies `/api` to port 4267 (set `API_SERVER_URL` to change that).
 
 `npm run restart -- <options>` replaces the server's options rather than adding to them, so give every option it should run with. A plain `npm run restart` then keeps them.
-
-### Through a reverse proxy while developing
-
-Set up the proxy as in [Using it through a reverse proxy (HTTPS)](#using-it-through-a-reverse-proxy-https), then:
-
-- **With `npm start` (live dashboard, hot reload)**:
-  - Vite only answers to `localhost` unless told otherwise. Put the proxy's host name in `client/.env.local`, which git ignores, as `EDJT_ALLOWED_HOSTS=edjt.example.com`. Separate several names with commas, or use `true` for any name. It's read by `client/vite.config.js` and can also be set as an environment variable.
-  - The proxy has to pass WebSocket upgrades through (the `Upgrade` and `Connection` lines). Hot reload runs over a WebSocket on the same port.
-  - Restart with every option: `npm run restart -- --dev-client --trust-proxy loopback`. Leaving out `--dev-client` would serve `client/dist` instead.
-- **With the built dashboard**: `npm run client:build`, then `npm run restart -- --trust-proxy loopback` (or `npm run start:built -- --trust-proxy loopback`). Vite isn't running, so `EDJT_ALLOWED_HOSTS` and the WebSocket lines don't matter. It serves `client/dist` until restarted with `--dev-client`.
-- **The test copy** (`npm run restart:test`, port 4269) needs its own options repeated the same way: `npm run restart:test -- --port 4269 --dev-client --mock-reporting --no-tray --trust-proxy loopback`. Point the proxy at port 4269 to use it.
 
 ### Standalone executables
 
@@ -201,8 +179,11 @@ journal files ──▶ JournalIngester ──▶ journal_files / journal_entrie
 - **Active journals**: an unclosed file (no `Shutdown`/`Continued`), modified within the last hour, that is the newest file for its commander. chokidar catches new files and changes, and active files are also polled every 2 seconds because Windows can delay change notifications for open files.
 - **Stats** (`src/stats`): each module keeps a cursor (the last entry id it processed), so updates only touch new entries.
 - **Database upgrades and downgrades** (`src/database/schema-version.mjs`): migrations run on startup. The database records its schema version and the oldest version that can still use it, so an older EDJT runs on a newer database unless a migration made that impossible, in which case it refuses to start and says which version is needed. A new migration raises `SCHEMA_VERSION`, adds only nullable or defaulted columns, and raises `OLDEST_COMPATIBLE_SCHEMA_VERSION` only if older code can't use the result (see `docs/decisions.md`).
-- **Other devices and the password** (`src/server/auth.mjs`): on the PC running EDJT nothing is asked; a request counts as local when it arrives over loopback *and* is addressed to `localhost`, `127.0.0.1` or `[::1]` (so a web page can't pass as local by pointing its own name at 127.0.0.1). Anywhere else, `/api` needs a session from logging in with the password set under Settings, and with no password set other devices can't use it at all. The password is stored as an scrypt hash; a login gets a 30-day cookie (HttpOnly, SameSite=Strict), and changing the password logs every device out. After 5 wrong passwords, an address's logins are refused for a minute. Requests that change something from another website are refused. EDJT serves plain HTTP, so on your network the password travels unencrypted, unless a reverse proxy serves it over HTTPS (below).
-- **Private connections and reverse proxies** (`isPrivateRequest` in `src/server/auth.mjs`; setup in [Using it through a reverse proxy (HTTPS)](#using-it-through-a-reverse-proxy-https)): a connection is private when it's local, or HTTPS through a proxy given with `--trust-proxy`. Only from those proxies does Express read `X-Forwarded-Proto` (`request.secure`, which also makes the session cookie `Secure`) and `X-Forwarded-For` (`request.ip`, which wrong-password lockouts are kept by). Changing reporting services and API keys needs a private connection, and the Settings page warns about typing the password over one that isn't (`isPrivate` from `GET /api/settings`, `canChangeServices` from `GET /api/reporting`). A request with `X-Forwarded-For` or `Forwarded` is never local.
+- **Other devices and the password** (`src/server/auth.mjs`): on the PC running EDJT nothing is asked; a request counts as local when it arrives over loopback *and* is addressed to `localhost`, `127.0.0.1` or `[::1]` (so a web page can't pass as local by pointing its own name at 127.0.0.1). Anywhere else, `/api` needs a session from logging in with the password set under Settings, and with no password set other devices can't use it at all. The password is stored as an scrypt hash; a login gets a 30-day cookie (HttpOnly, SameSite=Strict), and changing the password logs every device out. After 5 wrong passwords, an address's logins are refused for a minute. Requests that change something from another website are refused. EDJT serves plain HTTP, so on your network the password travels unencrypted when logging in, unless a reverse proxy serves it over HTTPS (below).
+- **Local and secure connections** (`isLocalRequest` and `isSecureRequest` in `src/server/auth.mjs`; proxy setup in [Using it through a reverse proxy (HTTPS)](#using-it-through-a-reverse-proxy-https)):
+  - **Local** is the PC running EDJT, as above. A request with `X-Forwarded-For` or `Forwarded` came through a proxy from another device, so it's never local, even from a proxy on the same PC.
+  - **Secure** means what's sent can't be read on the way. A local connection always is. Another device's is secure only over HTTPS: through a proxy given with `--trust-proxy`, or directly. Only from those proxies does Express read `X-Forwarded-Proto` (`request.secure`, which also makes the session cookie `Secure`) and `X-Forwarded-For` (`request.ip`, which wrong-password lockouts are kept by).
+  - **Changing secrets needs a secure connection**: setting, changing or removing the password, resetting the database (which asks for the password from other devices), and reporting services and API keys. Otherwise they're refused (403, `code: "insecure"`), and the Settings page says why instead of offering them (`isSecure` from `GET /api/settings` and `GET /api/reporting`). Logging in works over any connection.
 - **Settings** (`src/settings/settings-store.mjs`): kept in `settings.json` in the data folder (`%LOCALAPPDATA%\edjt`, or `~/.local/share/edjt`), not in the database, so the SQL tool can't read the password hash and deleting `journals.db` to start afresh keeps them. New settings are added to `SETTING_DEFINITIONS` there, with a default and a check; the dashboard reads them from `GET /api/settings`.
 - **Connections EDJT makes by itself.** Nothing about you or your journals is sent in any of them:
   - **Frontier's server time** (`api.orerve.net`), at startup and hourly, to check this computer's clock (`src/clock-check.mjs`).
@@ -237,7 +218,7 @@ On the next launch, a new module processes all stored entries. Bumping `version`
 | --- | --- |
 | `GET /api/auth/status`, `POST /api/auth/login` `{ password }`, `POST /api/auth/logout` | Whether a login is needed; logging in and out (other devices) |
 | `GET /api/settings`, `PATCH /api/settings` | Settings; `PUT /api/settings/password` `{ newPassword, currentPassword? }`, `DELETE /api/settings/password` |
-| `GET /api/database`, `POST /api/database/reset` `{ confirmation: "RESET", currentPassword? }` | Size on disk and what's stored; deleting everything and reading the journals again (the password is needed from other devices) |
+| `GET /api/database`, `POST /api/database/reset` `{ confirmation: "RESET", currentPassword? }` | Size on disk and what's stored; deleting everything and reading the journals again (secure connections only; the password is needed from other devices) |
 | `GET /api/status` | Scan progress, module status |
 | `GET /api/commanders` | Commander list |
 | `GET /api/journals`, `/api/journals/summary`, `/api/journals/:id/entries` | Journal files, counts, active files, raw entries |

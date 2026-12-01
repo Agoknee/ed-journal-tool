@@ -323,9 +323,9 @@ test('reporting: settings and keys can only be changed on this computer or over 
     const commanderId = setup.fixture.commanderId();
 
     assert.equal((await call('PUT', `/commanders/${commanderId}/services/fake`, { enabled: true })).status, 403);
-    assert.equal((await call('GET', '')).body.canChangeServices, false);
+    assert.equal((await call('GET', '')).body.isSecure, false);
     const https = { 'X-Forwarded-Proto': 'https' };
-    assert.equal((await call('GET', '', undefined, https)).body.canChangeServices, true);
+    assert.equal((await call('GET', '', undefined, https)).body.isSecure, true);
     const overHttps = await call('PUT', `/commanders/${commanderId}/services/fake`, { enabled: true }, https);
     assert.equal(overHttps.status, 200, 'another device, over HTTPS through the trusted proxy');
     assert.equal(overHttps.body.isLocal, false);

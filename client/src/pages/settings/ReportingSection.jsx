@@ -11,8 +11,8 @@ const PAUSE = 'pause';
 /**
  * Reporting to EDDN, Inara and EDSM: a row per commander with a column per service (on or off,
  * and the API key and name it needs) and what's paused. Everything starts off. Services and keys
- * can only be changed over a private connection: on the computer running EDJT, or over HTTPS
- * through a trusted reverse proxy (EDJT's own connection to other devices isn't encrypted).
+ * can only be changed over a secure connection: on the computer running EDJT, or over HTTPS
+ * (EDJT's own connection to other devices isn't encrypted).
  * Pausing works anywhere, here or on the commander's card.
  */
 export default function ReportingSection() {
@@ -31,7 +31,7 @@ export default function ReportingSection() {
       {reporting && (
         <>
           {reporting.isMock && <p className="notice notice-info">This is a test copy: reports go to the local stand-ins, not to the real services.</p>}
-          {!reporting.canChangeServices && <p className="notice notice-warning">Services and API keys can only be changed on the computer running EDJT, or over HTTPS. Pausing works from here.</p>}
+          {!reporting.isSecure && <p className="notice notice-warning">Services and API keys can only be changed on the computer running EDJT, or over HTTPS. Pausing works from here.</p>}
           <dl className="reporting-service-list">
             {reporting.services.map((service) => (
               <Fragment key={service.name}>
@@ -67,7 +67,7 @@ export default function ReportingSection() {
                               <ServiceCell
                                 commander={commander}
                                 service={service}
-                                canChange={reporting.canChangeServices}
+                                canChange={reporting.isSecure}
                                 isEditing={editedService?.name === service.name}
                                 onEdit={() => setEditing(editedService?.name === service.name ? null : { commanderId: commander.id, serviceName: service.name })}
                               />
@@ -98,7 +98,7 @@ export default function ReportingSection() {
                         {editedService && (
                           <tr className="reporting-edit-row">
                             <td colSpan={reporting.services.length + 2}>
-                              <ServiceDetails commander={commander} service={editedService} canChange={reporting.canChangeServices} onClose={() => setEditing(null)} />
+                              <ServiceDetails commander={commander} service={editedService} canChange={reporting.isSecure} onClose={() => setEditing(null)} />
                             </td>
                           </tr>
                         )}
@@ -150,7 +150,7 @@ function ServiceCell({ commander, service, canChange, isEditing, onEdit }) {
         />
         {isSaving ? <span className="muted">Saving…</span> : (state.enabled ? 'On' : 'Off')}
       </label>
-      {/* Keys and names can only be changed over a private connection; elsewhere there's nothing to open. */}
+      {/* Keys and names can only be changed over a secure connection; elsewhere there's nothing to open. */}
       {needsDetails && canChange && (
         <button type="button" className={`link-button${isEditing ? ' is-active' : ''}`} onClick={onEdit}>
           {missing.length > 0 ? `Add ${missing.includes('API key') ? 'Key' : 'Name'}` : 'Key Set'}
