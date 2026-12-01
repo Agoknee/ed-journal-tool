@@ -414,6 +414,7 @@ function buildEvents(entry, journalFile, state, add) {
     case 'Died': {
       const wing = (data.Killers ?? []).map((killer) => killer.Name).filter(Boolean);
       const opponent = data.KillerName ?? data.KillerShip;
+      // No killer named (a collision, say): Inara accepts it but doesn't record it, so it isn't sent.
       if (wing.length === 0 && !opponent) break;
       add('addCommanderCombatDeath', { ...systemOf(state), ...(wing.length > 0 ? { wingOpponentNames: wing } : { opponentName: opponent }) });
       break;
