@@ -119,21 +119,28 @@ A request that came through a proxy (it has `X-Forwarded-For`) is never treated 
 npm install
 npm run client:install
 npm run build          # builds the dashboard into client/dist
-npm start              # serves the dashboard from source with Vite (hot reload)
-npm run start:built    # serves the built dashboard from client/dist (run npm run build first)
+npm start              # the development server: a fresh copy of your data, the dashboard from source with Vite (hot reload)
+npm run start:built    # the same with the built dashboard from client/dist (run npm run build first)
 npm run debug          # same as npm start, with verbose logging (npm run debug:built for the built dashboard)
-npm run restart        # stops the running server (however it was started) and starts it again in the background
-                       # with the same options (or: npm run restart -- <options>), logging to %TEMP%\edjt-dev\dev-server.log
+npm run restart        # restarts it (to pick up server changes), keeping its copy of your data and its options
+npm run stop           # stops it
 npm run dist           # builds dist/ed-journal-tool-<version> (Linux) and .exe (Windows), client included
 ```
 
-Then open http://localhost:4267.
+Then open http://localhost:4269.
 
-### Client development
+### The development server
 
-`npm start` runs Vite inside the server, so the dashboard and API share port 4267 with hot reload. Alternatively, run `npm run start:built` and `npm run client:dev` for a standalone Vite server that proxies `/api` to port 4267 (set `API_SERVER_URL` to change that).
+EDJT you play with is an installed release, on port 4267; it updates only with new releases. The development server runs beside it without touching it:
 
-`npm run restart -- <options>` replaces the server's options rather than adding to them, so give every option it should run with. A plain `npm run restart` then keeps them.
+- **Your live data, copied.** `npm start` copies your database (a consistent snapshot, even while the release is writing to it), `settings.json` and Inara images to a scratch folder, `%TEMP%\edjt-test\edjt` (`$TMPDIR/edjt-test/edjt` on Linux), and runs on that. It reads the same journal folders as the release (EDJT only ever reads journals), so it keeps up with the game as you play. Migrations, resets and settings changes only ever change the copy. `npm start` makes a new copy each time; `npm run restart` keeps the one it has.
+- **Port 4269**, no tray icon (only the release has one), and in the background: it keeps running when the terminal closes. Its log is `%TEMP%\edjt-dev\dev-server.log` (`Get-Content $env:TEMP\edjt-dev\dev-server.log -Wait -Tail 100` follows it across restarts).
+- **Nothing reported for real.** It runs with `--mock-reporting`, which sends every EDDN, Inara and EDSM report to stand-ins it runs on port 4268, logging each request to `%TEMP%\edjt-dev\mock-reporting.jsonl`. `npm run mock-reporting` runs the stand-ins on their own. The stand-ins get EDDN messages on its test schemas.
+- `npm start`, `restart` and `stop` only ever stop an EDJT from this checkout started with `--mock-reporting`, never the release (or any other EDJT).
+
+`npm start -- <options>` and `npm run restart -- <options>` replace the options it runs with (a plain `npm run restart` then keeps them); the test copy's own (port, `--mock-reporting`, `--no-tray`, `--dev-client` unless `--no-dev-client`) are added whatever is given.
+
+The dashboard hot-reloads; server changes need `npm run restart`. Alternatively, run `npm run start:built` and `npm run client:dev` for a standalone Vite server that proxies `/api` to port 4269 (set `API_SERVER_URL` to change that).
 
 ### Standalone executables
 
@@ -199,11 +206,7 @@ journal files ──▶ JournalIngester ──▶ journal_files / journal_entrie
   - **Pausing**, from the Reporting button on a commander's card: exploration data, market data, everything else, or everything. While paused, exploration and other data is held, and sent or discarded when you resume; market data is dropped.
   - **API keys** (Inara, EDSM) are encrypted in `settings.json`: on Windows with Windows' own protected storage (DPAPI), which only your Windows account on this computer can decrypt; on Linux with a random key in `~/.config/edjt/secret.key` (or `$XDG_CONFIG_HOME/edjt`), readable only by you and kept outside the data folder. Copied to another computer, the settings and database work as before except that the API keys have to be entered again. EDJT has to decrypt them to send while you're away, so a program running as you could too. Saved keys are never shown again.
   - **Database reset:** what was waiting to be sent is dropped, and nothing read again is sent.
-  - **Testing changes to EDJT:** run from source (`npm start`), EDJT reports to the real services like the executables, so it can be used for playing. Try changes in a separate test copy instead, which runs in the background beside yours:
-    - `npm run start:test` copies your database and `settings.json` to a scratch folder (`%TEMP%\edjt-test\edjt`) and starts EDJT from source on port 4269, with no tray icon (so only yours has one). It runs with `--mock-reporting`, which sends every report to stand-ins for EDDN, Inara and EDSM that it runs on port 4268, logging each request to `%TEMP%\edjt-dev\mock-reporting.jsonl`. Its own log is `%TEMP%\edjt-dev\test-server.log`.
-    - `npm run restart:test` restarts it to pick up server changes, keeping its copy; `npm run stop:test` stops it. The dashboard hot-reloads as usual.
-    - `npm run restart` and these never touch each other's EDJT.
-    - Restart the one you play with (`npm run restart`) once a change works in the copy. `npm run mock-reporting` runs the stand-ins on their own. The stand-ins get EDDN messages on its test schemas; everything else, from source too, uses the live ones.
+  - **Testing changes to EDJT:** the development server (`npm start`) reports to stand-ins, never the real services ([The development server](#the-development-server)). EDJT run from source directly (`node src/index.mjs`, without `--mock-reporting`) reports to the real services like the executables, on EDDN's live schemas.
 
 ## Adding or removing a stat
 

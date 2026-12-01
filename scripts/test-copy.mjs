@@ -1,7 +1,7 @@
 /**
- * The test copy of EDJT (npm run start:test, restart:test, stop:test; run by
- * restart-dev-server.mjs --test): a second EDJT from source, beside the one you play with, for
- * trying changes to EDJT itself.
+ * The test copy of EDJT, which is what the development server runs on (npm start, restart, stop;
+ * run by restart-dev-server.mjs): EDJT from source, beside the one you play with (an installed
+ * release), for trying changes to EDJT itself on your live data without touching the real thing.
  * - Its own data folder, %TEMP%\edjt-test\edjt (or $TMPDIR/edjt-test/edjt), set through
  *   LOCALAPPDATA (data-paths.mjs reads it on Linux too), holding a copy of your database and
  *   settings.json, so a migration or anything else tried never touches the real ones (CLAUDE.md).
@@ -21,7 +21,6 @@ export const TEST_PORT = 4269;
 /** What LOCALAPPDATA is set to for the test copy; its data folder is the edjt folder inside. */
 export const TEST_ROOT = path.join(os.tmpdir(), 'edjt-test');
 export const TEST_DATA_DIRECTORY = path.join(TEST_ROOT, 'edjt');
-export const TEST_ARGS = ['--port', String(TEST_PORT), '--dev-client', '--mock-reporting', '--no-tray'];
 
 /** Whether a copy has been made already. */
 export function hasTestCopy() {
@@ -34,6 +33,11 @@ export function hasTestCopy() {
  * copy must be stopped first.
  */
 export function copyRealData() {
+  // Run with LOCALAPPDATA already pointing at the test copy, "the real data" would be the copy
+  // itself, and the line below would delete it before copying from it.
+  if (path.resolve(TEST_DATA_DIRECTORY).toLowerCase() === path.resolve(dataDirectoryPath).toLowerCase()) {
+    throw new Error(`The real data folder is the test copy's (${TEST_DATA_DIRECTORY}): LOCALAPPDATA is set to the test copy's.`);
+  }
   rmSync(TEST_DATA_DIRECTORY, { recursive: true, force: true });
   mkdirSync(TEST_DATA_DIRECTORY, { recursive: true });
   const realDatabasePath = path.join(dataDirectoryPath, 'journals.db');
