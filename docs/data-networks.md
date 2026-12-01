@@ -705,7 +705,7 @@ Agreed 2026-11-28. EDJT already keeps every entry with its commander, `game_vers
 - **Settings page:**
   - A Reporting section, set per commander. Commander names only are shown; settings are stored under each commander's Frontier ID.
   - A switch per service. Inara needs an API key. EDSM needs the commander's EDSM name and an API key.
-  - Keys and service settings can only be changed on the computer running EDJT, as with the password. Pausing works from any device.
+  - Keys and service settings can only be changed on the computer running EDJT, or over HTTPS through a trusted reverse proxy (`--trust-proxy`). Pausing works from any device.
   - A saved key is never shown again: only "set", with "replace" and "remove".
   - A note not to turn on a service that another tool, such as EDMC, already sends to for that commander, so events aren't sent twice.
 - **Storing keys** (documented in the README):

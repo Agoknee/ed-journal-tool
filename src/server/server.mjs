@@ -30,10 +30,14 @@ import { createSqlRoutes } from './routes/sql-routes.mjs';
  * @param {string} [options.inaraAssetDirectory]  where the downloaded Inara artwork is, served at /inara
  * @param {import('../settings/settings-store.mjs').SettingsStore} options.settings  (with the password; see auth.mjs)
  * @param {{ busyReason: () => string | null, reset: (options: { keepCopy?: boolean }) => Promise<{ copy: object | null }> }} options.databaseReset  (see app.mjs)
+ * @param {string[]} [options.trustedProxies]  reverse proxies whose X-Forwarded-* headers are believed (--trust-proxy)
  */
-export function createServer({ database, databasePath, statsEngine, journalMonitor, clockMonitor, updateMonitor, reporter, statusMonitor, eventHub, journalDirectories, journalSearch, compression, inaraAssetDirectory, settings, databaseReset }) {
+export function createServer({ database, databasePath, statsEngine, journalMonitor, clockMonitor, updateMonitor, reporter, statusMonitor, eventHub, journalDirectories, journalSearch, compression, inaraAssetDirectory, settings, databaseReset, trustedProxies }) {
   const app = express();
   app.disable('x-powered-by');
+  // Only from these does request.secure follow X-Forwarded-Proto (HTTPS at the proxy), and
+  // request.ip X-Forwarded-For; from anyone else the headers are ignored (see auth.mjs).
+  if (trustedProxies?.length) app.set('trust proxy', trustedProxies);
   app.use(express.json({ limit: '1mb' }));
 
   // Other devices need the password for the API (see auth.mjs).

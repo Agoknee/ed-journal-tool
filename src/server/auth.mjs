@@ -5,7 +5,17 @@
  *
  * - Local means both: the request came over loopback, and was addressed to localhost, 127.0.0.1 or
  *   [::1]. A web page can't then pass itself off as local by pointing a name of its own at
- *   127.0.0.1 (DNS rebinding).
+ *   127.0.0.1 (DNS rebinding). A request a proxy forwarded (X-Forwarded-For or Forwarded) is never
+ *   local: a reverse proxy on this computer would otherwise make every device using it local.
+ * - Secure means what's sent can't be read on the way: a local connection always is (it never
+ *   leaves this computer), another device's only over HTTPS. EDJT serves plain HTTP itself, so
+ *   HTTPS comes through a reverse proxy, believed only from proxies given with --trust-proxy
+ *   (Express's "trust proxy", which reads X-Forwarded-Proto from them alone); request.secure also
+ *   covers a direct TLS connection, should EDJT ever serve one.
+ * - Secrets are only sent or changed over a secure connection: the password (setting, changing or
+ *   removing it, and resetting the database, which asks for it) here in checkCurrentPassword,
+ *   reporting API keys and services in reporting-routes.mjs. Logging in works
+ *   over any connection, as other devices on a home network would otherwise have no way in.
  * - The password is stored as an scrypt hash. A login gets a session cookie for 30 days (HttpOnly,
  *   SameSite=Strict), signed with a key kept with the settings; changing or removing the password
  *   makes a new key, logging every device out.
@@ -42,9 +52,17 @@ const LOCAL_HOST_NAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
 /** Whether a request comes from this computer, addressed to it by a local name (see above). */
 export function isLocalRequest(request) {
   if (!LOOPBACK_ADDRESSES.has(request.socket.remoteAddress)) return false;
+  if (request.headers['x-forwarded-for'] !== undefined || request.headers.forwarded !== undefined) return false;
   const hostName = String(request.headers.host ?? '').replace(/:\d+$/, '').toLowerCase();
   return LOCAL_HOST_NAMES.has(hostName);
 }
+
+/** Whether a request's connection is secure: local, or HTTPS (see above). */
+export function isSecureRequest(request, isLocal = isLocalRequest) {
+  return isLocal(request) || request.secure === true;
+}
+
+const INSECURE_ERROR = { error: 'This can only be changed on the computer running EDJT, or over HTTPS.', code: 'insecure' };
 
 /** An scrypt hash of a password, with its salt and parameters, for storing. */
 export async function hashPassword(password) {
@@ -115,10 +133,11 @@ function passwordProblem(password) {
  * @param {object} options
  * @param {import('../settings/settings-store.mjs').SettingsStore} options.settings
  * @param {(request: import('express').Request) => boolean} [options.isLocal]  (for tests)
+ * @param {(request: import('express').Request) => boolean} [options.isSecure]  (for tests)
  * @param {() => number} [options.now]  the time in milliseconds (for tests)
  * @returns {{ protectApi: import('express').RequestHandler, refuseOtherSites: import('express').RequestHandler, authRouter: import('express').Router, settingsRouter: import('express').Router, hasPassword: () => boolean, checkCurrentPassword: (request: import('express').Request, response: import('express').Response) => Promise<boolean>, failedLoginAddressCount: () => number }}
  */
-export function createAuth({ settings, isLocal = isLocalRequest, now = Date.now }) {
+export function createAuth({ settings, isLocal = isLocalRequest, isSecure = (request) => isSecureRequest(request, isLocal), now = Date.now }) {
   /** Wrong passwords by address: { count, lockedUntil, lastFailureAt }. */
   const failedLogins = new Map();
   /** Forgets addresses whose wrong passwords are old enough (checked on each login, so no timer). */
@@ -172,7 +191,9 @@ export function createAuth({ settings, isLocal = isLocalRequest, now = Date.now 
 
   // POST /api/auth/login { password } -> a session cookie
   authRouter.post('/login', async (request, response) => {
-    const address = request.socket.remoteAddress;
+    // The device's own address, also through a trusted proxy (otherwise every device behind it
+    // would share the proxy's lockout).
+    const address = request.ip;
     forgetOldFailedLogins();
     const failures = failedLogins.get(address);
     if (failures?.lockedUntil > now()) {
@@ -207,9 +228,10 @@ export function createAuth({ settings, isLocal = isLocalRequest, now = Date.now 
   // Behind protectApi: only local requests and logged-in sessions get here.
   const settingsRouter = express.Router();
 
-  // GET /api/settings -> the Settings page's settings, and the password's state
+  // GET /api/settings -> the Settings page's settings, the password's state, and whether this
+  // connection is secure (if not, the password can't be changed from it)
   settingsRouter.get('/', (request, response) => {
-    response.json({ settings: settings.getSettings(), hasPassword: hasPassword(), isLocal: isLocal(request) });
+    response.json({ settings: settings.getSettings(), hasPassword: hasPassword(), isLocal: isLocal(request), isSecure: isSecure(request) });
   });
 
   // PATCH /api/settings { key: value, ... }
@@ -223,24 +245,29 @@ export function createAuth({ settings, isLocal = isLocalRequest, now = Date.now 
   });
 
   /**
-   * Changing or removing the password: from another device, only with the current one. (On this
+   * Changing or removing the password, and resetting the database: only over a secure connection
+   * (the password is sent), and from another device only with the current password. (On this
    * computer it isn't asked, as nothing else is.)
    */
   async function checkCurrentPassword(request, response) {
+    if (!isSecure(request)) {
+      response.status(403).json(INSECURE_ERROR);
+      return false;
+    }
     if (isLocal(request) || !hasPassword()) return true;
     if (await verifyPassword(request.body?.currentPassword, settings.getInternal('passwordHash'))) return true;
     response.status(403).json({ error: 'The current password is wrong.' });
     return false;
   }
 
-  // PUT /api/settings/password { newPassword, currentPassword? }
+  // PUT /api/settings/password { newPassword, currentPassword? }  (secure connections only)
   settingsRouter.put('/password', async (request, response) => {
+    if (!(await checkCurrentPassword(request, response))) return;
     const problem = passwordProblem(request.body?.newPassword);
     if (problem) {
       response.status(400).json({ error: problem });
       return;
     }
-    if (!(await checkCurrentPassword(request, response))) return;
     await savePassword(request.body.newPassword);
     logger.info('The dashboard password was changed; other devices have to log in again.');
     // The device that changed it stays logged in.
@@ -249,6 +276,7 @@ export function createAuth({ settings, isLocal = isLocalRequest, now = Date.now 
   });
 
   // DELETE /api/settings/password { currentPassword? } -> other devices can't use EDJT any more
+  // (secure connections only)
   settingsRouter.delete('/password', async (request, response) => {
     if (!(await checkCurrentPassword(request, response))) return;
     await savePassword(null);

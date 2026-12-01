@@ -55,10 +55,10 @@ export default function SettingsPage() {
   if (!state) return <p className="muted">Loading…</p>;
   return (
     <>
-      <PasswordSection hasPassword={state.hasPassword} isLocal={state.isLocal} onChanged={() => setLoadCount((count) => count + 1)} />
+      <PasswordSection hasPassword={state.hasPassword} isLocal={state.isLocal} isSecure={state.isSecure} onChanged={() => setLoadCount((count) => count + 1)} />
       <UpdatesSection checkForUpdates={state.settings.checkForUpdates} onChanged={() => setLoadCount((count) => count + 1)} />
       <ReportingSection />
-      <DatabaseSection needsPassword={state.hasPassword && !state.isLocal} />
+      <DatabaseSection needsPassword={state.hasPassword && !state.isLocal} isSecure={state.isSecure} />
       <SqlQuerySection />
       <StatModulesSection />
     </>
@@ -68,7 +68,7 @@ export default function SettingsPage() {
 const DATABASE_REFRESH_MS = 30 * 1000;
 
 /** The database: its size on disk and what it holds, a link to the journals, and resetting it. */
-function DatabaseSection({ needsPassword }) {
+function DatabaseSection({ needsPassword, isSecure }) {
   // Fetched again every 30 seconds while this page is open (and the browser tab showing), so the
   // disk's free space stays current while the game is closed; more often as journals change.
   const [refreshCount, setRefreshCount] = useState(0);
@@ -135,8 +135,10 @@ function DatabaseSection({ needsPassword }) {
           </p>
           <div className="settings-actions">
             <a className="button" href="#/journals">Journal Details</a>
-            {!isResetOpen && <button type="button" className="button-danger" onClick={() => setIsResetOpen(true)}>Reset Database…</button>}
+            {/* Resetting sends the password, so the server only allows it over a secure connection. */}
+            {!isResetOpen && isSecure && <button type="button" className="button-danger" onClick={() => setIsResetOpen(true)}>Reset Database…</button>}
           </div>
+          {!isSecure && <p className="muted small">The database can only be reset on the computer running EDJT, or over HTTPS.</p>}
           {isResetOpen && <ResetDatabase database={database} needsPassword={needsPassword} onClose={() => setIsResetOpen(false)} />}
         </>
       )}
@@ -298,7 +300,7 @@ function describeUpdateStatus(currentVersion, checkForUpdates, update) {
 
 const MIN_PASSWORD_LENGTH = 8;
 
-function PasswordSection({ hasPassword, isLocal, onChanged }) {
+function PasswordSection({ hasPassword, isLocal, isSecure, onChanged }) {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [message, setMessage] = useState(null);
@@ -333,6 +335,10 @@ function PasswordSection({ hasPassword, isLocal, onChanged }) {
     );
   }
 
+  function logOut() {
+    postJson('/api/auth/logout', {}).then(() => window.location.reload());
+  }
+
   function removePassword() {
     if (!window.confirm('Remove the password? Other devices won’t be able to use EDJT until one is set again.')) return;
     run(
@@ -348,35 +354,40 @@ function PasswordSection({ hasPassword, isLocal, onChanged }) {
       actions={<Badge tone={hasPassword ? 'live' : 'neutral'}>{hasPassword ? 'Set' : 'Not set'}</Badge>}
       description="Other devices (a phone, another computer) log in with this password to use the dashboard. On the computer running EDJT it's never asked. Without one, other devices can't use EDJT."
     >
-      <form className="settings-form" onSubmit={savePassword}>
-        {!isLocal && (
+      {/* Secure: this computer, or HTTPS (see the server's auth.mjs). Elsewhere the server refuses
+          password changes, so there's no form, only logging out. */}
+      {!isSecure ? (
+        <div className="settings-form">
           <p className="notice notice-warning">
-            Your connection to EDJT isn’t encrypted, so others on your network could see the password as it’s sent. Use one you
-            don’t use anywhere else.
+            Your connection to EDJT isn’t encrypted, so the password can only be changed on the computer running EDJT, or over HTTPS.
           </p>
-        )}
-        {needsCurrent && (
-          <label>
-            <span>Current password</span>
-            <input type="password" autoComplete="current-password" value={currentPassword} onChange={(changeEvent) => setCurrentPassword(changeEvent.target.value)} />
-          </label>
-        )}
-        <label>
-          <span>{hasPassword ? 'New password' : 'Password'}</span>
-          <input type="password" autoComplete="new-password" value={newPassword} onChange={(changeEvent) => setNewPassword(changeEvent.target.value)} />
-        </label>
-        {problem && <div className="muted small">{problem}</div>}
-        {message && <div className={`notice notice-${message.tone}`}>{message.text}</div>}
-        <div className="settings-actions">
-          <button type="submit" className="button-primary" disabled={!canSave}>{hasPassword ? 'Change Password' : 'Set Password'}</button>
-          {hasPassword && (
-            <button type="button" onClick={removePassword} disabled={isSaving || (needsCurrent && !currentPassword)}>Remove Password</button>
-          )}
-          {!isLocal && (
-            <button type="button" onClick={() => postJson('/api/auth/logout', {}).then(() => window.location.reload())}>Log Out</button>
-          )}
+          <div className="settings-actions">
+            <button type="button" onClick={logOut}>Log Out</button>
+          </div>
         </div>
-      </form>
+      ) : (
+        <form className="settings-form" onSubmit={savePassword}>
+          {needsCurrent && (
+            <label>
+              <span>Current password</span>
+              <input type="password" autoComplete="current-password" value={currentPassword} onChange={(changeEvent) => setCurrentPassword(changeEvent.target.value)} />
+            </label>
+          )}
+          <label>
+            <span>{hasPassword ? 'New password' : 'Password'}</span>
+            <input type="password" autoComplete="new-password" value={newPassword} onChange={(changeEvent) => setNewPassword(changeEvent.target.value)} />
+          </label>
+          {problem && <div className="muted small">{problem}</div>}
+          {message && <div className={`notice notice-${message.tone}`}>{message.text}</div>}
+          <div className="settings-actions">
+            <button type="submit" className="button-primary" disabled={!canSave}>{hasPassword ? 'Change Password' : 'Set Password'}</button>
+            {hasPassword && (
+              <button type="button" onClick={removePassword} disabled={isSaving || (needsCurrent && !currentPassword)}>Remove Password</button>
+            )}
+            {!isLocal && <button type="button" onClick={logOut}>Log Out</button>}
+          </div>
+        </form>
+      )}
     </Section>
   );
 }

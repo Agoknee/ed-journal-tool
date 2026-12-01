@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import yargs from 'yargs';
@@ -42,9 +43,35 @@ export function splitJournalDirectories(values) {
   return directories;
 }
 
+// Express's names for groups of addresses. Its "trust everything" (true) isn't offered: any device
+// could then claim HTTPS by sending the header itself.
+const TRUSTED_PROXY_NAMES = new Set(['loopback', 'linklocal', 'uniquelocal']);
+
+/**
+ * The --trust-proxy values (each may also be comma-separated) as Express's "trust proxy" list:
+ * IP addresses, ranges (address/bits) and the names above.
+ * @param {string[]} values
+ * @returns {string[]}
+ */
+export function parseTrustedProxies(values) {
+  const proxies = [values].flat().flatMap((value) => String(value ?? '').split(',')).map((part) => part.trim()).filter(Boolean);
+  if (proxies.length === 0) throw new Error('No address given for --trust-proxy');
+  for (const proxy of proxies) {
+    if (TRUSTED_PROXY_NAMES.has(proxy)) continue;
+    const [address, bits, ...rest] = proxy.split('/');
+    const version = net.isIP(address);
+    const maxBits = version === 4 ? 32 : 128;
+    const isRange = bits === undefined || (/^\d+$/.test(bits) && Number(bits) <= maxBits);
+    if (!version || !isRange || rest.length > 0) {
+      throw new Error(`--trust-proxy: "${proxy}" isn't an IP address, a range (10.0.0.0/8) or one of ${[...TRUSTED_PROXY_NAMES].join(', ')}`);
+    }
+  }
+  return proxies;
+}
+
 /**
  * Parses command-line options.
- * @returns {{ port: number, bind: string, debug: boolean, journaldir: string[], isJournalDirAutomatic: boolean, database: string, devClient: boolean, rebuildStats: boolean, downloadImages: boolean, mockReporting: boolean, tray?: boolean, logFile?: string, console: boolean }}
+ * @returns {{ port: number, bind: string, trustProxy?: string[], debug: boolean, journaldir: string[], isJournalDirAutomatic: boolean, database: string, devClient: boolean, rebuildStats: boolean, downloadImages: boolean, mockReporting: boolean, tray?: boolean, logFile?: string, console: boolean }}
  */
 export function parseCommandLineOptions(argv = process.argv) {
   const options = yargs(hideBin(argv))
@@ -61,6 +88,12 @@ export function parseCommandLineOptions(argv = process.argv) {
       type: 'string',
       default: '0.0.0.0',
       describe: 'Host/IP address for the web server to bind to (default: all interfaces)',
+    })
+    .option('trust-proxy', {
+      type: 'string',
+      array: true,
+      describe: 'A reverse proxy serving EDJT over HTTPS, whose X-Forwarded-Proto and X-Forwarded-For are believed: an IP address, a range (10.0.0.0/8), or loopback when it runs on this computer. Repeatable. Over HTTPS, other devices can then change reporting services and API keys',
+      coerce: parseTrustedProxies,
     })
     .option('debug', {
       alias: 'd',
