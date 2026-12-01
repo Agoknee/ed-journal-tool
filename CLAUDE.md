@@ -11,10 +11,9 @@ Read before changing an area:
 
 ```sh
 npm install && npm run client:install   # both package trees
-npm start              # dev: server + Vite (hot reload) on http://localhost:4267
-npm run restart        # restart the dev server, whoever started it (background, log in %TEMP%\edjt-dev)
-npm run start:test     # test copy on port 4269: fresh copy of database and settings, reports to stand-ins
-npm run restart:test   # restart the test copy (keeps its data); npm run stop:test stops it
+npm start              # dev server on http://localhost:4269: fresh copy of database and settings, reports to stand-ins, Vite hot reload
+npm run restart        # restart it, keeping its copy and options (background, log in %TEMP%\edjt-dev\dev-server.log)
+npm run stop           # stop it
 npm test               # node --test test/
 npm run lint           # oxlint, server and client
 npm run client:build   # client/dist
@@ -22,7 +21,7 @@ npm run dist           # executables in dist/ (Windows .exe, Linux binary and in
 node src/index.mjs --help
 ```
 
-The client hot-reloads; server changes need the server restarted (`npm run restart`). The dev server on 4267 is the user's own, used for their live game (it reports to EDDN, Inara and EDSM for real): try server changes in the test copy (`npm run restart:test`), which uses a copy of the database too.
+The client hot-reloads; server changes need the server restarted (`npm run restart`). Port 4267 is the user's installed release, used for their live game (it reports to EDDN, Inara and EDSM for real): never stop, restart or replace it, and never run EDJT from source on 4267 or without `--mock-reporting`. The npm scripts above only ever run the dev server on 4269, on a copy of the data (README → The development server).
 
 ## Rules
 

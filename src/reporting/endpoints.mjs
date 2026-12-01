@@ -1,9 +1,9 @@
 /**
- * Where reports go. Normally the real services, from the executables and from source alike, so
- * EDJT run from source (npm start) works for playing too. Testing changes to EDJT happens in a
- * separate copy (npm run start:test: a copy of the database and settings in a scratch folder, on
- * port 4269), started with --mock-reporting, which sends everything to the local stand-ins
- * (mock-servers.mjs) instead. Tests start their own stand-ins.
+ * Where reports go. Normally the real services, from the executables and from source alike (not
+ * going by "packaged or not", so `node src/index.mjs` works for playing too). The development
+ * server (npm start: a copy of the database and settings in a scratch folder, on port 4269) is
+ * started with --mock-reporting, which sends everything to the local stand-ins (mock-servers.mjs)
+ * instead. Tests start their own stand-ins.
  *
  * EDDN messages go to its live schemas, since EDJT's messages were checked on the test ones
  * (`/test` on $schemaRef, which listeners ignore; docs/data-networks.md, "Moving EDDN from /test
