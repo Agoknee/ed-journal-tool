@@ -19,8 +19,8 @@ import { readCompanionFile } from './companion-files.mjs';
  * Not sent: anything from the Legacy game client or a beta, anything while crewing on someone
  * else's ship, a dock in the same session start as the Location that says where the commander is
  * docked (Inara asks), credits other than at session start (the journal doesn't follow them
- * reliably). Not built yet: community goals (Inara ignores them while isBeingDeveloped is set, so
- * they can't be checked until then).
+ * reliably). Community goals change the goal for everyone on Inara, so they were left until
+ * isBeingDeveloped was off (Inara ignores them while it's set).
  */
 export const INARA_APP_NAME = 'ED Journal Tool';
 const SEND_TIMEOUT_MS = 30 * 1000;
@@ -405,10 +405,16 @@ function buildEvents(entry, journalFile, state, add) {
       break;
     }
 
+    // Community goals: each goal separately, the goal first (Inara's docs) -------------------------
+    case 'CommunityGoal':
+      buildCommunityGoals(data, state, add);
+      break;
+
     // Combat: Inara records commander kills only ---------------------------------------------------
     case 'Died': {
       const wing = (data.Killers ?? []).map((killer) => killer.Name).filter(Boolean);
       const opponent = data.KillerName ?? data.KillerShip;
+      // No killer named (a collision, say): Inara accepts it but doesn't record it, so it isn't sent.
       if (wing.length === 0 && !opponent) break;
       add('addCommanderCombatDeath', { ...systemOf(state), ...(wing.length > 0 ? { wingOpponentNames: wing } : { opponentName: opponent }) });
       break;
@@ -592,6 +598,58 @@ function stationOf(state) {
     ...(state.station?.name ? { stationName: state.station.name } : {}),
     ...(Number.isInteger(state.station?.marketId) ? { marketID: state.station.marketId } : {}),
   };
+}
+
+const COMMUNITY_GOAL_TOTALS_INTERVAL_MS = 60 * 60 * 1000;
+
+/**
+ * A CommunityGoal entry lists every goal the commander has joined. The game writes one every few
+ * minutes while a goal is on (about every 3.5 minutes in the user's journals), with the goal's
+ * totals changed nearly every time, and keeps writing a finished goal for weeks. So the commander's
+ * progress is sent when it changes; the goal when anything but its totals changes, or with new
+ * totals at most once an hour. Remembered across sessions (state.communityGoals, not the session's
+ * fingerprints), for the goals still listed.
+ */
+function buildCommunityGoals(data, state, add) {
+  const goals = (data.CurrentGoals ?? []).filter((goal) => Number.isInteger(goal.CGID) && goal.Title && goal.SystemName && goal.MarketName && goal.Expiry);
+  const known = state.communityGoals ?? {};
+  const now = Date.parse(data.timestamp);
+  const fingerprintOf = (value) => createHash('sha256').update(JSON.stringify(value)).digest('base64');
+  state.communityGoals = {};
+  const tier = (name) => {
+    const number = Number.parseInt(String(name ?? '').replace(/^\D+/, ''), 10);
+    return Number.isInteger(number) ? number : undefined;
+  };
+  for (const goal of goals) {
+    const goalData = {
+      communitygoalGameID: goal.CGID,
+      communitygoalName: goal.Title,
+      starsystemName: goal.SystemName,
+      stationName: goal.MarketName,
+      goalExpiry: goal.Expiry,
+      ...pickAs({ tierReached: tier(goal.TierReached), tierMax: tier(goal.TopTier?.Name) }, { tierReached: 'tierReached', tierMax: 'tierMax' }),
+      ...pickAs(goal, { TopRankSize: 'topRankSize', IsComplete: 'isCompleted', NumContributors: 'contributorsNum', CurrentTotal: 'contributionsTotal' }),
+      ...(goal.TopTier?.Bonus ? { completionBonus: goal.TopTier.Bonus } : {}),
+    };
+    const progressData = {
+      communitygoalGameID: goal.CGID,
+      ...pickAs(goal, { PlayerContribution: 'contribution', PlayerPercentileBand: 'percentileBand', Bonus: 'percentileBandReward', PlayerInTopRank: 'isTopRank' }),
+    };
+    const { contributorsNum, contributionsTotal, ...goalWithoutTotals } = goalData;
+    const last = known[goal.CGID] ?? {};
+    const sent = { ...last, goal: fingerprintOf(goalWithoutTotals), totals: fingerprintOf([contributorsNum, contributionsTotal]), progress: fingerprintOf(progressData) };
+    const isGoalChanged = sent.goal !== last.goal;
+    const isTotalsDue = sent.totals !== last.totals && !(now - last.sentAt < COMMUNITY_GOAL_TOTALS_INTERVAL_MS);
+    if (isGoalChanged || isTotalsDue) {
+      add('setCommunityGoal', goalData, `community-goal/${goal.CGID}`);
+      sent.sentAt = now;
+    } else {
+      // Not sent: the totals stay the last ones sent, so a change is still seen when it's due.
+      sent.totals = last.totals;
+    }
+    if (sent.progress !== last.progress) add('setCommanderCommunityGoalProgress', progressData, `community-goal-progress/${goal.CGID}`);
+    state.communityGoals[goal.CGID] = sent;
+  }
 }
 
 function systemOf(state) {

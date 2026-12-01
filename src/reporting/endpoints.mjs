@@ -22,10 +22,11 @@ export const EDDN_USES_TEST_SCHEMAS = false;
 
 /**
  * Inara's isBeingDeveloped flag, which Inara asks for while an app is developed and tested (it
- * makes global events such as community goals do nothing). Set to false once EDJT's Inara events
- * have been checked with real commanders (docs/data-networks.md).
+ * makes global events such as community goals do nothing). Set to false on 2026-11-30, once EDJT's
+ * Inara events had been checked with real commanders (docs/data-networks.md). The test copy's
+ * stand-in still gets it set.
  */
-export const INARA_IS_BEING_DEVELOPED = true;
+export const INARA_IS_BEING_DEVELOPED = false;
 
 /**
  * Whether EDSM gets reports from the executables and from source. Until EDJT's EDSM messages had
