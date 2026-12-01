@@ -34,8 +34,9 @@ const BUILT_IN_DISCARD_LIST = [
   'ShipTargeted', 'Scanned', 'Touchdown', 'Liftoff', 'ApproachBody', 'LeaveBody', 'Embark', 'Disembark', 'LaunchSRV', 'DockSRV',
   'VehicleSwitch', 'NavBeaconScan', 'DiscoveryScan', 'DatalinkScan', 'MaterialDiscovered', 'ProspectedAsteroid', 'AsteroidCracked',
   'SuitLoadout', 'CreateSuitLoadout', 'SwitchSuitLoadout', 'PVPKill',
-  // Carrier and colonisation events, which the page's list covers.
-  'CarrierStats', 'CarrierLocation', 'ColonisationConstructionDepot',
+  // Carrier and colonisation events on EDSM's list. CarrierLocation isn't (checked 2026-12-01: a
+  // fleet carrier's position is kept), though the page's list once suggested it.
+  'CarrierStats', 'ColonisationConstructionDepot',
 ];
 
 /** The discard list read from EDSM, by its address: { events: Set, readAt, isStale }. */

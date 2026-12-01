@@ -51,6 +51,7 @@ async function createInaraFixture() {
     servers,
     reporter,
     reportingSettings,
+    clock,
     /** The requests the stand-in got. */
     sent: () => servers.requests.filter((request) => request.service === 'inara').map((request) => request.body),
     /** Every event sent, in order. */
@@ -208,6 +209,63 @@ test('Inara: friends are added when they come online (once a session) or accept,
       ['addCommanderFriend', 'ALICE', 'pc'], ['addCommanderFriend', 'BOB', 'pc'], ['delCommanderFriend', 'CAROL', 'pc'], ['delCommanderFriend', 'DAVE', 'pc'],
       ['addCommanderFriend', 'ALICE', 'pc'],
     ]);
+  } finally {
+    await setup.close();
+  }
+});
+
+test('Inara: each community goal is sent with the commander’s progress, and again only when either changes', async () => {
+  const setup = await createInaraFixture();
+  try {
+    await setup.start();
+    const goal = (contribution, overrides = {}) => ({
+      CGID: 862, Title: 'Faulcon DeLacy Exploration Initiative', SystemName: 'HD 232819', MarketName: 'Magrathea II', Expiry: '2026-01-29T10:00:01Z',
+      IsComplete: false, CurrentTotal: 3522312, PlayerContribution: contribution, NumContributors: 9265, TopTier: { Name: 'Tier 6', Bonus: '' },
+      TopRankSize: 10, PlayerInTopRank: false, TierReached: 'Tier 5', PlayerPercentileBand: 75, Bonus: 250000000, ...overrides,
+    });
+    const otherGoal = { CGID: 900, Title: 'Other Goal', SystemName: 'Sol', MarketName: 'Abraham Lincoln', Expiry: '2026-02-01T00:00:00Z', IsComplete: false,
+      CurrentTotal: 10, PlayerContribution: 0, NumContributors: 2, TopTier: { Name: 'Tier 3', Bonus: 'A new outpost' }, TopRankSize: 10, PlayerInTopRank: false, PlayerPercentileBand: 100 };
+    const goals = (time, ...currentGoals) => event('CommunityGoal', { CurrentGoals: currentGoals }, `2026-01-01T${time}Z`);
+    const sentGoalEvents = () => setup.sentEvents().filter((inaraEvent) => inaraEvent.eventName.includes('CommunityGoal'));
+
+    await setup.play([...sessionStart('2026-01-01T01:00:00Z'), goals('01:00:10', goal(115), otherGoal), goals('01:00:20', goal(115), otherGoal)]);
+    await setup.sendAll();
+    assert.deepEqual(sentGoalEvents().map((inaraEvent) => inaraEvent.eventData), [
+      { communitygoalGameID: 862, communitygoalName: 'Faulcon DeLacy Exploration Initiative', starsystemName: 'HD 232819', stationName: 'Magrathea II', goalExpiry: '2026-01-29T10:00:01Z',
+        tierReached: 5, tierMax: 6, topRankSize: 10, isCompleted: false, contributorsNum: 9265, contributionsTotal: 3522312 },
+      { communitygoalGameID: 862, contribution: 115, percentileBand: 75, percentileBandReward: 250000000, isTopRank: false },
+      { communitygoalGameID: 900, communitygoalName: 'Other Goal', starsystemName: 'Sol', stationName: 'Abraham Lincoln', goalExpiry: '2026-02-01T00:00:00Z',
+        tierMax: 3, topRankSize: 10, isCompleted: false, contributorsNum: 2, contributionsTotal: 10, completionBonus: 'A new outpost' },
+      { communitygoalGameID: 900, contribution: 0, percentileBand: 100, isTopRank: false },
+    ], 'each goal, then the commander’s progress in it; the unchanged second entry adds nothing');
+
+    // A new session with the same goals sends nothing. Then: the commander's progress; new totals
+    // within the hour (nothing); a new tier; new totals an hour after the goal was last sent.
+    // One journal, written a step at a time and sent in between, so waiting events don't collapse.
+    const journal = [...sessionStart('2026-01-01T01:12:00Z')];
+    let fileName;
+    for (const step of [
+      goals('01:12:10', goal(115), otherGoal),
+      goals('01:12:20', goal(200), otherGoal),
+      goals('01:40:00', goal(200, { CurrentTotal: 3600000, NumContributors: 9300 }), otherGoal),
+      goals('01:50:00', goal(200, { CurrentTotal: 3700000, NumContributors: 9310, TierReached: 'Tier 6' }), otherGoal),
+      goals('02:30:00', goal(200, { CurrentTotal: 3700000, NumContributors: 9310, TierReached: 'Tier 6' }), { ...otherGoal, CurrentTotal: 20 }),
+      goals('02:51:00', goal(200, { CurrentTotal: 3800000, NumContributors: 9320, TierReached: 'Tier 6' }), otherGoal),
+    ]) {
+      journal.push(step);
+      // Read as it happens, not as a catch-up (the clock only goes forward).
+      setup.clock.now = Math.max(setup.clock.now, Date.parse(step.timestamp) + 1000);
+      fileName = setup.fixture.writeJournal(journal, fileName ? { fileName } : {});
+      await setup.fixture.build();
+      await setup.reporter.processNewEntries();
+      await setup.sendAll();
+    }
+    assert.deepEqual(sentGoalEvents().slice(4).map((inaraEvent) => [inaraEvent.eventName, inaraEvent.eventData.communitygoalGameID, inaraEvent.eventData.contribution ?? inaraEvent.eventData.tierReached ?? null, inaraEvent.eventData.contributionsTotal ?? null]), [
+      ['setCommanderCommunityGoalProgress', 862, 200, null],
+      ['setCommunityGoal', 862, 6, 3700000],
+      ['setCommunityGoal', 900, null, 20],
+      ['setCommunityGoal', 862, 6, 3800000],
+    ], 'goal 900’s total went back at 02:51, within the hour after 02:30, so it wasn’t sent again');
   } finally {
     await setup.close();
   }
