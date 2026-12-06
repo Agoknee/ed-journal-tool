@@ -8,6 +8,7 @@ import { cleanLocalised, getItemClass, normalizeItem, tidyBlueprint, tidyName } 
 import { getModificationName, getSuitName } from '../../game-data/on-foot.mjs';
 import { getShipTypeName, isOwnShip, VEHICLE_NAMES } from '../../game-data/ships.mjs';
 import { getCommanderIdFilter, requireCommanderId } from '../query-helpers.mjs';
+import { getEffectiveLocation } from './carriers.mjs';
 
 /**
  * Each commander's ships, on-foot suits and weapons, suit loadouts and the SRVs and fighters
@@ -26,8 +27,10 @@ import { getCommanderIdFilter, requireCommanderId } from '../query-helpers.mjs';
  *   stored and so on), falling back to the internal names tidied up.
  * - Each ship's last Loadout event is also kept as logged, for exporting to EDSY, Coriolis and SLEF.
  * - A ship's value is from whichever is newer: its loadout (hull + modules) or the shipyard listing.
- * - Stored modules are the latest StoredModules listing (logged at outfitting). The listing doesn't say
- *   whether a module is pre-engineered; that's remembered when one goes from a ship into storage
+ * - Stored modules are the latest StoredModules listing (logged at outfitting), with modules stored,
+ *   taken out, sold and sent for since then applied to it. Each listed module names the market it's
+ *   at; a carrier's is shown where the carrier is now, if that's known and newer. The listing doesn't
+ *   say whether a module is pre-engineered; that's remembered when one goes from a ship into storage
  *   (so not for modules bought straight into storage, nor stored before the journals began).
  * - Vehicles are listed one per type, with the loadouts used and launches by the commander and for
  *   crew. Fighter launches mostly don't say which fighter; it's worked out from the loadout.
@@ -36,11 +39,11 @@ export default defineStatModule({
   name: 'fleet',
   title: 'Fleet',
   description: 'Ships with their loadouts, suits, weapons, suit loadouts and vehicles.',
-  version: 12,
+  version: 13,
   events: [
     'LoadGame', 'Loadout', 'StoredShips', 'ShipyardSwap', 'ShipyardNew', 'ShipyardBuy', 'ShipyardSell', 'ShipyardTransfer',
     'SellShipOnRebuy', 'SetUserShipName', 'ModuleBuy', 'ModuleSell', 'ModuleSellRemote', 'ModuleStore', 'ModuleRetrieve',
-    'ModuleBuyAndStore', 'StoredModules', 'FetchRemoteModule', 'BuySuit', 'SellSuit', 'UpgradeSuit', 'BuyWeapon', 'SellWeapon',
+    'ModuleBuyAndStore', 'MassModuleStore', 'StoredModules', 'FetchRemoteModule', 'BuySuit', 'SellSuit', 'UpgradeSuit', 'BuyWeapon', 'SellWeapon',
     'UpgradeWeapon', 'SuitLoadout', 'CreateSuitLoadout', 'DeleteSuitLoadout', 'RenameSuitLoadout', 'LaunchSRV', 'DockSRV', 'LaunchFighter',
     'RestockVehicle', 'Statistics', ...DOCKING_EVENTS,
   ],
@@ -136,11 +139,13 @@ export default defineStatModule({
       last_used_at  TEXT,
       PRIMARY KEY (commander_id, kind, type, loadout)
     );
-    -- The latest StoredModules listing per commander (JSON list of modules).
+    -- The latest StoredModules listing per commander (JSON list of modules), with the storage
+    -- changes logged since applied to it (changed_at: the latest of those).
     CREATE TABLE IF NOT EXISTS fleet_stored_modules (
       commander_id  INTEGER PRIMARY KEY REFERENCES commanders(id),
       modules       TEXT NOT NULL,
-      updated_at    TEXT
+      updated_at    TEXT,
+      changed_at    TEXT
     );
     CREATE TABLE IF NOT EXISTS fleet_owned_counts (
       commander_id  INTEGER PRIMARY KEY REFERENCES commanders(id),
@@ -260,8 +265,8 @@ export default defineStatModule({
       return types.length === 1 ? { kind: 'fighter', type: types[0] } : null;
     };
     const upsertStoredModules = database.prepare(`
-      INSERT INTO fleet_stored_modules (commander_id, modules, updated_at) VALUES (?, ?, ?)
-      ON CONFLICT (commander_id) DO UPDATE SET modules = excluded.modules, updated_at = excluded.updated_at
+      INSERT INTO fleet_stored_modules (commander_id, modules, updated_at, changed_at) VALUES (?, ?, ?, NULL)
+      ON CONFLICT (commander_id) DO UPDATE SET modules = excluded.modules, updated_at = excluded.updated_at, changed_at = NULL
     `);
     const updateOwnedCounts = database.prepare(`
       INSERT INTO fleet_owned_counts (commander_id, ships, suits, weapons, updated_at) VALUES (?, ?, ?, ?, ?)
@@ -286,10 +291,62 @@ export default defineStatModule({
     const takePreEngineeredStored = (signature, moduleState) => {
       const stored = [...(moduleState.get(PRE_ENGINEERED_STORED_STATE_KEY) ?? [])];
       const index = signature ? stored.indexOf(signature) : -1;
-      if (index < 0) return;
+      if (index < 0) return false;
       stored.splice(index, 1);
       moduleState.set(PRE_ENGINEERED_STORED_STATE_KEY, stored);
+      return true;
     };
+
+    // Storage changes logged after the last StoredModules listing are applied to it, so it stays
+    // right until the next outfitting visit lists storage again and replaces it.
+    const selectStoredModuleList = database.prepare('SELECT modules FROM fleet_stored_modules WHERE commander_id = ?');
+    const updateStoredModuleList = database.prepare('UPDATE fleet_stored_modules SET modules = ?, changed_at = ? WHERE commander_id = ?');
+    const changeStoredModules = (commanderId, timestamp, change) => {
+      const listing = selectStoredModuleList.get(commanderId);
+      // Before the first listing the rest of storage isn't known, so there's nothing to change.
+      if (!listing) return;
+      const items = change(JSON.parse(listing.modules));
+      if (items) updateStoredModuleList.run(JSON.stringify(items), timestamp, commanderId);
+    };
+    const addStoredModule = (commanderId, timestamp, moduleState, storedModule) => changeStoredModules(commanderId, timestamp, (items) => {
+      const docked = getDockedLocation(moduleState, storedModule.marketId);
+      return [...items, {
+        item: normalizeItem(storedModule.item),
+        name: cleanLocalised(storedModule.localisedName),
+        // The game numbers the slot; the next listing gives it.
+        storageSlot: null,
+        marketId: storedModule.marketId ?? docked?.marketId ?? null,
+        starSystem: docked?.starSystem ?? null,
+        value: storedModule.value ?? null,
+        isHot: Boolean(storedModule.isHot),
+        inTransit: false,
+        blueprint: storedModule.blueprint ?? null,
+        level: storedModule.level ?? null,
+        isPreEngineered: Boolean(storedModule.isPreEngineered),
+        changedAt: timestamp,
+      }];
+    });
+    /** A module leaving a ship's slot for storage: what the event doesn't say comes from the ship's last loadout. */
+    const storeFromShip = (commanderId, timestamp, moduleState, { shipId, slot, item, ...storedModule }) => {
+      const shipRow = selectShipModulesForStorage.get(commanderId, shipId);
+      const shipModule = shipRow?.modules ? JSON.parse(shipRow.modules).find((candidate) => candidate.slot === slot) : null;
+      const fromShip = shipModule?.item === normalizeItem(item) ? shipModule : null;
+      addStoredModule(commanderId, timestamp, moduleState, {
+        item,
+        ...storedModule,
+        blueprint: storedModule.blueprint ?? fromShip?.engineering?.blueprint,
+        level: storedModule.level ?? fromShip?.engineering?.level,
+        isPreEngineered: fromShip?.engineering?.isPreEngineered,
+        value: fromShip?.value,
+      });
+    };
+    /** Changes the stored module in a storage slot, if it's the module the event names. */
+    const changeStorageSlot = (commanderId, timestamp, storageSlot, item, change) => changeStoredModules(commanderId, timestamp, (items) => {
+      const index = items.findIndex((candidate) => candidate.storageSlot === storageSlot && candidate.item === normalizeItem(item));
+      if (!Number.isInteger(storageSlot) || index < 0) return null;
+      const changed = change(items[index]);
+      return changed ? items.with(index, { ...changed, changedAt: timestamp }) : items.toSpliced(index, 1);
+    });
 
     return ({ commanderId, event, timestamp, data }, moduleState) => {
       if (trackDockingState(event, data, moduleState)) return;
@@ -401,44 +458,97 @@ export default defineStatModule({
           rememberName(data.SellItem, data.SellItem_Localised);
           rememberName(data.StoredItem, data.StoredItem_Localised);
           // Buying can send the module that was in the slot to storage.
-          if (data.StoredItem) notePreEngineeredStored(commanderId, data.ShipID, data.Slot, moduleState);
+          if (data.StoredItem) {
+            notePreEngineeredStored(commanderId, data.ShipID, data.Slot, moduleState);
+            storeFromShip(commanderId, timestamp, moduleState, { shipId: data.ShipID, slot: data.Slot, item: data.StoredItem, localisedName: data.StoredItem_Localised, marketId: data.MarketID });
+          }
           return;
         case 'ModuleSell':
+          rememberName(data.SellItem, data.SellItem_Localised);
+          return;
         case 'ModuleSellRemote':
           rememberName(data.SellItem, data.SellItem_Localised);
+          changeStorageSlot(commanderId, timestamp, data.StorageSlot, data.SellItem, () => null);
           return;
         case 'ModuleStore':
           rememberName(data.StoredItem, data.StoredItem_Localised);
           rememberName(data.ReplacementItem, data.ReplacementItem_Localised);
           notePreEngineeredStored(commanderId, data.ShipID, data.Slot, moduleState);
+          storeFromShip(commanderId, timestamp, moduleState, {
+            shipId: data.ShipID, slot: data.Slot, item: data.StoredItem, localisedName: data.StoredItem_Localised, marketId: data.MarketID,
+            blueprint: data.EngineerModifications, level: data.Level, isHot: data.Hot,
+          });
           return;
-        case 'ModuleRetrieve':
+        case 'MassModuleStore':
+          for (const item of data.Items ?? []) {
+            rememberName(item.Name, item.Name_Localised);
+            notePreEngineeredStored(commanderId, data.ShipID, item.Slot, moduleState);
+            storeFromShip(commanderId, timestamp, moduleState, {
+              shipId: data.ShipID, slot: item.Slot, item: item.Name, localisedName: item.Name_Localised, marketId: data.MarketID,
+              blueprint: item.EngineerModifications, level: item.Level, isHot: item.Hot,
+            });
+          }
+          return;
+        case 'ModuleRetrieve': {
           rememberName(data.RetrievedItem, data.RetrievedItem_Localised);
           rememberName(data.SwapOutItem, data.SwapOutItem_Localised);
           // The module taken out goes onto the ship (its next Loadout shows it); the one it replaces goes to storage.
-          if (data.SwapOutItem) notePreEngineeredStored(commanderId, data.ShipID, data.Slot, moduleState);
-          takePreEngineeredStored(storedSignature(data.RetrievedItem, data.EngineerModifications, data.Level), moduleState);
+          const wasPreEngineered = takePreEngineeredStored(storedSignature(data.RetrievedItem, data.EngineerModifications, data.Level), moduleState);
+          // The event doesn't give the storage slot. Modules here with the same name and engineering
+          // look the same in the list (but for being marked pre-engineered, which is matched too),
+          // so whichever is taken off it, the list reads the same.
+          changeStoredModules(commanderId, timestamp, (items) => {
+            const isRetrieved = (candidate) => !candidate.inTransit && candidate.marketId === data.MarketID
+              && candidate.item === normalizeItem(data.RetrievedItem)
+              && (candidate.blueprint ?? null) === (data.EngineerModifications ?? null) && (candidate.level ?? null) === (data.Level ?? null);
+            const exactIndex = items.findIndex((candidate) => isRetrieved(candidate) && Boolean(candidate.isPreEngineered) === wasPreEngineered);
+            const index = exactIndex >= 0 ? exactIndex : items.findIndex(isRetrieved);
+            return index < 0 ? null : items.toSpliced(index, 1);
+          });
+          if (data.SwapOutItem) {
+            notePreEngineeredStored(commanderId, data.ShipID, data.Slot, moduleState);
+            storeFromShip(commanderId, timestamp, moduleState, { shipId: data.ShipID, slot: data.Slot, item: data.SwapOutItem, localisedName: data.SwapOutItem_Localised, marketId: data.MarketID });
+          }
           return;
+        }
         case 'ModuleBuyAndStore':
           rememberName(data.BuyItem, data.BuyItem_Localised);
+          addStoredModule(commanderId, timestamp, moduleState, { item: data.BuyItem, localisedName: data.BuyItem_Localised, marketId: data.MarketID, value: data.BuyPrice });
           return;
-        case 'FetchRemoteModule':
+        case 'FetchRemoteModule': {
           rememberName(data.StoredItem, data.StoredItem_Localised);
+          // Sent to where the commander is docked, arriving after the transfer time (longer the further it comes).
+          const docked = getDockedLocation(moduleState);
+          const arrivesAt = Number.isFinite(data.TransferTime) ? new Date(Date.parse(timestamp) + data.TransferTime * 1000).toISOString() : null;
+          changeStorageSlot(commanderId, timestamp, data.StorageSlot, data.StoredItem, (storedModule) => ({
+            ...storedModule, inTransit: true, marketId: docked?.marketId ?? null, starSystem: docked?.starSystem ?? null, arrivesAt,
+          }));
           return;
+        }
         case 'StoredModules': {
           for (const item of data.Items ?? []) rememberName(item.Name, item.Name_Localised);
           // Match the listing against the pre-engineered modules seen going into storage. Ones no
           // longer listed (sold from storage, say) are forgotten.
           const unmatched = [...(moduleState.get(PRE_ENGINEERED_STORED_STATE_KEY) ?? [])];
           const matched = [];
+          // The listing doesn't say where a module in transit is going, or when it arrives: that's
+          // kept from the transfer, while the module's still on its way.
+          const previousItems = JSON.parse(selectStoredModuleList.get(commanderId)?.modules ?? '[]');
+          const findTransfer = (item) => (item.InTransit
+            ? previousItems.find((previous) => previous.inTransit && previous.arrivesAt && previous.storageSlot === item.StorageSlot && previous.item === normalizeItem(item.Name))
+            : null);
           const items = (data.Items ?? []).map((item) => {
             const signature = storedSignature(item.Name, item.EngineerModifications, item.Level);
             const matchIndex = signature ? unmatched.indexOf(signature) : -1;
             if (matchIndex >= 0) matched.push(...unmatched.splice(matchIndex, 1));
+            const transfer = findTransfer(item);
             return {
               item: normalizeItem(item.Name),
               name: cleanLocalised(item.Name_Localised),
-              starSystem: item.StarSystem ?? null,
+              storageSlot: item.StorageSlot ?? null,
+              marketId: item.MarketID ?? transfer?.marketId ?? null,
+              starSystem: item.StarSystem ?? transfer?.starSystem ?? null,
+              arrivesAt: transfer?.arrivesAt ?? null,
               value: item.BuyPrice ?? null,
               isHot: Boolean(item.Hot),
               inTransit: Boolean(item.InTransit),
@@ -552,7 +662,24 @@ export default defineStatModule({
     const selectSuitLoadouts = database.prepare('SELECT * FROM fleet_suit_loadouts WHERE commander_id = ? ORDER BY loadout_id');
     const selectVehicles = database.prepare('SELECT * FROM fleet_vehicles WHERE commander_id = ? ORDER BY kind, last_used_at DESC');
     const selectOwnedCounts = database.prepare('SELECT * FROM fleet_owned_counts WHERE commander_id = ?');
-    const selectStoredModules = database.prepare('SELECT modules, updated_at FROM fleet_stored_modules WHERE commander_id = ?');
+    const selectStoredModules = database.prepare('SELECT modules, updated_at, changed_at FROM fleet_stored_modules WHERE commander_id = ?');
+    const selectStorageMarket = database.prepare('SELECT display_name, is_carrier FROM market_directory WHERE market_id = ?');
+    const selectCarrierLocation = database.prepare('SELECT star_system, body, location_updated_at, pending_jump FROM carriers WHERE carrier_id = ?');
+    /**
+     * Where a stored module is: the station or carrier (by name, when it's been seen) and its system.
+     * A carrier may have jumped since the module was listed, so where it is now is used when that's newer.
+     */
+    const describeStorageLocation = (storedModule, listedAt) => {
+      const market = Number.isSafeInteger(storedModule.marketId) ? selectStorageMarket.get(storedModule.marketId) : null;
+      let starSystem = storedModule.starSystem ?? null;
+      if (market?.is_carrier) {
+        const carrierRow = selectCarrierLocation.get(storedModule.marketId);
+        const carrierLocation = carrierRow ? getEffectiveLocation({ ...carrierRow, pending_jump: JSON.parse(carrierRow.pending_jump ?? 'null') }) : null;
+        const knownAt = storedModule.changedAt ?? listedAt ?? '';
+        if (carrierLocation?.starSystem && (!starSystem || String(carrierLocation.since ?? '') > knownAt)) starSystem = carrierLocation.starSystem;
+      }
+      return { stationName: market?.display_name ?? null, isCarrier: Boolean(market?.is_carrier), starSystem };
+    };
 
     const selectShipModules = database.prepare('SELECT modules FROM fleet_ships WHERE commander_id = ? AND ship_id = ?');
     /** A ship's last loadout with display names, cosmetic slots left out; null when it hasn't been flown. */
@@ -639,19 +766,24 @@ export default defineStatModule({
       const storedModules = {
         items: storedModulesRow ? JSON.parse(storedModulesRow.modules).map((storedModule) => {
           const described = describeModule({ item: storedModule.item });
+          // A transfer that's had its time has arrived, whether or not storage has been listed since.
+          const hasArrived = Boolean(storedModule.arrivesAt) && Date.parse(storedModule.arrivesAt) <= Date.now();
           return {
             name: storedModule.name ?? described.name,
             rating: described.rating,
-            starSystem: storedModule.starSystem,
+            ...describeStorageLocation(storedModule, storedModulesRow.updated_at),
             value: storedModule.value,
             isHot: storedModule.isHot,
-            inTransit: storedModule.inTransit,
+            inTransit: storedModule.inTransit && !hasArrived,
+            arrivesAt: storedModule.arrivesAt ?? null,
+            changedAt: storedModule.changedAt ?? null,
             engineering: storedModule.blueprint
               ? { blueprintName: tidyBlueprint(storedModule.blueprint), level: storedModule.level, isPreEngineered: Boolean(storedModule.isPreEngineered) }
               : null,
           };
         }) : [],
         updatedAt: storedModulesRow?.updated_at ?? null,
+        changedAt: storedModulesRow?.changed_at ?? null,
       };
       response.json({ ships: ships.map(({ modules, ...ship }) => ship), suits, weapons, suitLoadouts, vehicles, hangars, ownedCounts, storedModules });
     });

@@ -159,7 +159,12 @@ export default function FleetSection({ commanderId, picker, focusRequest }) {
               </div>
 
               <h3 className="subheading">Stored modules</h3>
-              {storedModuleList.updatedAt && <p className="muted small">As of {formatDateTime(storedModuleList.updatedAt)} (updated when you visit outfitting)</p>}
+              {storedModuleList.updatedAt && (
+                <p className="muted small">
+                  Listed {formatDateTime(storedModuleList.updatedAt)} (when you last visited outfitting)
+                  {storedModuleList.changedAt && <>, with modules stored, retrieved, sold and transferred since then, up to {formatDateTime(storedModuleList.changedAt)}</>}
+                </p>
+              )}
               <DataTable
                 tableId="commanders.storedModules"
                 rowKey="key"
@@ -180,7 +185,7 @@ export default function FleetSection({ commanderId, picker, focusRequest }) {
                       )
                       : '—'),
                   },
-                  { key: 'starSystem', label: 'Location', render: (item) => (item.inTransit ? 'In transit' : <CopyableSystem starSystem={item.starSystem} />) },
+                  { key: 'starSystem', label: 'Location', wrap: true, render: renderStorageLocation },
                   { key: 'value', label: 'Value', align: 'right', render: (item) => formatCredits(item.value) },
                 ]}
               />
@@ -189,6 +194,27 @@ export default function FleetSection({ commanderId, picker, focusRequest }) {
         }}
       </LoadingState>
     </Section>
+  );
+}
+
+/**
+ * Where a stored module is: the station or carrier, with its system underneath (a click copies the
+ * system). One being transferred shows where it's going and when it gets there.
+ */
+function renderStorageLocation(item) {
+  const station = item.stationName;
+  const system = item.starSystem ? <CopyableSystem starSystem={item.starSystem} /> : null;
+  const place = station && system
+    ? <>{station}<div className="muted small">{system}</div></>
+    : station ?? system ?? '—';
+  if (!item.inTransit) return place;
+  // Sent for before the journals began (or before the last listing): where to isn't logged.
+  if (!item.arrivesAt) return 'In transit';
+  return (
+    <>
+      <span title={`Arrives ${formatDateTime(item.arrivesAt)}`}>In transit, arrives {formatRelativeTime(item.arrivesAt)}</span>
+      {(item.starSystem || item.stationName) && <div className="muted small">to {item.stationName ?? system}{item.stationName && system && <> · {system}</>}</div>}
+    </>
   );
 }
 

@@ -306,3 +306,89 @@ test('fleet: fighter launches that don\'t name the fighter are matched to it by 
     await fixture.close();
   }
 });
+
+const CARRIER_ID = 3_700_000_001;
+const storageListing = (items, minute) => event('StoredModules', {
+  MarketID: 10, StationName: 'Home', StarSystem: 'Sol',
+  Items: items.map(([name, localisedName, storageSlot, where, extra = {}]) => ({
+    Name: `$${name}_name;`, Name_Localised: localisedName, StorageSlot: storageSlot, BuyPrice: 1000, Hot: false,
+    ...(where ? { StarSystem: where[1], MarketID: where[0], TransferCost: 100, TransferTime: 600 } : { InTransit: true }),
+    ...extra,
+  })),
+}, T(minute));
+const dockedAtCarrier = (minute) => event('Docked', { StationName: 'ABC-123', StationType: 'FleetCarrier', StarSystem: 'New System', MarketID: CARRIER_ID }, T(minute));
+
+test('fleet: stored modules are named by station or carrier, and storage changes since the listing are applied', async () => {
+  const fixture = await createFixture();
+  try {
+    fixture.writeJournal([
+      ...sessionStart(),
+      LOADOUT,
+      event('Docked', { StationName: 'Home', StationType: 'Coriolis', StarSystem: 'Sol', MarketID: 10 }, T(2)),
+      event('CarrierStats', { CarrierID: CARRIER_ID, CarrierType: 'FleetCarrier', Callsign: 'ABC-123', Name: 'Test Carrier' }, T(2)),
+      event('CarrierLocation', { CarrierID: CARRIER_ID, CarrierType: 'FleetCarrier', StarSystem: 'Old System', SystemAddress: 1, BodyID: 0 }, T(2)),
+      storageListing([
+        ['int_cargorack_size4_class1', 'Cargo Rack', 1, [10, 'Sol'], { EngineerModifications: 'CargoRack_IncreasedCapacity', Level: 5, Quality: 1 }],
+        ['int_hyperdrive_size2_class5', 'Frame Shift Drive', 2, [CARRIER_ID, 'Old System']],
+        ['int_shieldgenerator_size3_class5', 'Shield Generator', 3, [20, 'Lave']],
+        ['hpt_heatsinklauncher_turret_tiny', 'Heatsink', 4, [10, 'Sol']],
+        ['hpt_pulselaser_fixed_small', 'Pulse Laser', 5, [10, 'Sol']],
+        ['int_dockingcomputer_standard_size1_class1', 'Standard Docking Computer', 6, [20, 'Lave']],
+      ], 3),
+      // The carrier jumps after the listing: the module on it goes with it.
+      event('CarrierLocation', { CarrierID: CARRIER_ID, CarrierType: 'FleetCarrier', StarSystem: 'New System', SystemAddress: 2, BodyID: 0 }, T(4)),
+      // The ship's pre-engineered rack goes into storage here, then is taken back out (rather than
+      // the listed rack that looks the same but for being pre-engineered).
+      event('ModuleStore', { MarketID: 10, Slot: 'Slot01_Size4', StoredItem: '$int_cargorack_size4_class1_name;', StoredItem_Localised: 'Cargo Rack', Ship: 'sidewinder', ShipID: 1, Hot: false, EngineerModifications: 'CargoRack_IncreasedCapacity', Level: 5, Quality: 1 }, T(5)),
+      event('ModuleSellRemote', { StorageSlot: 3, SellItem: '$int_shieldgenerator_size3_class5_name;', ServerId: 1, SellPrice: 500, Ship: 'sidewinder', ShipID: 1 }, T(6)),
+      event('ModuleRetrieve', { MarketID: 10, Slot: 'Slot01_Size4', RetrievedItem: '$int_cargorack_size4_class1_name;', Ship: 'sidewinder', ShipID: 1, Hot: false, EngineerModifications: 'CargoRack_IncreasedCapacity', Level: 5, Quality: 1, SwapOutItem: '$int_cargorack_size2_class1_name;', SwapOutItem_Localised: 'Small Rack' }, T(7)),
+      event('ModuleBuyAndStore', { BuyItem: '$hpt_multicannon_fixed_small_name;', BuyItem_Localised: 'Multi-Cannon', MarketID: 10, BuyPrice: 9500, Ship: 'sidewinder', ShipID: 1 }, T(8)),
+      event('Undocked', { StationName: 'Home', MarketID: 10 }, T(8)),
+      dockedAtCarrier(9),
+      // Sent for to the carrier: one has had its time, the other (a long way off) hasn't.
+      event('FetchRemoteModule', { StorageSlot: 4, StoredItem: '$hpt_heatsinklauncher_turret_tiny_name;', ServerId: 1, TransferCost: 100, TransferTime: 600, Ship: 'sidewinder', ShipID: 1 }, T(9)),
+      event('FetchRemoteModule', { StorageSlot: 5, StoredItem: '$hpt_pulselaser_fixed_small_name;', ServerId: 1, TransferCost: 100, TransferTime: 315_360_000, Ship: 'sidewinder', ShipID: 1 }, T(9)),
+    ]);
+    await fixture.build();
+    const { storedModules } = (await fixture.get(`/api/stats/fleet?commander=${fixture.commanderId()}`)).body;
+    assert.equal(storedModules.updatedAt, T(3));
+    assert.equal(storedModules.changedAt, T(9));
+    assert.deepEqual(storedModules.items.map((item) => [item.name, item.stationName, item.starSystem, item.inTransit, item.engineering?.isPreEngineered ?? null]), [
+      ['Cargo Rack', 'Home', 'Sol', false, false],
+      ['Frame Shift Drive', 'Test Carrier (ABC-123)', 'New System', false, null],
+      ['Heatsink', 'Test Carrier (ABC-123)', 'New System', false, null],
+      ['Pulse Laser', 'Test Carrier (ABC-123)', 'New System', true, null],
+      ['Standard Docking Computer', null, 'Lave', false, null],
+      ['Small Rack', 'Home', 'Sol', false, null],
+      ['Multi-Cannon', 'Home', 'Sol', false, null],
+    ]);
+    const byName = Object.fromEntries(storedModules.items.map((item) => [item.name, item]));
+    assert.equal(byName.Heatsink.arrivesAt, '2026-01-01T00:19:00.000Z');
+    assert.equal(byName['Multi-Cannon'].value, 9500);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('fleet: a module still in transit at the next listing keeps where it’s going and when it arrives', async () => {
+  const fixture = await createFixture();
+  try {
+    fixture.writeJournal([
+      ...sessionStart(),
+      event('CarrierStats', { CarrierID: CARRIER_ID, CarrierType: 'FleetCarrier', Callsign: 'ABC-123', Name: 'Test Carrier' }, T(1)),
+      dockedAtCarrier(2),
+      storageListing([['hpt_pulselaser_fixed_small', 'Pulse Laser', 5, [10, 'Sol']]], 3),
+      event('FetchRemoteModule', { StorageSlot: 5, StoredItem: '$hpt_pulselaser_fixed_small_name;', ServerId: 1, TransferCost: 100, TransferTime: 315_360_000, Ship: 'sidewinder', ShipID: 1 }, T(4)),
+      // The listing says only that it's in transit.
+      storageListing([['hpt_pulselaser_fixed_small', 'Pulse Laser', 5, null]], 5),
+    ]);
+    await fixture.build();
+    const { storedModules } = (await fixture.get(`/api/stats/fleet?commander=${fixture.commanderId()}`)).body;
+    assert.equal(storedModules.changedAt, null, 'a new listing replaces the changes');
+    const [laser] = storedModules.items;
+    assert.deepEqual([laser.inTransit, laser.stationName, laser.starSystem], [true, 'Test Carrier (ABC-123)', 'New System']);
+    assert.equal(laser.arrivesAt, new Date(Date.parse(T(4)) + 315_360_000_000).toISOString());
+  } finally {
+    await fixture.close();
+  }
+});
