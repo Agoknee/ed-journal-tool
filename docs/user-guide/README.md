@@ -1,128 +1,448 @@
 # ED Journal Tool: User Guide
 
-ED Journal Tool (EDJT) reads the journal files Elite Dangerous writes while you play, keeps everything in its own database, and turns it into a dashboard: your commanders, ships, carriers, travels, trading, BGS work, missions, combat and chat, for every commander in your journals. It runs in the background on your PC, and you open the dashboard in a web browser, on the PC itself or on any phone or computer on your network.
+ED Journal Tool (EDJT) reads the journal files that Elite Dangerous writes while you play. It keeps every entry in its own database and turns them into a dashboard that covers your commanders, ships, carriers, travels, trading, BGS work, missions, combat, and chat, for every commander in your journals. EDJT runs in the background on the computer you play on, and you open the dashboard in a web browser, either on that computer or on any phone or computer on the same network.
 
 EDJT only ever *reads* your journal files. It never changes them.
 
-> **About the screenshots:** they show real game data, but every commander, ship, carrier, squadron and player name in them has been swapped for a made-up one (mostly from Futurama), along with FIDs and carrier callsigns. Systems, stations and factions are real. The live combat panel and the mining and delivery missions only show while someone is playing, so those two come from a simulated session (CMDR BENDER, with made-up systems and factions).
-
 ## Contents
 
-- [Getting started](#getting-started)
-- [Finding your way around](#finding-your-way-around)
-- [Commanders](#commanders): overview, fleet and loadouts, route planning, inventory, ranks, credits, engineers
-- [Carriers](#carriers)
+- [Getting Started](#getting-started): Windows, Linux, Steam Deck, and journal folders
+- [Finding Your Way Around](#finding-your-way-around): the sidebar, the commander picker, banners, and tables
+- [Commanders](#commanders): overview, fleet and loadouts, route planning, inventory, ranks, credits, and engineers
+- [Carriers](#carriers): overview, carrier details, notes, and jump and bank history
 - [Travel](#travel), including the 3D galaxy map
 - [Trade](#trade)
 - [Depots](#depots)
-- [BGS](#bgs): activity, Discord reports, tick history, manual adjustments
-- [Missions](#missions): massacre stacks, the live combat panel, mining and cargo
+- [BGS](#bgs): activity, Discord reports, manual adjustments, and tick history
+- [Missions](#missions): massacre stacks, the live combat panel, mining and cargo, and mission history
 - [Combat](#combat)
 - [Chat](#chat)
-- [Settings](#settings): password, updates, reporting to EDDN/Inara/EDSM, database, SQL, stat modules
+- [Settings](#settings): password, updates, reporting to EDDN, Inara, and EDSM, database, SQL, and stat modules
 - [Journals](#journals)
-- [Using EDJT from your phone or another computer](#using-edjt-from-your-phone-or-another-computer)
-- [Where your data is kept](#where-your-data-is-kept)
+- [Using EDJT from Your Phone or Another Computer](#using-edjt-from-your-phone-or-another-computer)
+- [Where Your Data Is Kept](#where-your-data-is-kept)
 
 ---
 
-## Getting started
+## Getting Started
 
-1. Download EDJT from the [Releases page](https://github.com/Agoknee/ed-journal-tool/releases):
-   - **Windows:** the `.exe`. It's a single file and can run from any folder. Windows may warn about it the first time, because it isn't code-signed yet. The main [README](../../README.md#windows-smart-app-control-smartscreen-and-antivirus) explains the warnings and what to do about them.
-   - **Linux:** the `-install.sh` installer. It installs EDJT for your user and adds it to the app menu. Run it with `--service` to keep EDJT running in the background (useful on a Steam Deck).
-2. Start it. On Windows it sits in the system tray: right-click the icon to open the dashboard, see the log, or quit.
-3. Open the dashboard at **http://localhost:4267** (the tray icon's *Open Dashboard* does this for you).
+Download EDJT from the [Releases page](https://github.com/Agoknee/ed-journal-tool/releases). There are two downloads:
 
-EDJT finds your journals by itself: the usual Windows folder, or on Linux the Steam/Proton, Heroic, Lutris, Bottles and Wine folders. If it can't find them yet, it keeps looking. The first start reads every journal you have, which can take a few minutes if you have years of them. After that it only reads what's new, and the dashboard updates live while you play.
+- **Windows:** `ed-journal-tool-<version>.exe`
+- **Linux (including Steam Deck):** `ed-journal-tool-<version>-linux-x64-install.sh`, an installer for 64-bit (x86-64) Linux
 
-Your journals can be deleted once EDJT has read them: it keeps every entry in its own database.
+### Windows
+
+1. **Put the `.exe` anywhere you like.** It's a single file with nothing to install, so it can run from your Downloads folder, your desktop, or a folder of its own.
+2. **Double-click it.** EDJT starts in the background with no window. An icon appears in the system tray (the notification area at the right of the taskbar), and a notification says "Running in the background. The dashboard is at http://localhost:4267." If you don't see the icon, look under the **^** arrow beside the tray.
+   - **Left-click the icon** to open the dashboard in your browser.
+   - **Right-click the icon** for a menu with **Open Dashboard**, **Show Log** (opens a PowerShell window that follows EDJT's log as it's written), and **Quit**.
+   - If EDJT is already running, starting the `.exe` again doesn't start a second copy. It opens the dashboard instead.
+3. **Open the dashboard** at **http://localhost:4267** (the tray icon does this for you).
+
+Windows may warn about the `.exe` the first time you run it, because it isn't code-signed yet. SmartScreen's "Windows protected your PC" message has a *More info* → *Run anyway* link. Smart App Control (on some Windows 11 PCs) and antivirus programs can also get in the way. The main [README](../../README.md#windows-smart-app-control-smartscreen-and-antivirus) explains each warning and what to do about it.
+
+**To start EDJT with Windows,** put a shortcut to the `.exe` in your Startup folder. Press Win+R, type `shell:startup`, press Enter, and drag a shortcut into the folder that opens.
+
+**To update,** quit EDJT from the tray icon, then run the new `.exe`. Your data stays where it is (see [Where Your Data Is Kept](#where-your-data-is-kept)), so the new version carries on where the old one left off. You can delete the old `.exe`.
+
+### Linux
+
+The installer is a shell script that installs EDJT for your own user. It doesn't need root (sudo). It puts:
+
+- the program in `~/.local/bin/ed-journal-tool`
+- an icon and an **ED Journal Tool** entry in your applications menu (under Games and Utilities)
+
+Run it from a terminal:
+
+```sh
+sh ed-journal-tool-<version>-linux-x64-install.sh
+```
+
+There are two ways to run EDJT on Linux, and the installer sets up whichever you choose:
+
+- **From the menu (the default).** The menu entry starts EDJT in a terminal window. EDJT runs as long as that window is open, and closing the window stops it. Open the dashboard yourself at **http://localhost:4267**.
+- **In the background, as a service.** Install with `--service` and EDJT runs as a systemd user service. It starts by itself whenever you log in and keeps running whatever is on screen, and it's restarted if it ever crashes. The menu entry then just opens the dashboard in your browser.
+
+  ```sh
+  sh ed-journal-tool-<version>-linux-x64-install.sh --service
+  ```
+
+  A user service normally stops when you log out. To keep EDJT running while you're logged out, and through a Steam Deck's switch between Desktop Mode and Game Mode, turn on "lingering" for your user once. The installer reminds you if it's off.
+
+  ```sh
+  loginctl enable-linger
+  ```
+
+  If that asks for a password it can't take, use `sudo loginctl enable-linger $(id -un)` instead. The service's log is shown by `journalctl --user -u ed-journal-tool`.
+
+All of the installer's options:
+
+| Option | What it does |
+| --- | --- |
+| (none) | Installs EDJT, or updates it to this version. An update keeps the options you chose before. |
+| `--service` | Also runs EDJT in the background from login, as described above. |
+| `--no-service` | Stops running EDJT in the background and goes back to starting it from the menu. |
+| `-j DIR`, `--journaldir DIR` | Reads journals from `DIR`, for when EDJT can't find them by itself. An empty value (`--journaldir ""`) goes back to finding them automatically. See [Journal Folders](#journal-folders). |
+| `--uninstall` | Removes the program, icon, menu entry, and service. Your data (the database and settings) is kept in `~/.local/share/edjt`; delete that folder to remove it too. |
+| `-h`, `--help` | Shows these options. |
+
+**To update,** run the new version's installer. It replaces the program and keeps your options. If EDJT runs as a service, the installer restarts it on the new version. If you start EDJT from the menu, close its terminal window and start it again.
+
+### Steam Deck
+
+EDJT runs on the Steam Deck as it does on any Linux computer, but the Deck has two modes, and they make a difference:
+
+- **Desktop Mode** is the Deck's full Linux desktop (KDE Plasma), with a taskbar, a file manager, a terminal (Konsole), and a web browser. Switch to it from the Steam button menu: **Power** → **Switch to Desktop**.
+- **Game Mode** is the Steam interface the Deck starts in, where you play. Desktop programs don't show here, and programs you started in Desktop Mode are stopped when you switch back to Game Mode.
+
+So on a Deck, install EDJT as a service, which keeps it running in both modes:
+
+1. Switch to Desktop Mode, and download the Linux installer from the [Releases page](https://github.com/Agoknee/ed-journal-tool/releases).
+2. Open Konsole, go to the folder you downloaded it to (usually `cd ~/Downloads`), and run:
+
+   ```sh
+   sh ed-journal-tool-<version>-linux-x64-install.sh --service
+   loginctl enable-linger
+   ```
+
+3. Still in Desktop Mode, open **ED Journal Tool** from the applications menu. It opens the dashboard in the browser. Go to **Settings → Password** and set a password (see [Password](#password)). The password can only be set on the computer running EDJT, which here is the Deck itself, so do this before you rely on your phone.
+4. Switch back to Game Mode and play. EDJT keeps reading your journals in the background.
+5. Watch the dashboard from your phone or another computer at `http://<your Deck's address>:4267` (see [Using EDJT from Your Phone or Another Computer](#using-edjt-from-your-phone-or-another-computer)). Your Deck's IP address is shown in its network settings.
+
+EDJT finds the game's journals on the Deck by itself, including when the game is installed on a microSD card. EDJT should work in Game Mode as well as Desktop Mode this way, but it hasn't been tried on a Steam Deck yet. If you try it, please report how it went.
+
+### Journal Folders
+
+EDJT finds your journal folder by itself:
+
+- **On Windows,** it reads `Saved Games\Frontier Developments\Elite Dangerous` in your user folder.
+- **On Linux,** the game runs under Proton or Wine, which keep the journals inside a "prefix" folder. EDJT searches the usual places for them:
+  - **Steam (Proton):** every Steam library, including ones on other drives or microSD cards, and Flatpak and Snap installs of Steam
+  - **Heroic, Lutris, Bottles, and plain Wine:** for the Epic and Frontier versions of the game
+
+  If it finds journals in more than one place, it reads all of them.
+
+If no journal folder is found yet (the game isn't installed, or hasn't been run yet), a banner says so. EDJT looks again every minute and starts reading as soon as the folder appears.
+
+**Choosing the folder yourself.** If your journals are somewhere else, start EDJT with `--journaldir` (or `-j`) and the folder. You can also give **more than one folder**, and EDJT reads them all at once, such as your own folder and one synced from another computer. Either repeat the option (`-j "C:\Journals A" -j "D:\Journals B"`) or separate the folders with `;` (on Linux, `;` or `:`). Giving `--journaldir` replaces the automatic search, so include your usual folder too if you still want it read. If the same journal turns up in two folders, EDJT notices and reads it only once (the copy is listed as a *copy* on the [Journals](#journals) page).
+
+How to give EDJT the option:
+
+- **Windows:** make a shortcut to the `.exe` (right-click it → *Show more options* → *Create shortcut*), open the shortcut's *Properties*, and add the option to the end of *Target*, after the closing quote:
+
+  ```text
+  "C:\Tools\ed-journal-tool-<version>.exe" --journaldir "D:\Elite Journals"
+  ```
+
+  Then start EDJT from that shortcut. If EDJT is already running, quit it from the tray icon first, because starting it again only opens the dashboard.
+- **Linux:** run the installer again with `--journaldir DIR`. It remembers the folder and uses it for the menu entry and the service, and later updates keep it. For several folders, separate them with `:` in one value (`--journaldir "/path/one:/path/two"`).
+
+Every other command-line option (a different port, a different database, and more) is listed in the main [README](../../README.md#options).
+
+### The First Start
+
+The first time EDJT starts, it reads every journal you have. With years of journals this can take a few minutes, and banners at the top of the dashboard show how far along it is:
+
+1. **Scanning journals:** how many files have been read, and how many new entries were found.
+2. **Building stats:** each page's figures being worked out from the entries.
+3. **Compressing stored journal entries:** done once, to save disk space. The dashboard works meanwhile, if a little slower.
+
+After that, EDJT only reads what's new, and the dashboard updates live while you play. EDJT keeps every journal entry in its own database, so you can delete your old journal files once EDJT has read them.
+
+Journals written by the game's Legacy client (the older version of the game, which runs on its own servers) are read, but they're left out of every page's figures.
 
 ---
 
-## Finding your way around
+## Finding Your Way Around
 
 ![The dashboard: Commanders overview](images/dashboard.png)
 
-- **The sidebar** lists the pages. The page you're on shows its sections underneath; click one to jump to it.
-- **The commander picker** (top right) shows one commander or **All Commanders**. Your choice is remembered from page to page.
-- **Click to copy.** Most names, systems, IDs and timers copy to the clipboard when clicked: a system name to paste into the galaxy map, a carrier ID for a friend.
-- **Live updates.** Pages refresh by themselves as new journal entries come in. There's no need to reload.
-- **Bottom of the sidebar:** the time of the last BGS tick, and how many journals the game is writing right now. Click that line to open the [Journals](#journals) page.
-- **Banners** across the top tell you when something needs attention: a new EDJT release, your PC's clock being off from the game server's (which throws carrier jump and cooldown timers off), or reports waiting to be sent or discarded (see [Reporting](#reporting)).
+### The Sidebar
+
+The sidebar on the left lists the dashboard's pages: Commanders, Carriers, Travel, Trade, Depots, BGS, Missions, Combat, Chat, and Settings. Under the page you're on, it lists that page's sections. Click a section to scroll to it. As you scroll, the section you're reading is highlighted.
+
+Each page has its own address (such as `http://localhost:4267/#/missions`), so you can bookmark a page. Pages always open at the top.
+
+At the bottom of the sidebar:
+
+- **Last Tick** shows when the last BGS tick happened, in your local time, and how long ago that was. Click it to copy the tick's time as a Discord timestamp, which Discord shows in each reader's own time zone. See [BGS](#bgs) for what ticks are.
+- **The connection status** shows whether the dashboard is connected to EDJT and whether the game is running:
+  - **Active Journals: 2** (green): connected, and the game is writing to two journals right now (one for each commander playing)
+  - **No Active Journals** (amber): connected, but the game isn't running
+  - **Connecting…** or **Reconnecting…** (amber): the dashboard is connecting to EDJT, or EDJT is restarting
+  - **Can't Reach EDJT** (red): EDJT has stopped, or this device can't reach it
+
+  Under the status is the time of the last live update. Click the status to open the [Journals](#journals) page.
+
+### The Commander Picker
+
+The **Commander** menu at the top right of every page chooses whose data the page shows: **All Commanders** combined, or one commander. Your choice applies to every page, and it's remembered in this browser, so each device you use can show a different commander.
+
+When **All Commanders** is chosen, many tables gain a **Commander** column, and some pages add a table that breaks the totals down by commander.
+
+Some sections can only show one commander at a time, so they have **their own commander picker** at the top right of the section. On the Commanders page, the **Fleet**, **Inventory**, **Ranks & Reputation**, **Credits**, and **Engineers** sections each show one commander's details:
+
+- With **All Commanders** chosen at the top, each of those sections has its own picker. They share one choice (picking a commander in one changes them all), and that choice is remembered in this browser too.
+- With one commander chosen at the top, those sections show that commander, and their pickers are hidden.
+- With only one commander in your journals, there's nothing to pick, so the pickers never appear.
+
+### Copying with a Click
+
+Most names and numbers copy to the clipboard when you click them: commander names, Frontier IDs (FIDs), carrier names and IDs, system names, squadron IDs, and carrier jump timers. The text briefly changes to "Copied" to show it worked. Hover over something before clicking to see exactly what will be copied.
+
+For example, click a system name, and then paste it into the in-game galaxy map's search to plot a route there. Or click your carrier's ID, and then paste it into a message to a friend so they can find the carrier.
+
+Some copies are made for Discord. Copying a carrier's jump timer gives a Discord timestamp that counts down for everyone who reads it. Copying a BGS tick time gives a Discord timestamp shown in each reader's own time zone.
+
+### Hovering for More
+
+Many values show more when you hover over them (or long-press them on a touch screen). Credits are shortened to fit (such as `1.31M cr`), and hovering shows the exact amount. Times shown as "3 hours ago" show the full date and time. Badges and warning icons explain themselves.
+
+### Live Updates
+
+Pages refresh by themselves as new journal entries come in, so there's no need to reload them. If EDJT stops or restarts, the dashboard keeps showing what it had, and catches up by itself as soon as EDJT is back.
+
+### Banners
+
+Banners across the top of the page tell you when something is happening or needs your attention:
+
+| Banner | When it shows |
+| --- | --- |
+| **Can't reach EDJT** | The dashboard has lost its connection to EDJT for more than a few seconds. What's on screen is from before then. It catches up by itself once EDJT is back. |
+| **No Elite Dangerous journal folder found yet** | EDJT can't find your journals (see [Journal Folders](#journal-folders)). |
+| **Scanning journals**, **Building stats**, **Compressing stored journal entries** | EDJT is reading journals and working out figures, usually after the first start or an update (see [The First Start](#the-first-start)). |
+| **This computer's clock is about 4.2s ahead of the game server** | Your computer's clock is off from Frontier's server clock, which throws carrier jump and cooldown timers off by the same amount. On Windows, the banner links to *Date & Time* settings, where **Sync now** fixes it. |
+| **ED Journal Tool 0.7.0 is available** | A new release is out, with a link to download it. **Hide** hides the banner in this browser until the next release. |
+| **Reporting for CMDR … : messages from while EDJT wasn't running wait to be sent or discarded** | Journal entries were written while EDJT wasn't running, and you choose whether to **Send** or **Discard** them. See [Reporting](#reporting). |
+| **Reporting for CMDR … is paused** | Some or all reporting is paused for a commander, with a link to where you can resume it. |
+| **Reporting to … has stopped** | A reporting service has stopped for a commander, usually because it refused the API key, with the reason. |
 
 ### Tables
 
-Every table can be sorted by clicking a column heading, and paged at the bottom. The ⚙ button at the top right of a table opens its settings: choose and reorder the columns, the sort order and rows per page. Each table remembers its own settings.
+All of the dashboard's tables work the same way:
+
+- **Sorting:** click a column heading to sort by that column. Text sorts A to Z first, while numbers and dates sort largest or newest first. Click the same heading again to reverse the order. An arrow (▲ or ▼) marks the column that's sorted.
+- **Paging:** long tables are split into pages. The bottom of the table shows how many rows there are, with buttons for the first («), previous (‹), next (›), and last (») pages.
+- **Table settings:** the ⚙ button at the top right of a table opens its settings:
+  - **Columns:** tick or untick columns to show or hide them, and move them up or down (▲ ▼) to reorder them. At least one column has to stay.
+  - **Sort:** the column to sort by, and ascending or descending. Some tables also offer **Default Order**.
+  - **Rows Per Page:** 10, 25, 50, or 100.
+  - **Reset to Defaults** puts the table back the way it started.
+
+  Changes apply straight away. Each table remembers its own settings in this browser.
 
 ![Table settings](images/table-settings.png)
+
+Many pages also have a **filter bar** above their tables:
+
+- **Search** narrows the list to rows containing the text you type. The placeholder text says what's searched, such as "Search carrier, station or commodity…". The **×** button clears it.
+- **The period menu** limits the list to **All Time**, the **Last 24 Hours**, **Last 7 Days**, **Last 30 Days**, **Last 90 Days**, or **Last Year**, or a **Custom Range…** between two dates (both included).
+
+Pages may add their own filters beside these. The tiles above a table follow the same filters, so the totals always match what's listed.
 
 ---
 
 ## Commanders
 
-### Overview and commander details
+### Overview
 
-The top of the page sums up all your commanders: credits, total wealth, ships and fleet value, materials and cargo. Below it, each commander has a card showing:
+The top of the page sums up every commander shown (all of them, or the one chosen in the commander picker) in four cards:
 
-- where they are and what they're docked at
-- their current ship, credits and fleet
-- their squadron
-- time played
-- their pilot ranks
+- **Commanders:** how many there are, how many are **Online** (playing right now), and their total **Time played**. With more than one commander, hover over the time played to see who has played the most.
+- **Credits:** every commander's last known balance added together, and their **Total wealth** (credits plus assets, from the game's own statistics).
+- **Fleet:** how many ships they own, the **Fleet value**, and how many **Stored modules** they have.
+- **Inventory:** how many engineering materials they hold, their **Cargo** in tonnes, and the items in their **Ship locker** (on-foot goods, assets, and data).
 
-Click the ship or credits to jump to their details further down.
+### Commander Details
 
-The two orange icons on a card plan a route for that commander's current ship (see [Route planning](#route-planning)). A commander with [reporting](#reporting) turned on shows a **Reporting** badge. Click it to see what was sent in the last day, and to pause or resume exploration data, market data, everything else, or everything at once.
+Below the overview, each commander has a card. Commanders playing right now come first, then everyone else in alphabetical order. Each card shows:
+
+- the commander's name, Frontier ID (FID), and when they were last seen (click the name or FID to copy it)
+- an **Online** badge while they're playing (or, with [reporting](#reporting) turned on, the **Reporting** button instead, whose tooltip says whether they're online)
+- **Location:** the system they're in, and either the station they're **Docked at** (with its type) or the body they're **Near**. A fleet carrier shows its name and callsign, such as *N.A.C. Slurm Factory (1R9-9JP)*, once EDJT has learned its name from the carrier's own stats or from its signal in a system. Until then, it shows only the callsign.
+- **Ship:** the ship they're flying. Click it to jump to that ship's loadout in [Fleet](#fleet).
+- **Credits:** their balance. Click it to jump to their [Credits](#credits).
+- **Fleet:** how many ships they own, and what the ships are worth
+- **Game mode,** while they're online: Open, Solo, or Private Group (with the group's name)
+- **Squadron:** their squadron and their rank in it
+- **Time played,** from the game's own statistics
+- their ranks, with insignia: Combat, Trade, and Exploration; Exobiology and Mercenary; and Federal Navy and Imperial Navy. Hover over a rank to see when it was reached.
+
+The two orange route buttons in a card's header plan a route for the commander's current ship (see [Route Planning](#route-planning)).
+
+A commander with [reporting](#reporting) turned on has a **Reporting** button with a coloured dot: green while sending, amber while something is paused or waiting for your decision, and red when a service has stopped. Click it to open the reporting panel:
+
+- each service turned on for the commander (EDDN, Inara, or EDSM), with how many messages are waiting, how many were sent in the last day, and how many failed
+- **Pause** (or **Resume**) for each kind of data: **Exploration data** (scans, discoveries, and codex entries), **Market data** (commodities, outfitting, and shipyard), and **Everything else** (location, flight log, ships, ranks, and the rest of your profile)
+- **Pause Everything** and **Resume Everything**
+- a catch-up's **Send** and **Discard** buttons, when there's one waiting
+
+While data is paused, the panel shows how much is being held. When you resume, you choose whether to send what was held (**Resume & Send**) or throw it away (**Resume & Discard**). Paused market data isn't held at all, because it would be out of date by the time it was sent. Pausing and resuming work from any device. See [Reporting](#reporting) for more.
 
 ![Reporting controls on a commander card](images/commander-reporting.png)
 
 ### Fleet
 
-Every ship you own, with its name and ident, where it is, its value and rebuy, jump range and cargo capacity. Tick **Show sold and lost ships** to include ships you no longer have. The tiles at the top count engineered modules, stored modules and vehicle hangars.
+Every ship the commander owns, its loadout and engineering, their stored modules, and the vehicles they've used. Like the other detail sections below it, Fleet shows [one commander at a time](#the-commander-picker).
+
+The tiles at the top count:
+
+- **Ships** owned, and how many have been sold or lost. If the game's own count differs from the ships EDJT knows about, the tile says so.
+- **Fleet value:** what the owned ships are worth, hulls and modules included
+- **Engineered modules** on the ships you own, including how many were bought pre-engineered
+- **Stored modules,** and what they're worth
+- **Vehicle hangars** fitted to your ships
+
+The **Ships** table lists each ship with:
+
+- its type, with badges for **Current** (the ship being flown), **Sold or lost**, and **Hot** (wanted)
+- its name and ident
+- where it is: **With you** for the current ship, the station and system where it's stored, **In transit to** a station while being transferred, or when it was sold or lost
+- its value and rebuy cost
+- its jump range and cargo capacity
+- when it was last flown
+- its two route buttons (see [Route Planning](#route-planning))
+
+The table is sorted by when each ship was last flown, newest first. Tick **Show sold and lost ships** to include ships you no longer have.
 
 ![Fleet](images/fleet.png)
 
-Click a ship to see its loadout, as of the last time it was flown: every module with its class and rating, power priority, engineering (blueprint, grade and experimental effect) and the engineer who did it. Click a module to see what its engineering changed, stat by stat.
+#### Ship Loadouts
 
-From the loadout you can open the ship in **EDSY** or **Coriolis**, or copy it as **SLEF** to paste into other tools.
+Click a ship to see its loadout below the table. The current ship's loadout is shown until you choose another. A loadout is as of the last time the ship was flown, and a ship that hasn't been flown since your journals began has no known loadout.
+
+The loadout starts with tiles for:
+
+- **Hull + modules:** the ship's total value, and the hull's value on its own
+- **Rebuy:** the insurance cost
+- **Jump range:** unladen, with a full tank
+- **Cargo capacity**
+- **Fuel tank** size
+- **Mass,** unladen
+
+Below the tiles, every module is listed in groups: **Core internals**, **Optional internals**, **Military**, **Hardpoints**, and **Utility**. Built-in equipment is listed underneath them. Each row shows:
+
+- the slot, in short form: `PP` for the power plant, `FSD` for the frame shift drive, `L1` for large hardpoint 1, `U2` for utility mount 2, `6` for a size 6 optional slot, and so on. Hover over the row to see the slot's full name.
+- the module's class and rating (such as `5A`), and its name and mount (fixed, gimballed, or turreted)
+- its engineering: the blueprint, its grade as five pips, the experimental effect, and `PE` for a module bought pre-engineered
+- its health, when it's damaged (amber, or red below 50%)
+- **off** for a module that's switched off
+- its power priority (1 to 5)
+
+**Click a module** to see its details beside the list:
+
+- its value, power state and priority, health, and ammunition (in the clip and in reserve)
+- its blueprint, grade, and quality (how far through the grade's roll it is)
+- its experimental effect
+- the engineer who made it, or a note that it was bought pre-engineered
+- a table of every stat the engineering changed, with its base value, its value now, and the change as a percentage: green where the change is an improvement, red where it's worse
+
+From the loadout you can also:
+
+- **Open in EDSY:** opens the ship in EDSY, a ship builder that shows full stats
+- **Open in Coriolis:** opens the ship in Coriolis, another ship builder
+- **Export SLEF:** copies the loadout in the Ship Loadout Exchange Format, which Inara and other tools can import
 
 ![Ship loadout with engineering details](images/ship-loadout.png)
 
-### Route planning
+#### Vehicles and Stored Modules
 
-Each ship row and commander card has two route buttons:
+Further down, Fleet lists:
 
-- **Plot a route on Spansh**: opens Spansh's Galaxy Plotter with the ship's build and its current system filled in.
-- **Plan a multi-waypoint route**: opens the Wanderer's Toolbox Multi Waypoint Planner at its import dialog, starting from the ship's system. Paste in a list of systems and it optimizes the route straight away. Systems you've copied from its list are marked *Copied*, and a **Clear Copied** button removes them, leaving what's still to visit.
+- **Vehicle hangars:** the SRV and fighter hangars fitted to your ships
+- **Vehicles used:** every SRV and fighter you've launched, with its loadouts, how many times you launched it, how many times your crew did, and when it was last used
+- **Stored modules:** every module in storage, with its engineering, where it's stored (or **In transit**), and its value. The game only lists stored modules when you visit outfitting, so the list is as of the time shown above it.
 
-Carrier cards have a third: Spansh's **Fleet Carrier Router**, with the carrier's system, type and used capacity filled in.
+### Route Planning
 
-These websites can't be filled in from a link alone, so EDJT uses a small userscript to do it. The first time you click a route button, EDJT explains how to install it, with a link. Until it's installed, the button opens the site and copies what to paste.
+Each ship row and each commander card has two route buttons:
+
+- **Plot a route on Spansh** (the first button) opens Spansh's Galaxy Plotter in a new tab, with the ship's build and its current system filled in. You only need to enter where you're going. The button is greyed out for a ship that's been sold, or one that hasn't been flown since your journals began, since its build isn't known.
+- **Plan a multi-waypoint route** (the second button) opens the Wanderer's Toolbox Multi Waypoint Planner, starting from the system the ship is in, with its **Add Multiple Systems** box open. Paste in a list of systems (one per line), and the planner works out the shortest order to visit them in. Systems you copy from the planner's list are marked *Copied*, and a **Clear Copied** button removes them from the list, which leaves only the systems you still have to visit. The button is greyed out when the ship's location isn't known.
+
+Each carrier card on the [Carriers](#carriers) page has a route button too. It opens Spansh's **Fleet Carrier Router** with the carrier's current system, its type (fleet carrier or squadron carrier), and its used capacity filled in.
+
+These websites can't be filled in from a link alone, so EDJT uses a small userscript to fill them in. The script does nothing else. The first time you click a route button, EDJT explains how to set it up:
+
+1. Install a userscript extension in your browser, such as [Violentmonkey](https://violentmonkey.github.io/get-it/) or [Tampermonkey](https://www.tampermonkey.net/). Chrome and Edge also need the extension's "Allow user scripts" setting (or developer mode) turned on.
+2. Click **Install the ED Journal Tool userscript** in EDJT's dialog. The extension opens the script and asks you to confirm.
+3. Reload the dashboard. From then on, the route buttons go straight to the website with everything filled in.
+
+Until the script is installed, the dialog can still open the website for you, with what it needs copied to the clipboard:
+
+- **Galaxy Plotter:** **Open Spansh and copy build** copies the ship's build. Paste it into *Ship Build*, and type in the starting system.
+- **Multi Waypoint Planner:** **Open the planner and copy the start** copies the starting system. Paste it into *System name*, press *Add System*, tick it as the *Start System*, and then use *Add Multiple Systems* for your list.
+- **Fleet Carrier Router:** **Open the router and copy the system** copies the carrier's system. Paste it as the *Source System*, choose *Player Carrier* or *Squadron Carrier*, and enter the used capacity the dialog shows.
+
+The dashboard notices the script when it's opened as `localhost` or by the computer's network address (such as `192.168.1.20`). If you open it by another name, such as the computer's name, auto-fill still works, but the dialog appears each time, and you continue from its button. If the installed script is too old to fill in a page, the dialog says so and asks you to install it again.
 
 ![Plot a route on Spansh](images/route-dialog.png)
 
 ### Inventory
 
-Engineering materials (raw, manufactured and encoded, by grade, with how close each is to its storage cap), your ship locker and backpack of on-foot items, cargo, and suits and weapons. Search across all materials from the box on the right.
+The commander's engineering materials, on-foot items, cargo, suits, and weapons. The tiles at the top count materials (and how many kinds), ship locker items, cargo (and the current ship's capacity), suits, and weapons. Below them are five tabs:
+
+- **Materials:** raw, manufactured, and encoded materials, each in its own tab with the total count. Materials are grouped by family, and listed from grade 1 to grade 5. Each one shows its count, its storage cap, and a bar showing how full it is; a full bar means you can't collect more. The caps by grade are 300, 250, 200, 150, and 100. The line above the list says how many kinds of material are at their cap. The search box searches all three categories at once, by material or family name. The game lists all your materials when you log in, and EDJT keeps the list up to date as you collect and spend them.
+- **Ship Locker:** your on-foot goods, assets, data, and consumables, with a search box.
+- **Backpack:** what you're carrying on foot.
+- **Cargo:** what's in your ship's hold, in tonnes, with how much of each is stolen and whether it's mission cargo. The game doesn't always write the full contents of the hold to the journal, so between those times EDJT works the cargo out from what you buy, sell, collect, and deliver. When it does, the list is marked as approximate, and it's exact again the next time the game writes the full list (at the latest, at your next login).
+- **Suits & Weapons:** your suit loadouts (each with its suit and the weapon in each slot), and your suits and weapons with their grade (`G1` to `G5`), modifications, and what you paid. The journal has no full list of suits and weapons, so this shows the ones bought, sold, or used in a loadout since your journals began. If the game says you own more than that, the tab says so.
 
 ![Inventory](images/inventory.png)
 
 ### Ranks & Reputation
 
-Pilot ranks with progress to the next one, superpower reputation, Powerplay (your power, rank, merits and time pledged), and your standing with every minor faction you've met. Search the faction list by faction or system.
+- **Pilot ranks:** Combat, Trade, Exploration, Exobiology, Mercenary, and CQC, plus Federal Navy and Imperial Navy, each with its insignia, the rank's name, and a progress bar to the next rank (or "Top rank"). Hover over an insignia to see when the rank was reached.
+- **Superpower reputation:** your standing with the Federation, the Empire, the Alliance, and Independent systems, from −100% to +100%. Each has a bar, and a standing badge: **Allied** (90% and over), **Friendly** (35% and over), **Cordial** (over 4%), **Neutral**, **Unfriendly** (under −35%), or **Hostile** (−90% and under).
+- **Powerplay:** the power you're pledged to, with its portrait, your Powerplay rank, your merits (and how many you earned in the last 7 days), and how many days you've been pledged. "Not pledged to a power" shows if you aren't.
+- **Minor factions:** your reputation with every minor faction you've met, with how many you're allied with, friendly with, and so on. The table shows each faction's standing, reputation, allegiance, and government, the system you saw it in, and when. The game logs your reputation with the factions in a system when you arrive there, so each faction's value is as of your last visit. Search by faction or system name.
 
 ![Ranks and reputation](images/ranks.png)
 
 ### Credits
 
-Your balance over time, income and spending per month, where the money came from and where it went. **Exclude carrier trades** leaves out trading through your carrier's market.
+Where the commander's money came from and where it went. The game only writes your exact balance to the journal when you log in and when you move credits to or from your carrier. Between those times, EDJT follows the transactions the journal records.
+
+The tiles at the top show:
+
+- **Balance:** the commander's last known balance, and their fleet carrier's balance. Hover over it to see when the balance was last read.
+- **All commanders:** every commander's balance added together, and their carriers' balances. This tile always covers every commander.
+- **Total wealth:** credits and assets, from the game's own statistics
+- **Income**, **Spending**, and **Net** for the period chosen under *By category*, and the net for this month
+
+Below the tiles:
+
+- **Balance:** a chart of the commander's balance over time, from one reading a day (at login). Hover over the line to see the balance on any day.
+- **Income and spending by month:** a chart of the last 24 months. Moving credits to or from your carrier isn't counted, since it only moves credits from one place to another.
+- **By category:** income and spending broken down by category (such as bounties, trade, missions, ships, and repairs), with each category's amount, share, and number of transactions. The tabs choose **All time**, the last **Year**, **90 days**, or **30 days**.
+- **Largest transactions:** the biggest single amounts earned or spent, with when, the category, and details.
+- **Lifetime totals:** the game's own statistics for the commander's whole career, including what was earned from trading, mining, smuggling, bounty hunting, combat bonds, assassinations, exploration, exobiology, search and rescue, multicrew, and carrier services, and what was spent on ships, outfitting, insurance (rebuys), repairs, fuel, ammunition, suits, weapons, and fines.
+
+Tick **Exclude carrier trades** to leave out commodities bought and sold at fleet carrier markets, such as when you're filling your own carrier. The balance chart is unaffected. The choice is remembered in this browser.
 
 ![Credits](images/credits.png)
 
 ### Engineers
 
-Every ship and on-foot engineer: whether they're unlocked, your grade with them, what they offer, how many blueprints you've crafted, and the modules on your ships that they engineered. (Pinned blueprints aren't written to the journal, so they can't be shown.)
+Every engineer the commander knows of. The tiles at the top count:
+
+- **Unlocked:** engineers you've unlocked, out of those you know of
+- **At grade 5:** unlocked engineers you've reached grade 5 with
+- **Blueprints crafted:** every blueprint you've had made, including those applied remotely (without visiting the engineer)
+- **Engineered modules** on the ships you own, plus how many were bought pre-engineered
+
+The tabs show **Ship Engineers**, **On-Foot Engineers**, or **All**. Each engineer's card shows:
+
+- their portrait, and the system their workshop is in
+- your standing with them: **Unlocked**, **Acquainted**, **Invited**, **Known**, or **Barred**
+- the modifications they offer, and the highest grade of each
+- your grade with them (once unlocked), as five pips, and your progress to the next grade
+- how many blueprints you've crafted with them, how many of their modules are fitted to your ships, and when you last crafted with them
+- **Blueprints crafted:** expand it to see each blueprint and grade they've made, how many times, and how many with an experimental effect
+- **Modules on your ships:** expand it to see each module they engineered, and which ship and slot it's on
+
+Unlocked engineers come first, then the others by standing. Pinned blueprints aren't written to the journal, so they can't be shown.
 
 ![Engineers](images/engineers.png)
 
@@ -130,28 +450,62 @@ Every ship and on-foot engineer: whether they're unlocked, your grade with them,
 
 ## Carriers
 
-Your fleet carriers and squadron carriers. The overview lists each commander's carrier with its squadron, ID, location and jump destination. Tick **Show Commanders With No Carrier** to see everyone.
+Your fleet carriers and squadron carriers.
 
-**Notes:** double-click a carrier's note in the overview to write your own, such as what it's loaded with or which run it's on. Commanders have notes too.
+### Overview
+
+The tiles at the top count your **Fleet carriers** and **Squadron carriers**, their **Combined balance**, and how many of your commanders have a carrier.
+
+The overview table has a row for each carrier your commanders own, oldest first, with:
+
+- **Commander:** the owner
+- **Squadron:** the commander's squadron ID (such as `ABCD`). Hover over it to see the squadron's full name.
+- **Carrier Name** and **ID** (the carrier's callsign, such as `ABC-123`)
+- **Current System/Body:** where the carrier is, and the body it's near
+- **Destination System/Body:** where a jump is headed, with **Jump Locked** in the last 10 minutes before departure (when the jump can no longer be cancelled) and **Pad Locked** in the last 3 minutes and 20 seconds (when ships can no longer land). It shows **Cooldown** after a jump while the carrier can't jump again.
+- **Jump Timer:** a countdown to the jump's departure, or to the end of the cooldown (4 minutes 50 seconds after a jump departs, or 1 minute after one is cancelled). Click it to copy a Discord timestamp that counts down for everyone who reads it.
+- **Fuel:** tritium in the carrier's fuel depot, in tonnes
+- **Free Space:** the carrier's free cargo space, in tonnes
+- **Notes:** your own note for the carrier
+
+Click a commander, squadron, carrier name, ID, system, or jump timer to copy it. Tick **Show Commanders With No Carrier** to add a row for each commander without a carrier.
+
+**Notes:** double-click a note (or select it and press Enter) to write your own, such as what the carrier is loaded with or which run it's on. Press Enter or click away to save it, or press Escape to cancel. Saving an empty note removes it. Notes can be up to 200 characters long. A commander without a carrier has a note of their own in their row, which appears when **Show Commanders With No Carrier** is ticked. Notes are kept in EDJT's database, and every device sees the same notes.
 
 ![Carriers overview](images/carriers.png)
 
-Each carrier card shows:
+### Carrier Details
 
-- where it is and since when
-- docking access
-- jump range
-- its balance, reserve and tax rates
-- fuel (tritium in the depot)
-- space used
-- active services
-- its open buy and sell orders (expand **Trade Orders**)
+Each carrier has a card showing:
 
-**Show Unowned Carriers** also lists carriers you've only docked at, and the menu next to it changes the order.
+- its name, ID, and type (**Fleet Carrier** or **Squadron Carrier**), and the commanders it's linked to (its owner, or the squadron members who use it)
+- **Location**, and how long it's been there. After a jump that EDJT hasn't seen it arrive from, the location reads **(Jumped, Unconfirmed)**.
+- **Pending Jump:** where it's headed, and when it departs
+- **Docking:** who can dock (**All**, **None**, **Friends**, **Squadron**, or **Squadron & Friends**), and whether notorious commanders are allowed
+- **Jump Range:** the current and maximum range
+- **Stats Updated:** when the game last reported the carrier's details
+- **Balance**, the **Available** balance, and the **Reserve** (with its percentage)
+- **Tax Rates** for each service
+- when it was **Purchased** and for how much, or when EDJT **First Seen** it when the purchase isn't in your journals
+- **Decommissioning** (with when it will happen) or **Decommissioned** badges
+- **Fuel:** a bar showing the tritium in its depot, out of 1,000 tonnes
+- **Space:** a bar showing how much of its capacity is used, with its free space and its cargo
+- its installed services (such as Refuel, Repair, Shipyard, Outfitting, and Bartender). A service that's suspended has a pause symbol.
+- its open **Trade Orders**: expand them to see each buy and sell order, with its commodity, quantity, price, and when it was set
+
+The orange route button in the card's header opens Spansh's Fleet Carrier Router for the carrier (see [Route Planning](#route-planning)).
+
+**Show Unowned Carriers** also lists carriers your commanders don't own: squadron carriers they're linked to, and carriers that have been decommissioned. These are listed after your own carriers. The **Sort** menu orders the cards by **Age (Oldest First)**, **Name**, or **Activity (Most Recent First)**. Both choices are remembered in this browser.
 
 ![Carrier cards](images/carrier-cards.png)
 
-**Jump History** lists every jump requested, made or cancelled, with the departure time. **Bank History** lists every deposit and withdrawal between you and the carrier.
+### Carrier History
+
+The search box and period menu at the top of *Carrier History* filter both of its tables by carrier or system, and by time.
+
+**Jumps** lists every jump requested, cancelled, or completed (*arrived*), with the time, the carrier, the system and body, the departure time, and the commander who scheduled it.
+
+**Bank transfers** lists every deposit to and withdrawal from a carrier's bank, with the amount, the carrier's balance afterwards, and the commander who made it.
 
 ![Carrier jump history](images/carrier-jumps.png)
 
@@ -161,22 +515,69 @@ Each carrier card shows:
 
 ## Travel
 
-Every jump you've made: normal, supercharged (neutron star or white dwarf), FSD-synthesis boosted, taxi and carrier jumps. Filter by time, jump type, ship, star class, allegiance, economy, government and security, or only first visits. The tiles and the per-commander table follow your filters.
+Every jump your commanders have made, with filters, totals, and a 3D map.
+
+### Filters
+
+The filters at the top choose which jumps are counted, listed, and drawn on the map:
+
+- **Search:** jumps to or from a system whose name contains the text
+- **Period:** see [Tables](#tables)
+- **Jump type:**
+  - **All Jumps**
+  - **Non-Carrier Jumps** (the default): everything except carrier jumps
+  - **Own Ship Jumps:** jumps in your own ship, leaving out taxis and multicrew
+  - **Normal FSD Jumps**
+  - **Supercharged Jumps:** jumps boosted by a neutron star or white dwarf
+  - **Synthesis-Boosted Jumps:** jumps boosted with FSD injection
+  - **Taxi Jumps**
+  - **Multicrew Jumps:** jumps made as crew in another commander's ship
+  - **Carrier Jumps:** jumps made on a fleet carrier
+- **Ship, star class, allegiance, economy, government, and security:** each menu lists only the values found in the chosen period, with how many jumps have each one
+- **First visits only:** only each commander's first jump into a system
+
+**Clear filters** resets the menus and the first-visits box.
+
+### Totals
+
+The tiles show the number of jumps (of the type chosen) and the distance travelled, then normal jumps (and how many were by taxi), supercharged jumps (and their share of FSD jumps), synthesis-boosted jumps, carrier jumps (and the distance), unique systems (and the longest jump), and first visits.
+
+With **All Commanders** chosen, a table breaks the same figures down by commander, with each commander's last jump.
 
 ![Travel](images/travel.png)
 
-**Jump History** lists each jump with where it went from and to, the star, ship, security, distance and fuel used. A green **new** marks a commander's first visit to a system.
+### Jump History
+
+**Jump history** lists each jump with:
+
+- the time, and the commander (with All Commanders chosen)
+- the type: **Normal**, **Supercharged**, **Synthesis**, **Taxi**, **Multicrew**, or **Carrier**
+- where it went **From** and **To**. A green **● new** marks a commander's first jump into a system.
+- the star's class, with a dot in the star's colour. Hover over it to see whether a fuel scoop works there.
+- the ship, with its name
+- the system's security
+- the jump's distance, and the fuel it used
+
+Some systems are shown with a short designation in front of their name, such as `N0 (HIP 58832)`. Searches match the designation too.
 
 ![Jump history](images/travel-history.png)
 
-### The galaxy map
+### The Galaxy Map
 
-**Show Galaxy Map** draws every jump in your current filters as glowing trails over a 3D Milky Way, with stars coloured by class.
+**Show Galaxy Map** opens a 3D map of the Milky Way above the jump history. It draws every jump in your current filters as a glowing trail, with each star coloured by its class. Change the filters, and the map redraws to match. Whether the map is open is remembered in this browser.
 
-- **Play** replays your travels as a time-lapse: step by jump or by the clock, at different speeds, with full or fading trails.
-- **Colour by** jump type, or by commander to tell your commanders apart.
-- **Follow** keeps the camera on a commander as they travel; **Fit travels** frames everything you've flown; **Galaxy** shows the whole galaxy; **Full screen** fills the screen.
-- Drag to turn, scroll to zoom, double-click a star to fly to it, and hold Alt and right-drag to move above or below the galactic plane.
+- **Play** (or the space bar) replays your travels as a time-lapse. While it plays, the top left shows the date (in the game's calendar, 1,286 years ahead, and in ours) and counts the jumps, the distance travelled, the systems visited, and the first visits so far.
+- **The timeline** under the map shows when you travelled, as bars, and lets you drag to any point in the replay.
+- **The speed menu** runs the replay from ¼× to 16×. At 1×, the whole replay takes about a minute.
+- **Steady pace** gives every jump the same time. **Real time** follows the clock instead, with the gaps between play sessions shortened.
+- **Full trails** keep every trail drawn. **Comet trails** fade behind each jump, which makes the current journey easier to follow.
+- **The Galaxy slider** sets how bright the Milky Way is behind the trails. Turn it to 0 to hide it.
+- **Colour by jump type, or by commander** (with more than one commander shown) tells your commanders apart. The legend on the map says what each colour means.
+- **Fit travels** frames every system you've visited. **Galaxy** shows the whole Milky Way. **Follow** keeps the camera on the commander as they travel. **Full screen** fills the screen with the map.
+- **Moving around:** drag to turn, scroll to zoom, and hold Alt and right-drag to move above or below the galactic plane. Double-click a star to fly to it.
+- **Hover over a star** to see its name, its star class, how many times you arrived there, and its coordinates.
+
+The map draws up to the latest 250,000 jumps in your filters. If there are more, it says so, and you can narrow the filters to see older ones. The map needs WebGL 2, which all current browsers support.
 
 ![The galaxy map](images/galaxy-map.png)
 
@@ -184,11 +585,26 @@ Every jump you've made: normal, supercharged (neutron star or white dwarf), FSD-
 
 ## Trade
 
-Every commodity bought and sold, on stations and carriers: purchases, sales, spending, earnings and profit (sale price minus the average you paid). Search by carrier, station or commodity, and filter by time, purchases or sales, commodity, or carriers only.
+Every commodity bought and sold, at stations and on carriers.
+
+The filters at the top choose:
+
+- **Search:** by carrier, station, or commodity
+- **Period**
+- **Purchases & Sales**, **Purchases Only**, or **Sales Only**
+- one commodity, or **All Commodities**
+- **Carriers Only:** only trades at fleet carrier markets
+
+The **Totals** tiles show the number of purchases (and tonnes bought), what was spent, the number of sales (and tonnes sold), what was earned, and the profit. Profit is each sale's price minus the average price you paid for that commodity. With **All Commanders** chosen, a table breaks the totals down by commander.
 
 ![Trade](images/trade.png)
 
-Totals are broken down by commodity and by market or carrier, and every trade is listed in **History**.
+The totals are also broken down:
+
+- **By Commodity:** tonnes bought, spent, tonnes sold, earned, and profit for each commodity
+- **By Market / Carrier:** the same for each station or carrier market (marked **Carrier**), for the top 100 markets by volume
+
+**Trade History** lists every trade with its time, commander, type (buy or sell), commodity, quantity, unit price, total, profit, market (with **FC** for a fleet carrier), and system.
 
 ![Trade by commodity and by market](images/trade-markets.png)
 
@@ -196,7 +612,15 @@ Totals are broken down by commodity and by market or carrier, and every trade is
 
 ## Depots
 
-Tritium you've donated to fleet carrier fuel depots, such as for carrier-building or fuel-rescue operations: how much, how many deposits, how many carriers you've fuelled, and the totals by carrier and by commander. **Exclude Owned Carriers** leaves out fuelling your own.
+Tritium your commanders have donated to fleet carrier fuel depots, such as during carrier-building or fuel-rescue operations.
+
+The filter bar searches by carrier name, callsign, or system, and chooses the period. Tick **Exclude Owned Carriers** to leave out donations to your own carriers. That choice is remembered in this browser.
+
+The tiles show how much tritium was donated, how many donations were made, how many carriers you've fuelled, the average donation, and the last donation. Below them:
+
+- **By Carrier:** donations and tritium for each carrier, and when you last donated to it
+- **By Commander** (with All Commanders chosen): the same for each commander
+- **Deposits:** every donation with its time, commander, carrier, system, amount, and the depot's total afterwards. Click a carrier or system to search for it.
 
 ![Depots](images/depots.png)
 
@@ -204,34 +628,75 @@ Tritium you've donated to fleet carrier fuel depots, such as for carrier-buildin
 
 ## BGS
 
-Your contributions to the background simulation, system by system and faction by faction, like BGS-Tally:
+Your contributions to the background simulation (BGS), system by system and faction by faction, in the style of the BGS-Tally plugin for EDMC.
 
-- influence from missions
-- bounties and combat bonds
-- trade (purchases, profit, black market)
-- exploration and exobiology data sold
-- murders, failed missions
-- conflict zones, and search and rescue
+The BGS **tick** is when the game applies everyone's activity to the factions, roughly once a day. The journals don't record ticks, so EDJT checks a community tick tracker ([tick.infomancer.uk](http://tick.infomancer.uk/), the one BGS-Tally uses) every 5 minutes while it's running, and saves each tick it sees. EDJT can only split activity by tick from the first tick it saw.
 
-EDJT reads the journals themselves, so it doesn't matter which game was running, in what order, or whether EDJT was open at the time.
+EDJT reads the BGS activity from the journals themselves. It doesn't matter which game was running, in what order you played your commanders, or whether EDJT was running at the time.
 
-Pick a period at the top: the current tick, any earlier tick, the last few ticks, or a time range. Search by system or faction, and turn activity types on or off with the buttons.
+### Activity
+
+The **period menu** at the top chooses what activity is shown:
+
+- **Ticks:** the **Current Tick** (everything since the latest tick), each earlier tick on its own, and everything **Before** the first tick EDJT saw
+- **Multiple Ticks:** everything since the last 2, 3, or 7 ticks
+- **Time Ranges:** the last 24 hours, 48 hours, 7 days, 30 days, or 90 days, **All Time**, or a **Custom Range…** of dates
+
+Narrow what's shown with:
+
+- **Search:** systems or factions whose name contains the text. A matching system keeps all its factions.
+- **The activity buttons:** click one or more activity types (INF, Bounties, Combat Bonds, Trade Buy, Trade Profit, Black Market Profit, Exploration, Exobiology, Murders, Ground Murders, Scenarios, Failed Missions, Space CZs, Ground CZs, and Search & Rescue) to show only those. **Show All Types** clears them.
+- **Include Secondary INF:** influence from missions counts for the mission's faction (primary INF), and some missions also affect other factions (secondary INF). Untick it to count primary INF only. This choice is remembered in this browser.
+
+The tiles count the systems and factions shown, and total their influence, bounties, trade profit, and exploration data.
 
 ![BGS activity](images/bgs.png)
 
-**Copy** on a system, or **Copy All for Discord**, copies a Discord-ready report in BGS-Tally's colour format, for one commander or all of them combined. Untick **Include in Copy All** to leave a system out.
+Each system then has its own table, with a row for each faction and a column for each kind of activity that happened there:
+
+- **INF:** influence from missions. Hover over it to see the primary and secondary INF separately.
+- **Bounties** and **Combat Bonds** handed in, in credits
+- **Trade Buy**, **Trade Profit**, and **Black Market Profit**, in credits
+- **Exploration** and **Exobiology** data sold, in credits
+- **Murders** and **Ground Murders**
+- **Scenarios** completed
+- **Failed Missions**
+- **Space CZs** and **Ground CZs:** conflict zones won, by size (`L`, `M`, and `H` for low, medium, and high). Space conflict zone objectives are shown with symbols: 👑 capital ship, 🔠 spec ops, 👨‍✈️ captain, and ✒️ propagandist. Hover over a symbol to see its name.
+- **Search & Rescue** handed in
+
+A faction in a **War**, **Civil War**, or **Election** has a badge beside its name. A value with a **●** includes a manual adjustment; hover over it to see the tracked and manual amounts. The ✎ button at the end of a row edits that faction's activity (see [Correcting Activity by Hand](#correcting-activity-by-hand)).
+
+### Copying a Report for Discord
+
+**Copy** on a system copies that system's report, and **Copy All for Discord** copies every system shown. The report uses BGS-Tally's format, so it reads the same in squadron channels that already use BGS-Tally:
+
+- each system is a coloured `ansi` code block, with the system's name, and a line for each faction with its activity (such as `INF +12 BVs 1.2M TrdProfit 450K`)
+- large numbers are shortened the way BGS-Tally does (`1.23K`, `1.3M`, `450K`)
+- a faction in a war or election has its influence labelled `WarINF` or `ElectionINF`
+- for a tick period, the report starts with a heading such as `BGS Activity after Tick: 2026-11-30 16:52:46`
+
+The report covers the commander chosen in the commander picker, or all your commanders combined. Untick **Include in Copy All** on a system to leave it out of **Copy All** while you're on the page. The button shows how many systems it will copy, such as "Copy All for Discord (5 of 6 systems)".
 
 ![BGS activity by system](images/bgs-system.png)
 
-### Correcting activity by hand
+### Correcting Activity by Hand
 
-Some activity never reaches the journal, so EDJT can't see it. You can add it by hand, either with **Add Activity** or with the ✎ button on a faction (within one tick). Enter the totals as they should be; EDJT saves the difference from what it tracked as a manual adjustment. **Reset to Tracked** removes your adjustment again.
+Some activity never reaches the journal, so EDJT can't see it. You can add it by hand. Manual adjustments belong to one tick, so you can only make them while the **Current Tick** or a single earlier tick is chosen in the period menu.
+
+- **The ✎ button** on a faction's row opens **Edit Activity** for that system and faction.
+- **Add Activity** opens the same dialog for any system and faction, including ones EDJT didn't see you work for. Type the system (EDJT suggests systems it knows as you type) and the faction (it suggests the factions it saw in that system).
+
+With **All Commanders** chosen, the dialog also asks which commander the activity was for.
+
+The dialog lists every kind of activity in groups (Influence, Combat, Trade, Data, Missions & Rescue, Space Conflict Zones, and Ground Conflict Zones). Each field shows what EDJT tracked, and any manual adjustment already made. **Enter the totals as they should be**, not the difference. EDJT saves the difference from what it tracked as a manual adjustment. Credit amounts can be typed as `1.2M` or `450K`. Influence and profits can be negative; the rest can't. **Reset to Tracked** puts every field back to what EDJT tracked, which removes your adjustments once you save.
 
 ![Editing activity](images/bgs-edit-activity.png)
 
-### Tick history and manual adjustments
+### Tick History and Manual Adjustments
 
-**Tick History** lists every BGS tick seen while EDJT was running, and how long each lasted. Click a tick time to copy it as a Discord timestamp, or **Show Activity** to see that tick's activity. **Manual Adjustments** lists everything you've added by hand.
+**Tick History** lists every BGS tick EDJT has seen, newest first, in your local time, with how long ago it was and how long that tick lasted (the current tick is **In Progress**). Click a tick's time to copy it as a Discord timestamp (date and time), or click **Show Activity** to show that tick's activity at the top of the page.
+
+**Manual Adjustments** lists every adjustment you've made, with its tick, commander (with All Commanders chosen), system, faction, type, and amount, and when it was last changed. The ✎ button opens the faction's totals for that tick again, and the ✕ button deletes the adjustment (after asking).
 
 ![Tick history and manual adjustments](images/bgs-adjustments.png)
 
@@ -239,53 +704,130 @@ Some activity never reaches the journal, so EDJT can't see it. You can add it by
 
 ## Missions
 
-Your open missions (how many, what they're worth, the next to expire), and how the missions you accepted in the chosen period turned out, by type.
+### Overview
+
+The overview shows the missions open right now, and how the missions accepted in a period turned out. The period menu chooses **All Time**, the **Last 24 Hours**, **7 Days**, **30 Days** (the default), **90 Days**, or the **Last Year**.
+
+The tiles show:
+
+- **Open missions,** and how many are ready to turn in
+- **Open value:** what the open missions pay, and how much of that comes from wing missions, which can be shared with your wing
+- **Next expiry:** when the next open mission expires
+- **Earned:** what completed missions paid in the period, and how many were completed
+- **Accepted:** missions accepted in the period, and the success rate
+- **Failed / Abandoned:** how many were failed or abandoned, and how many expired
+
+The table below breaks the period's missions down by type (such as Massacre, Mining, Courier, Delivery, Source, Donation, Passenger, Assassination, Salvage & Rescue, Smuggling, and On Foot), with how many were accepted, completed, failed, abandoned, and expired, what they earned, and what was donated.
 
 ![Missions](images/missions.png)
 
-### Massacre stacks
+### Massacre Stacks
 
-Open massacre missions grouped by target faction. One kill counts for one mission from *every* issuing faction at once, so a stack needs as many kills as its largest faction asks for. For each stack you can see:
+Open massacre missions are grouped into **stacks** by the faction they target. One kill counts for one mission from *every* issuing faction at once, so a stack needs as many kills as its largest faction asks for.
 
-- kills made and still needed
-- progress for each issuing faction
-- the reward, per kill and per mission
-- the stack ratio
-- the next mission to expire
+Each stack's card shows:
 
-Wing missions are marked.
+- the target faction, its type (such as Pirates), the system it's in, and the commander (with All Commanders chosen)
+- the kills made, out of those needed, with a progress bar and how many remain
+- **Reward:** what the whole stack pays. With wing missions in the stack, the tile also shows how much can be shared with your wing; click it to copy that amount and how many stations the wing missions came from, such as "286.17M cr (2 stations)", to post for your wing.
+- **Per kill** and **Per mission:** the average reward
+- **Missions:** how many, how many are complete (ready to hand in at the issuing station), and how many stations they came from. Hover over the station count to see their names.
+- **Stack ratio:** total kills asked for across all missions, divided by the kills the stack needs. A higher ratio means each kill pays out more.
+- **Next expiry:** when the next mission in the stack expires
+
+The table under the tiles has a row for each issuing faction, with:
+
+- its number of missions (and how many are done)
+- its kills, out of those it needs, with a progress bar
+- the kills it still needs
+- **Difference:** how many fewer kills it needs than the largest faction. That's room to take more missions from that faction without needing more kills.
+- its reward, and the stations its missions came from
+
+**Highlighted** factions are present in the system you're in now, which is handy for finding more missions to stack. **Show missions** expands a list of every mission in the stack, with its faction (a wing icon marks a wing mission), station, kills, reward, status, expiry, and when it was accepted. An expiry less than an hour away is highlighted.
+
+Not every kill is written to your journal, so the tracked count can lag behind the game until the game marks a mission complete.
 
 ![Massacre stacks](images/massacre.png)
 
-### The live combat panel
+### The Live Combat Panel
 
-While you're fighting, such as during an AFK massacre session, a combat panel appears on this page. It shows:
+While you're fighting for a stack, such as during an AFK massacre session, a combat panel appears inside that stack's card. It's meant to be kept open on your phone while the game runs on your PC. The panel shows when:
 
-- kills, kill rate and time since the last kill
-- the time left to finish the stack
-- warnings when your fighter is destroyed, rebuilt or not deployed
-- warnings for shields, hull, hardpoints and fuel, including whether your fuel will last until the stack is done
+- the commander's game is running (their journal is active)
+- they're in the stack's target system
+- their latest combat session was in that system
 
-Keep it open on your phone while the game runs on the PC. When something needs you, the panel turns amber or red and adds a line saying what's wrong. This happens when:
+While a session is under way, the panel says **In combat**, with where (such as "Resource Extraction Site [High]") and how long the session has run. When you leave the combat zone, it says **Last session** and how long ago it ended.
 
-- your shields are down
-- your hardpoints are retracted
-- the fighter is lost or not deployed
-- the ship's or fighter's hull is low
+The badges at the top right show the state of your shields (**Shields up** or **Shields down**), your hardpoints (**Hardpoints deployed** or **Hardpoints retracted**), and your fighter (**Fighter deployed**, **Fighter destroyed**, **Fighter not deployed**, or **No fighter bay**). Hover over a badge to see when it last changed.
 
-The figures themselves turn amber when there's been no kill for 20 minutes, when fuel is low, or when fuel will run out before the stack is done.
+The figures underneath are:
+
+- **Kills / hour:** this session's kill rate, from the kills of the stack's target faction. Kills of other factions are shown as "(+2 other)", because they don't count toward the stack.
+- **Scans / hour:** how often pirates scan your cargo. Repeat scans by the same pirate count once.
+- **Since last kill:** the time since your last kill (or since the session started, before the first kill)
+- **Time to finish:** how long the stack's remaining kills will take at this session's kill rate, and the time it'll be done. Kills made by your wingmates aren't in your journal, so the stack may finish sooner. It shows **Done** once every kill is made.
+- **Fuel:** your fuel level, in percent and tonnes, and how long it'll last. EDJT works out how fast you're burning fuel from the fuel transfers between your tanks during the session. On the computer running the game, the level comes from the game's live status file, so it's up to the second. Otherwise, the journal reports fuel every few minutes.
+- **Hull:** your ship's hull, and your fighter's hull while it's deployed. The game only writes hull damage to the journal as it falls past 80%, 60%, 40%, and 20%, so this is the last level it reported. After repair limpets fix your hull, the hull is unknown until it takes damage again, since limpets don't report how much they repaired.
+
+When something needs your attention, the panel turns amber (a warning) or red (urgent), and adds a line saying what's wrong:
+
+- **Your shields are down** (red)
+- **Your hardpoints are retracted, so your ship won't fire back** (amber)
+- **Your fighter was destroyed** (red), **has been rebuilt but isn't deployed**, **is docked**, or **No fighter is deployed** (amber)
+- **Your ship's hull is down to** or **Your fighter's hull is down to** a level under 40% (amber), or under 20% (red)
+
+The figures themselves turn amber or red when:
+
+- **Since last kill:** there's been no kill for 20 minutes (amber)
+- **Fuel:** the tank is under 20% (amber) or under 10% (red)
+- **Time to finish:** your fuel will run out before the stack is done (amber, with "fuel runs out first")
+- **Hull:** under 40% (amber) or under 20% (red)
+
+The warning levels follow [Pab's AFK Monitor](https://github.com/PsiPab/ED-AFK-Monitor).
 
 ![The live combat panel on a massacre stack](images/combat-panel.png)
 
 ### Mining & Cargo
 
-Open missions that need a commodity, by commodity and mission. For each one you can see how much has been delivered, what's in your hold now, and how much more you still need to get. Tick **Include Delivery and Source Missions** for those too.
+Open mining missions, with what's been delivered and what's in your hold now. Tick **Include Delivery and Source Missions** to include missions that ask you to deliver or find other commodities too.
+
+The first table has a row for each commodity (and commander), with:
+
+- how many missions need it
+- how much has been **Delivered**, out of what's needed, with a progress bar
+- how much **Remains** to be delivered
+- how much is **In Hold** right now
+- how much is **Still Needed**: what remains, minus what's in your hold. **Have enough** shows when your hold already has enough.
+- what the missions pay
+
+When your cargo had to be worked out from journal events (see [Inventory](#inventory)), the hold and still-needed amounts are marked with ≈, and **Have enough** becomes **Probably enough**.
+
+The **Missions** table lists each mission with its type, commodity, progress, faction (a wing icon marks a wing mission), where to deliver it, reward, status (**Active**, or **Turn In** once it's ready to hand in), and expiry.
 
 ![Mining and delivery missions](images/cargo-missions.png)
 
 ### Mission History
 
-Every mission you've accepted, with your success rate, best payout, best day, top faction and influence earned. Search by mission, faction or system, and filter by time, outcome and type.
+Every mission your commanders have accepted, newest first. Filter by:
+
+- **Search:** mission, faction, or system
+- **Period**
+- **Outcome:** **Open**, **Completed**, **Failed**, **Abandoned**, or **Expired**
+- **Type:** Massacre, Mining, Courier, and so on
+
+The tiles sum up the missions that match:
+
+- **Missions:** how many, how many were completed, and how many are still open
+- **Total earned,** and what was donated
+- **Average payout,** and how long missions took to complete on average
+- **Success rate:** completed missions, out of those that have ended
+- **Best payout:** the single best-paying mission
+- **Best day:** the day you earned the most from missions
+- **Top faction:** the faction you completed the most missions for
+- **Influence earned,** how many factions it went to, and the kills, cargo, and passengers the missions involved
+
+The table lists each mission with when it was accepted, its type, its title (a wing icon marks a wing mission; hover over the title to see the game's internal name for the mission), faction, where it was from and to, its objective (such as "Kill 24 Pirates of Robot Mafia" or "300 t Gold"), the influence it gave, its reward (or the amount donated), its outcome, and when it ended or expires.
 
 ![Mission history](images/missions-history.png)
 
@@ -293,24 +835,48 @@ Every mission you've accepted, with your success rate, best payout, best day, to
 
 ## Combat
 
-Kills, combat sessions, deaths and interdictions from every journal. A session runs from dropping into a combat zone, ring or extraction site (or the first kill) until you leave it. The tiles sum up:
+Kills, combat sessions, deaths, and interdictions from every journal.
 
-- kills, credits earned and time in combat
-- your kill rate
-- deaths, and the vouchers lost to them
-- interdictions you escaped or submitted to
+A **session** starts when you drop into a combat zone, a resource extraction site, or a ring (or when you make your first kill elsewhere), and ends when you leave it: by entering supercruise, jumping, docking, dying, quitting, or the game closing.
+
+The filter bar at the top searches sessions and deaths, and chooses the period for the whole page. The tiles sum up:
+
+- **Kills:** how many, split into bounty kills and combat bond kills
+- **Earned:** the face value of the bounties and bonds. Handing them in often pays a bonus on top.
+- **Time in combat,** and the number of sessions
+- **Kills per hour** across every session, and your best session (from sessions of 15 minutes or more)
+- **Deaths,** and kills per death
+- **Vouchers lost:** bounties and combat bonds you hadn't handed in when you died. Thargoid bonds aren't lost on death, so they aren't counted.
+- **Interdicted:** how many times you were interdicted, and how many times you escaped or submitted. Hover over it to see how many times you lost the fight to escape, and how many interdictions were by other commanders.
 
 ![Combat](images/combat.png)
 
-**Kills Over Time** charts kills and credits per month. **When You Fight** shows your kills by weekday and hour, in your time zone.
+**Kills Over Time** charts kills, and the credits earned from them, split into bounties and combat bonds. Each bar is a day, a week, or a month, depending on how long the chosen period is (up to 92 days by day, up to 2 years by week, and longer by month). Hover over a bar to see its figures.
+
+**When You Fight** is a grid of your kills by day of the week and hour of the day, in your time zone. The stronger a square's colour, the more kills it had. Hover over a square to see its kills and their share of the total.
 
 ![When you fight and sessions](images/combat-heatmap.png)
 
-**Sessions** plots each session's length against its kill rate, coloured by ship, and lists every session: where, which ship, length, kills, kill rate, earnings, shields lost, lowest hull and fighters lost.
+**Sessions** plots each session's length against its kill rate, one dot per session of 5 minutes or more with at least one kill. The dots are coloured by ship, for your three most-used ships (the rest are "Other ships"). Hover over a dot to see the session.
+
+Below the chart, filter the sessions by system and by ship. The table lists each session with when it started, the commander (with All Commanders chosen), where it was, the ship, how long it lasted, its kills, its kills per hour (for sessions of 5 minutes or more), what it earned, how many times your shields went down, the lowest your hull got, how many fighters you lost, and how it ended (**Under way** for the session in progress).
 
 ![Sessions](images/combat-sessions.png)
 
-**Deaths** lists every death with its cause and killer, the killer's ship, your ship and the system. **Victims** breaks down your bounty kills by ship, pilot rank and faction.
+**Deaths** starts with a button for each cause of death, with how many deaths and the vouchers lost to them. Click a cause to list only those deaths, and click it again to list them all. The causes are:
+
+- **Commander:** killed by another player
+- **Thargoid**
+- **Station defences:** shot down by a station, carrier, megaship, or settlement
+- **NPC ship**
+- **On foot:** killed by an NPC soldier
+- **Self-destruct**
+- **Overheated:** heat damage just before the death
+- **No killer logged:** a crash, the environment, or something else the journal doesn't name
+
+Filter the deaths by cause, killer, and system. The table lists each death with its time, commander, cause, killer (with their rank, and how many others took part), the killer's ship, your ship, the system, and the vouchers lost.
+
+**Victims** breaks your kills down three ways: bounty kills by the victim's **Ship**, by their **Pilot rank** (known only when you'd fully scanned the pilot first), and every kill by **Faction**, with the kills and credits for each. Hover over a bar to see its share of all kills.
 
 ![Deaths](images/combat-deaths.png)
 
@@ -318,7 +884,16 @@ Kills, combat sessions, deaths and interdictions from every journal. A session r
 
 ## Chat
 
-Every chat message you've received or sent, on every channel. The buttons at the top show or hide players, your own messages, NPCs and system messages. Search messages and names, and filter by time and channel. Click a sender's name to see only their messages.
+Every chat message your commanders have received or sent, on every channel.
+
+The buttons at the top show or hide each kind of message, with how many there are of each:
+
+- **Players:** messages from other commanders
+- **Sent:** your own messages, shown as "You → recipient"
+- **NPCs:** messages from NPC ships and stations. These are hidden until you turn them on.
+- **System:** messages from the game itself
+
+The filter bar searches messages and sender names, chooses the period, and chooses a channel (such as Local, System, Wing, Squadron, Squad Leaders, Direct, or NPC), with how many messages each has. Click a sender's name to show only their messages. The **From** label above the table shows who you're filtering by, and its **×** clears it.
 
 ![Chat](images/chat.png)
 
@@ -326,30 +901,48 @@ Every chat message you've received or sent, on every channel. The buttons at the
 
 ## Settings
 
-### Password and updates
+### Password
 
-**Password:** other devices on your network need this password to use the dashboard. On the PC running EDJT it's never asked. Until you set one, other devices can't use EDJT at all. It can only be set or changed on the PC running EDJT, or over HTTPS (see [below](#using-edjt-from-your-phone-or-another-computer)); other devices only get **Log Out** here.
+Other devices (a phone, or another computer) need this password to use the dashboard. On the computer running EDJT, it's never asked. **Until you set a password, other devices can't use EDJT at all.** The badge at the top right of the section says whether one is set.
 
-**Updates:** EDJT checks GitHub once an hour for a new release and shows a banner when there is one. It never installs anything itself. Untick **Check for updates** to turn this off.
+- **Set Password** or **Change Password:** the password needs at least 8 characters. Changing it logs every other device out.
+- **Remove Password:** turns off access from other devices again (after asking).
+- **Log Out** (on other devices): ends this device's login.
+
+The password can only be set, changed, or removed on the computer running EDJT, or over HTTPS (see [Using EDJT from Your Phone or Another Computer](#using-edjt-from-your-phone-or-another-computer)). On another device over plain HTTP, this section only offers **Log Out**. Over HTTPS from another device, changing or removing the password also asks for the current one.
+
+### Updates
+
+EDJT checks GitHub once an hour for a new release. When there's one, a banner appears at the top of every page, and this section shows a **Download** button and an **Update available** badge. The section also says which version you're running and when EDJT last checked. EDJT never downloads or installs anything itself; see [Getting Started](#getting-started) for how to update.
+
+Untick **Check for updates** to turn the check off. Nothing is sent to GitHub besides the request itself.
 
 ![Settings](images/settings.png)
 
 ### Reporting
 
-EDJT can send what you do in the game to the community's data networks, so you don't need another tool running for them:
+EDJT can send what you do in the game to the community's data networks, so you don't need another tool, such as EDMC, running for them:
 
-- **EDDN** (the Elite Dangerous Data Network): systems, bodies, stations and markets, shared with Spansh, Inara, EDSM and other sites. Nothing about you is sent besides your commander name, which EDDN hides.
-- **Inara**: your Inara commander profile, including travel log, ships, materials, ranks, missions, community goals and more. Needs your Inara API key (Inara → Settings → API key).
-- **EDSM**: your EDSM flight log and commander profile, and the discoveries credited to you. Needs your EDSM commander name and API key (EDSM → My API Key).
+- **EDDN** (the Elite Dangerous Data Network) shares systems, bodies, stations, and markets with Spansh, Inara, EDSM, and other sites. Nothing about you is sent besides your commander name, which EDDN hides.
+- **Inara** keeps your Inara commander profile up to date: your travel log, ships, materials, ranks, missions, community goals, and more. It needs your Inara API key (on Inara: *Settings* → *API key*).
+- **EDSM** keeps your EDSM flight log and commander profile up to date, and credits your discoveries to you. It needs your EDSM commander name and API key (on EDSM: *My API Key*).
 
-Each service is off for every commander until you turn it on here, and nothing from before then is sent. Turning services on and entering API keys only works on the PC running EDJT, or over HTTPS; pausing works from any device.
+**Don't turn a service on here if another tool (EDMC, EDDiscovery, or EDDI) already sends to it for that commander.** Otherwise everything is sent twice.
 
-**Don't turn a service on here if another tool (EDMC, EDDiscovery, EDDI) already sends to it for that commander.** Otherwise everything is sent twice.
+The table has a row for each commander and a column for each service:
 
-API keys are stored encrypted and are never shown again after you save them.
+- **The On/Off box** turns the service on or off for that commander. Every service starts off, and nothing from before you turn it on is ever sent.
+- **Add Key** (or **Add Name** for EDSM's commander name) opens the fields the service needs. You have to add them before you can turn the service on. Once added, the link reads **Key Set**. Click it to replace the key, change the name, or **Remove Key**.
+- **Stopped** shows when a service has stopped sending, such as when it refused the API key. Hover over it to see why. Entering the key again starts it again.
+- **Paused** shows what's paused for the commander. Click it to open the same pause and resume controls as the commander's card (see [Commander Details](#commander-details)).
 
-- **Pausing:** use the **Reporting** badge on a commander's card (see [Commanders](#overview-and-commander-details)). Paused exploration data and everything else is held until you resume, when you choose to send or discard it. Paused market data is dropped, since it would be stale.
-- **Catching up:** journal entries from while EDJT wasn't running aren't sent straight away. A banner asks whether to **Send** or **Discard** them.
+Turning services on and entering API keys only works on the computer running EDJT, or over HTTPS. Pausing works from any device. API keys are stored encrypted, and they're never shown again after you save them.
+
+How sending works:
+
+- **Pausing:** use the **Reporting** button on a commander's card, or the **Paused** column here. You can pause exploration data, market data, everything else, or everything at once. Paused exploration data and everything else is held until you resume, and then you choose whether to send it or discard it. Paused market data is dropped, since it would be stale.
+- **Catching up:** journal entries written while EDJT wasn't running (or read more than 10 minutes after they were written) aren't sent straight away. A banner asks whether to **Send** or **Discard** them. Inara and EDSM send nothing newer until you choose. Market data from then is always dropped.
+- **What's never sent:** nothing from the game's beta or the Legacy client is sent, and nothing is sent while you're crewing on another commander's ship.
 
 ![Reporting](images/settings-reporting.png)
 
@@ -357,21 +950,50 @@ The main [README](../../README.md#how-it-works) lists exactly what's sent to eac
 
 ### Database
 
-How big EDJT's database is, what's in it, and where it's kept. **Journal Details** opens the [Journals](#journals) page.
+The **Database** section shows:
 
-**Reset Database…** deletes everything EDJT has stored and reads your journals again. Your notes and manual BGS adjustments go with it, and anything waiting to be sent is dropped. Settings and the password are kept. EDJT can keep a copy of the old database beside the new one first; delete the copies once you no longer need them (they're counted here). Resetting only works on the PC running EDJT, or over HTTPS.
+- **Size on Disk:** the database's size, including free space inside it and its write-ahead log
+- **Journal Entries:** how many entries are stored, from when to when
+- **Journal Files:** how many journal files have been read, how many are no longer on disk, and how many couldn't be read
+- **Commanders**
+- **Your Additions:** your notes and manual BGS adjustments
+- **Disk Free:** the free space on the database's disk (amber when there's less free than the database's size)
+- **Copies Kept on Reset:** copies of the database kept by earlier resets, and how much space they take
+
+Below them is the database's location (click it to copy it), and **Journal Details**, which opens the [Journals](#journals) page.
 
 ![Database](images/settings-database.png)
 
+**Reset Database…** deletes everything EDJT has stored and reads your journals again from scratch. Use it if something has gone badly wrong; [rebuilding the stat modules](#stat-modules) is usually enough to fix wrong figures. A reset deletes:
+
+- every stored journal entry. Journals that are no longer in your journal folder (deleted, or from another computer) can't be read again, and the reset says how many of those there are.
+- your notes and manual BGS adjustments
+- the BGS tick history, which can't be read from journals
+- anything waiting to be sent to the reporting services
+
+Settings (such as the password and the reporting services) are kept. Reading the journals again can take several minutes, and the banners at the top show how far along it is.
+
+To reset, you tick that you understand, and type `RESET` to confirm (and from another device, enter the password). **Keep a copy of the database first** is ticked by default: EDJT saves a copy beside the database before resetting, and tells you where it is. To go back to that copy later, quit EDJT, delete the database file and any files beside it ending in `-wal` or `-shm`, and then rename the copy to the database's name. Delete the copies once you no longer need them.
+
+Resetting only works on the computer running EDJT, or over HTTPS.
+
 ### SQL Query
 
-For the curious: run your own read-only SQL queries on everything EDJT has stored, journal entries included. **Example Queries…** has some to start from, and **Show Schema** lists every table and column. Results are limited to 1,000 rows, and a query can't change anything.
+For the curious: run your own SQL queries on everything EDJT has stored, journal entries included.
+
+- **Example Queries…** has some to start from: events by count, the latest 50 entries, bounties by commander, corrupt journal files, and known carriers.
+- **Show Schema** lists every table and view, and their columns. Click a table to expand it.
+- **Run Query** (or Ctrl+Enter) runs the query, and shows how many rows came back and how long it took.
+
+Journal entries are stored as JSON in the `data` column of `journal_entries`. Read a field with `json_extract(data, '$.FieldName')`. Queries run on a read-only connection, so they can't change anything. Results are limited to 1,000 rows, and the results table has the same sorting and [table settings](#tables) as the others.
 
 ![SQL query](images/settings-sql.png)
 
-### Stat modules
+### Stat Modules
 
-Each page's figures come from a *stat module* that reads certain journal events. This lists them, with the events each one reads. **Rebuild** recalculates a module from all stored entries (**Rebuild All** does every module), in case something looks wrong after an update.
+Each page's figures come from a *stat module* that reads certain journal events into tables of its own. This section lists every module, with what it covers, the events it reads, how far it has got (the last entry it processed), and when it last updated.
+
+**Rebuild** works a module's figures out again from every stored entry, and **Rebuild All** does every module. Use it if something looks wrong after an update. While a module rebuilds, a banner shows its progress, and the dashboard updates when it's done.
 
 ![Stat modules](images/settings-stat-modules.png)
 
@@ -379,54 +1001,108 @@ Each page's figures come from a *stat module* that reads certain journal events.
 
 ## Journals
 
-Open this page from the journal count at the bottom of the sidebar, or with **Journal Details** under Settings → Database. It shows:
+Every journal file EDJT has read, and what's in them. Open this page by clicking the connection status at the bottom of the sidebar, or with **Journal Details** under [Settings → Database](#database). Like the other pages, it follows the commander picker.
 
-- how many journal files there are and how many are being written right now
-- how many were read, and how many couldn't be (flagged or corrupt)
-- the most common events
+### Overview
+
+The tiles show:
+
+- **Journal folders,** when EDJT reads more than one: how many journals are in each folder (**Folder 1**, **Folder 2**, and so on; hover over a folder to see its path)
+- **Journal files:** how many, and their total size
+- **Active:** journals the game is writing to right now
+- **Parsed:** journals read successfully, and how many are no longer in the journal folder (their entries are kept)
+- **Flagged / corrupt:** journals that couldn't be read
+- **Pending:** journals waiting for the game to say whose they are
+- **Copies:** copies of journals already read (from a second folder, say), which are skipped
+- **Entries:** how many journal entries are stored, and how many unreadable lines were skipped
+- **Date range:** from the first entry to the latest
+
+**Active Journals** lists the journals the game is writing to now, with their commander, entries, and when the last entry was written. **Most Common Events** lists the events your journals contain the most of.
 
 ![Journals](images/journals.png)
 
-**Journal Files** lists every file with its status (and the reason when a file couldn't be read), commander, entries, size and game version.
+### Journal Files
+
+**Journal Files** lists every file, with its folder (with more than one folder), status, commander, entries, size, game version, and last entry. The statuses are:
+
+- **parsed:** read, with its entries stored
+- **pending:** the game hasn't yet written whose journal it is
+- **corrupt:** the file has no single commander (it names none, or more than one), so its entries aren't stored. Hover over the status, or look in the Commander column, for the reason.
+- **copy:** the same journal as one already read; skipped
+
+Badges mark files that are **Active** (being written now), **Removed** (no longer in the journal folder, though their entries are kept), and **Legacy** (written by the Legacy game client, and left out of every page's figures).
+
+Filter the list by file name, commander, or reason, by period, by status (including **No Longer in Folder**), by folder, and with **Active Only**.
 
 ![Journal files](images/journal-files.png)
 
-Click a file to see its raw journal lines. Filter them by event name.
+### Reading a Journal
 
-![Raw journal lines](images/journal-raw-lines.png)
+Click a file to open it below the list. **Close** closes it.
+
+- **A parsed file** shows its entries, newest first, with each one's line number, time, event, and data. Type an exact event name (such as `FSDJump`) to show only that event. Click an entry to expand its data as formatted JSON.
+- **A file that wasn't parsed** (corrupt, pending, or a copy) is read straight from the journal folder instead. The top says when the file was read, how many lines and bytes it has, when it last changed, and how many lines aren't readable journal entries. It also lists every commander the file names, and on which lines. Show **All Lines**, only **Unreadable Lines**, or only **Lines Naming a Commander**, or search the lines' text. Unreadable lines are highlighted; click one to see why it can't be read. **Read Again** reads the file afresh.
+
+![Journal entries](images/journal-raw-lines.png)
 
 ---
 
-## Using EDJT from your phone or another computer
+## Using EDJT from Your Phone or Another Computer
 
-The dashboard is a web page, so any device on your network can open it at `http://<your PC's address>:4267`. Watching an AFK session from your phone is the main reason this exists.
+The dashboard is a web page, so any phone, tablet, or computer on the same network can open it at `http://<address>:4267`, where `<address>` is the address of the computer running EDJT, such as `http://192.168.1.20:4267`. Watching an AFK session from your phone is the main reason this exists.
 
-1. On the PC running EDJT, set a password under [Settings → Password](#password-and-updates).
-2. On the other device, open the address above and log in. A login lasts 30 days. Changing the password logs every device out.
+To find the address on Windows, open a Command Prompt or PowerShell window and run `ipconfig`. The address is the **IPv4 Address** of your network adapter. On Linux, `hostname -I` shows it.
+
+1. **On the computer running EDJT,** set a password under [Settings → Password](#password). Other devices can't use EDJT until one is set.
+2. **On the other device,** open the address in a browser and log in with the password. A login lasts 30 days. Changing the password logs every device out.
+
+After 5 wrong passwords, logins from that device are refused for a minute. If the other device can't connect at all, check that both devices are on the same network, and that your firewall lets other devices on your network reach EDJT.
 
 ![Logging in from another device](images/login.png)
 
-On a phone, the sidebar becomes a menu behind the ☰ button, and the pages rearrange to fit.
+On a phone, the sidebar becomes a menu behind the ☰ button at the top left. The bar at the top also shows the last tick (tap it to copy a Discord timestamp) and a dot showing the connection status (tap it to open the Journals page). The pages rearrange to fit the narrower screen.
 
 <p>
   <img src="images/mobile-menu.png" alt="The menu on a phone" width="300">
   <img src="images/mobile-missions.png" alt="Missions on a phone" width="300">
 </p>
 
-EDJT serves the dashboard over plain HTTP, so the password is sent unencrypted on your network. That's why, from other devices, the password, reporting services and API keys can't be changed and the database can't be reset: do those on the PC running EDJT. To use EDJT over HTTPS (from outside your network, say), put a reverse proxy in front of it; over HTTPS through it, other devices can do those too. The main README explains [how to set one up](../../README.md#using-it-through-a-reverse-proxy-https).
+### Security
+
+EDJT serves the dashboard over plain HTTP, so the password and everything else travel unencrypted on your network. That's why other devices can't do the following things, which you have to do on the computer running EDJT instead:
+
+- set, change, or remove the password
+- turn reporting services on or off, or enter API keys
+- reset the database
+
+Use EDJT from other devices only on networks you trust.
+
+To use EDJT over HTTPS, such as from outside your home network, put a reverse proxy (such as nginx) in front of it. Over HTTPS through the proxy, other devices can do all of the above too. The main README explains [how to set one up](../../README.md#using-it-through-a-reverse-proxy-https).
 
 ---
 
-## Where your data is kept
+## Where Your Data Is Kept
 
-- **Database and settings:** `%LOCALAPPDATA%\edjt` on Windows (`~/.local/share/edjt` on Linux). This holds `journals.db` (everything read from your journals, plus your notes and adjustments) and `settings.json` (settings, the password's hash, and encrypted API keys).
-- **Your journals** are only ever read, never changed. Once read, they can be deleted.
-- **What EDJT connects to:**
-  - Frontier's server clock, to check your PC's time
-  - GitHub, to check for new releases (unless turned off)
-  - Inara, once, for the rank and engineer pictures
-  - the reporting services you've turned on
+- **Database and settings:** `%LOCALAPPDATA%\edjt` on Windows (usually `C:\Users\<you>\AppData\Local\edjt`), or `~/.local/share/edjt` on Linux. This folder holds:
+  - `journals.db`: everything read from your journals, plus your notes and BGS adjustments, and the BGS tick history
+  - `settings.json`: your settings, the password's hash (never the password itself), and your encrypted API keys
+  - on Windows, `edjt.log` (EDJT's log, which the tray icon's **Show Log** opens) and the tray icon's small helper program
+  - the rank, Powerplay, and engineer images downloaded from Inara
+- **The key for your API keys,** on Linux: `~/.config/edjt/secret.key`, readable only by you. On Windows, API keys are encrypted with Windows' own protected storage, which only your Windows account on that computer can decrypt. If you copy your data folder to another computer, everything works as before, except that you have to enter your API keys again.
+- **Your journals** are only ever read, never changed. Once EDJT has read them, they can be deleted.
 
-  Nothing about you is sent, except to the reporting services you choose.
+To move or back up your data, quit EDJT and copy the data folder. To start completely afresh, quit EDJT and delete the folder.
 
-Command-line options (a different port, journal folder or database, and more) are listed in the main [README](../../README.md#options).
+### What EDJT Connects To
+
+Nothing about you or your journals is sent anywhere, except to the reporting services you turn on.
+
+- **Frontier's server clock,** when EDJT starts and then hourly, to check your computer's clock
+- **GitHub,** hourly, to check for a new release (unless turned off under [Updates](#updates)), and to check whether a reporting feature of this version has been switched off because of a problem
+- **The BGS tick tracker** ([tick.infomancer.uk](http://tick.infomancer.uk/)), every 5 minutes
+- **Inara,** to download the rank, Powerplay, and engineer pictures, the first time EDJT runs and whenever some are missing
+- **EDDN, Inara, and EDSM,** only for the commanders and services you've turned on (EDSM's list of events it doesn't want is also checked every 2 hours)
+
+Websites you open from the dashboard (such as Spansh, EDSY, Coriolis, and the Wanderer's Toolbox) are opened by your browser, not by EDJT.
+
+Command-line options (a different port, journal folder, or database, and more) are listed in the main [README](../../README.md#options).

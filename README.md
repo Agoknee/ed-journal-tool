@@ -201,6 +201,7 @@ journal files ──▶ JournalIngester ──▶ journal_files / journal_entrie
 - **Connections EDJT makes by itself.** Nothing about you or your journals is sent in any of them:
   - **Frontier's server time** (`api.orerve.net`), at startup and hourly, to check this computer's clock (`src/clock-check.mjs`).
   - **GitHub's latest release** (`api.github.com/repos/Agoknee/ed-journal-tool/releases/latest`), at startup and hourly, unless "Check for updates" is turned off under Settings (`src/github/update-check.mjs`). Drafts and prereleases aren't counted, so a release shows once it's published.
+  - **The BGS tick** (`tick.infomancer.uk`, the source BGS-Tally uses), every 5 minutes, to split BGS activity by tick (`src/bgs-ticks.mjs`).
   - **Inara's rank, Powerplay and engineer images**, on first run and whenever some are missing, unless started with `--no-download-images` (`src/assets/inara-assets.mjs`).
   - **The reporting off-switch** (`raw.githubusercontent.com/Agoknee/ed-journal-tool/killswitches/killswitches.json`), at startup and hourly: lets a released version be stopped from sending something to EDDN, Inara or EDSM. If it can't be read, nothing is blocked (`src/github/kill-switches.mjs`).
   - **EDDN, Inara and EDSM**, only for the commanders and services turned on under Settings → Reporting (see below).

@@ -11,7 +11,10 @@
  * - Player chat messages are replaced with stock lines: other people's words aren't ours to publish.
  * - FIDs, carrier IDs (market IDs), callsigns and the Windows/Linux user name in paths are replaced
  *   by rule, wherever they appear.
- * NPCs, stations, systems and factions keep their game names.
+ * NPCs, stations, systems and factions keep their game names, apart from staging in names.local.mjs:
+ * systems shown under other names (systemRenames), and where the Commanders page shows each
+ * commander (locations).
+ * The page also mustn't warn about the clock of the computer taking the shots, or say it's a test copy.
  */
 import os from 'node:os';
 
@@ -74,6 +77,8 @@ const SHORT_CALLSIGN_KEYS = new Set(['callsign', 'station_name', 'carrier_callsi
 // Fields that can hold another player's carrier name as a plain string. Only these: some carriers are
 // named after ordinary words ("Anarchy") that also appear as governments and security levels.
 const CARRIER_FIELD_PATTERN = /station|carrier|market|signal|display|killer|location|docked|^name$/i;
+// A death's cause when the killer was another player: "player" now, "commander" in older databases.
+const PLAYER_CAUSES = ['player', 'commander'];
 const NPC_NAME_PATTERN = /^(System|Federal|Power|Spec Ops|Unknown|Pirate|Imperial|Alliance)/;
 
 /**
@@ -99,15 +104,35 @@ export async function buildAnonymizer(runQuery, names) {
   // Chat senders and player interdictors are players even in a record otherwise marked NPC.
   const knownPlayerNames = new Set((await runQuery(`SELECT DISTINCT sender_name FROM chat_messages WHERE sender_type <> 'npc' AND sender_name IS NOT NULL
       UNION SELECT DISTINCT interdictor FROM combat_interdictions WHERE is_player = 1 AND interdictor IS NOT NULL`)).map(([name]) => name));
-  const playerKillers = (await runQuery("SELECT DISTINCT killer_name FROM combat_deaths WHERE cause = 'commander' AND killer_name IS NOT NULL")).map(([name]) => name);
+  const playerKillers = (await runQuery(`SELECT DISTINCT killer_name FROM combat_deaths
+      WHERE cause IN (${PLAYER_CAUSES.map((cause) => `'${cause}'`).join(', ')}) AND killer_name IS NOT NULL`)).map(([name]) => name);
+  for (const name of playerKillers) knownPlayerNames.add(name);
+
+  // Staging (see names.example.mjs): systems shown under other names, and where commanders are shown.
+  const systemRenames = (names.systemRenames ?? []).map(({ from, to, keepFor = [] }) => ({
+    pattern: new RegExp(`\\b${from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'gi'),
+    to,
+    keepFor: new Set(keepFor),
+  }));
+  const stagedLocations = names.locations ?? {};
 
   function makeShortCallsign(realCallsign) {
     if (shortCallsigns[realCallsign]) return shortCallsigns[realCallsign];
     return makeCallsign(`short:${realCallsign}`).replace('-', '').replace(/\d/g, (digit) => 'KLMNPQRSTU'[digit]).slice(0, 4);
   }
 
-  function rewriteString(text, key) {
-    if (typeof text !== 'string' || text === '') return text;
+  /** @param {Set<string>} recordCommanders the real names of the commanders the record is about */
+  function renameSystems(text, recordCommanders) {
+    let result = text;
+    for (const { pattern, to, keepFor } of systemRenames) {
+      if (![...recordCommanders].some((name) => keepFor.has(name))) result = result.replace(pattern, to);
+    }
+    return result;
+  }
+
+  function rewriteString(originalText, key, recordCommanders = new Set()) {
+    if (typeof originalText !== 'string' || originalText === '') return originalText;
+    const text = renameSystems(originalText, recordCommanders);
     if (PERSON_KEYS.has(key) && text.length > 1 && !NPC_NAME_PATTERN.test(text)) {
       if (/^[A-Z0-9]{3}-[A-Z0-9]{3}$/.test(text)) return makeCallsign(text);
       if (shortCallsigns[text]) return shortCallsigns[text];
@@ -138,18 +163,36 @@ export async function buildAnonymizer(runQuery, names) {
 
   // NPCs and stations keep their game-generated names; only players are renamed.
   function isNpcRecord(record) {
-    return (record.cause && record.cause !== 'commander') || record.is_player === 0 || record.is_player === false
+    return (record.cause && !PLAYER_CAUSES.includes(record.cause)) || record.is_player === 0 || record.is_player === false
       || record.sender_type === 'npc' || record.senderType === 'npc';
   }
   function isPlayerChat(record) {
     return (record.sender_type && record.sender_type !== 'npc') || (record.senderType && record.senderType !== 'npc');
   }
 
-  function rewriteValue(value, key) {
-    if (typeof value === 'string') return rewriteString(value, key);
+  /** The real names of the commanders a record is about: its own, any it lists, and its parents'. */
+  function findRecordCommanders(record, parentCommanders) {
+    const names = new Set(parentCommanders);
+    for (const name of [record.commander_name, record.commanderName]) if (typeof name === 'string') names.add(name);
+    // A carrier's commanders (links with commander_name), not a response's list of every commander.
+    if (Array.isArray(record.commanders)) {
+      for (const commander of record.commanders) if (typeof commander?.commander_name === 'string') names.add(commander.commander_name);
+    }
+    return names;
+  }
+
+  /** A current location (Commanders page) moved to where names.locations puts that commander. */
+  function stageLocation(record) {
+    const isLocation = 'commander_name' in record && 'star_system' in record && 'is_docked' in record;
+    return isLocation && stagedLocations[record.commander_name] ? { ...record, ...stagedLocations[record.commander_name] } : record;
+  }
+
+  function rewriteValue(value, key, parentCommanders = new Set()) {
+    if (typeof value === 'string') return rewriteString(value, key, parentCommanders);
     if (typeof value === 'number') return fakeCarrierIds.get(value) ?? value;
-    if (Array.isArray(value)) return value.map((item) => rewriteValue(item, key));
+    if (Array.isArray(value)) return value.map((item) => rewriteValue(item, key, parentCommanders));
     if (!value || typeof value !== 'object') return value;
+    const recordCommanders = findRecordCommanders(value, parentCommanders);
     const isNpc = isNpcRecord(value);
     const isChatFromPlayer = isPlayerChat(value);
     const result = {};
@@ -158,15 +201,21 @@ export async function buildAnonymizer(runQuery, names) {
       // guide is about the released app, so Settings → Reporting mustn't say "This is a test copy".
       if (childKey === 'isMock' && child === true) {
         result[childKey] = false;
+      } else if (childKey === 'clock' && child?.isOff) {
+        // Nor carry a warning about the clock of whichever computer took them.
+        result[childKey] = { ...child, isOff: false };
       } else if (isChatFromPlayer && (childKey === 'message' || childKey === 'raw_message') && typeof child === 'string') {
         result[childKey] = CHAT_LINES[hashText(child) % CHAT_LINES.length];
       } else if (isNpc && PERSON_KEYS.has(childKey) && !knownPlayerNames.has(child)) {
         result[childKey] = child;
+      } else if (PERSON_KEYS.has(key) && (childKey === 'value' || childKey === 'label') && knownPlayerNames.has(child)) {
+        // A filter's options ("killers": [{ value, label }]): NPCs stay, players are renamed.
+        result[childKey] = makePersonName(child);
       } else {
-        result[rewriteString(childKey)] = rewriteValue(child, childKey);
+        result[rewriteString(childKey)] = rewriteValue(child, childKey, recordCommanders);
       }
     }
-    return result;
+    return stageLocation(result);
   }
 
   /** The browser asks for fake carrier IDs and FIDs (it only has those): turned back into real ones for the server. */

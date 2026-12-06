@@ -24,6 +24,10 @@ async function showLastThirtyDaysOfBgs(page) {
   await page.locator('select').filter({ has: page.locator('option', { hasText: 'Last 30 Days' }) }).first().selectOption({ label: 'Last 30 Days' });
 }
 
+/** The galaxy map shot's commander (as the screenshots name them), and how many steps closer it flies. */
+const GALAXY_MAP_COMMANDER = 'CMDR FRY III';
+const GALAXY_MAP_ZOOM_STEPS = 3;
+
 const section = (name, page, targetId, extra = {}) => ({ name, page, action: targetId ? scrollToSection(targetId) : undefined, ...extra });
 
 export const shots = [
@@ -57,10 +61,22 @@ export const shots = [
     await scrollToSection('travel-history')(page);
     await page.locator('#travel-history').locator('xpath=following::button[@aria-label="Table settings"][1]').click();
   } },
-  { name: 'galaxy-map', page: 'travel', settle: 9000, action: async (page) => {
+  // Zoomed in on a commander, close enough to see trails but with other commanders still in view:
+  // double-clicking a commander's label flies the camera a step closer to them.
+  { name: 'galaxy-map', page: 'travel', settle: 6000, action: async (page) => {
     await page.getByRole('button', { name: 'Show Galaxy Map' }).click();
     await page.waitForTimeout(500);
     await scrollToSelector('.galaxy-map', 60)(page);
+    await page.waitForTimeout(6000);
+    for (let step = 0; step < GALAXY_MAP_ZOOM_STEPS; step += 1) {
+      const label = page.locator('.galaxy-label-commander', { hasText: GALAXY_MAP_COMMANDER });
+      const bounds = await label.boundingBox();
+      if (!bounds) throw new Error(`no map label for ${GALAXY_MAP_COMMANDER}`);
+      await page.mouse.dblclick(bounds.x + 4, bounds.y + bounds.height / 2);
+      await page.waitForTimeout(2500);
+    }
+    // Off the map, or the star under the pointer shows its tooltip.
+    await page.mouse.move(5, 5);
   } },
 
   section('trade', 'trade'),

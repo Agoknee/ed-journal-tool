@@ -29,3 +29,23 @@ export const fakeUserName = 'fry';
 
 /** More text that must never show on a page (checked case-insensitively after each screenshot). */
 export const leakChecks = [];
+
+/**
+ * Staging, both optional. Systems shown under another name on every page (and bodies named after
+ * them), except in records about the commanders in keepFor (real names): to keep a system you play
+ * in a lot from turning up everywhere.
+ */
+export const systemRenames = [
+  { from: 'HIP 12345', to: 'Plaa Trua AB-C d1-2', keepFor: ['My Commander'] },
+];
+
+/**
+ * Where the Commanders page shows each commander (by made-up name), instead of where they are: any
+ * of the travel locations' fields. A carrier shows as "carrier_name (station_name)" when it has a name.
+ */
+export const locations = {
+  'Philip J. Fry': {
+    star_system: 'Sol', system_address: 10477373803, body: 'Abraham Lincoln', body_type: 'Station',
+    is_docked: 1, station_name: 'Abraham Lincoln', station_type: 'Orbis', carrier_name: null,
+  },
+};
