@@ -247,6 +247,6 @@ On the next launch, a new module processes all stored entries. Bumping `version`
 | `/api/stats/fuel-deposits/{deposits,totals}` | Carrier depot tritium deposits |
 | `/api/stats/markets` | Known stations/carriers (resolves market ids to names) |
 | `/api/stats/hauling/projects`, `/projects/:key` | Hauling projects (found and the user's own, `hidden=true` for hidden ones too), and one with its trips |
-| `POST /api/hauling-projects`, `PUT`/`DELETE /api/hauling-projects/:id`, `PUT /api/hauling-project-overrides/:key` | The user's own hauling projects `{ title, commanderId, startAt, endAt }`; renaming, finishing or hiding a found one `{ title?, isEnded?, isHidden? }` |
+| `POST /api/hauling-projects`, `PUT`/`DELETE /api/hauling-projects/:id`, `PUT /api/hauling-project-overrides/:key` | The user's own hauling projects `{ title, commanderId, startAt, endAt, replacesKey? }` (`replacesKey`: a found project it replaces, which is hidden); renaming, finishing or hiding a found one `{ title?, isEnded?, isHidden? }` |
 
 Most list endpoints accept `commander=<id|all>`, `search=`, `period=24h|7d|30d|90d|1y` or `from=`/`to=`, `sort=`, `order=asc|desc`, `limit=` and `offset=`.
