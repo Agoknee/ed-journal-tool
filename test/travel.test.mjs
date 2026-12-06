@@ -121,3 +121,24 @@ test('travel: the map lists each system once, with jumps from where they started
     assert.equal(carrierOnly.systems.length, 2, 'the jump’s start and end');
   });
 });
+
+test('travel: a location docked at a carrier carries the carrier’s name once it’s known', async () => {
+  const docked = (callsign, marketId, at) => event('Docked', {
+    ...SOL, StationName: callsign, StationType: 'FleetCarrier', MarketID: marketId,
+  }, at);
+  await withTravel([
+    docked('X1X-X1X', 3700000001, T(1)),
+  ], async (get) => {
+    const [location] = (await get('/locations')).locations;
+    assert.equal(location.station_name, 'X1X-X1X');
+    assert.equal(location.carrier_name, null, 'no name seen yet');
+  });
+  await withTravel([
+    event('FSSSignalDiscovered', { SystemAddress: SOL.SystemAddress, SignalName: 'BENDER’S BARGE X1X-X1X', SignalType: 'FleetCarrier' }, T(1)),
+    docked('X1X-X1X', 3700000001, T(2)),
+  ], async (get) => {
+    const [location] = (await get('/locations')).locations;
+    assert.equal(location.station_name, 'X1X-X1X');
+    assert.equal(location.carrier_name, 'BENDER’S BARGE');
+  });
+});

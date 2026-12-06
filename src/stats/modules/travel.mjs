@@ -73,6 +73,8 @@ export default defineStatModule({
     'LoadGame', 'Loadout', 'StartJump', 'Location', 'FSDJump', 'CarrierJump', 'Docked', 'Undocked',
     'SupercruiseEntry', 'SupercruiseExit', 'ApproachBody', 'LeaveBody',
   ],
+  // markets: the carrier names shown with a location.
+  dependsOn: ['markets'],
   ownedObjects: [
     { type: 'table', name: 'travel_locations' },
     { type: 'table', name: 'travel_jumps' },
@@ -298,9 +300,12 @@ export default defineStatModule({
     // GET /api/stats/travel/locations?commander=
     router.get('/locations', (request, response) => {
       const locationRows = database.prepare(`
-        SELECT commanders.name AS commander_name, locations.*
+        SELECT commanders.name AS commander_name, locations.*, directory.carrier_name
         FROM travel_locations AS locations
         JOIN commanders ON commanders.id = locations.commander_id
+        -- A carrier's Docked event only names its callsign; the name comes from the market directory
+        -- (the carrier's own stats, or its signal seen in a system), when it's known.
+        LEFT JOIN market_directory AS directory ON directory.market_id = locations.market_id AND directory.is_carrier
         WHERE (?1 IS NULL OR locations.commander_id = ?1)
         ORDER BY locations.updated_at DESC
       `).all(getCommanderIdFilter(request.query));
