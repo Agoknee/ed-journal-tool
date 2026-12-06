@@ -141,6 +141,30 @@ export const coreSchemaSql = `
   );
   CREATE INDEX IF NOT EXISTS idx_bgs_adjustments_time ON bgs_adjustments(timestamp);
 
+  -- Hauling projects the user made (src/stats/hauling-projects.mjs): everything one commander (or,
+  -- with commander_id null, every commander) hauled between two times. User data, not stats: never
+  -- cleared by stat rebuilds. end_at null means it's still going.
+  CREATE TABLE IF NOT EXISTS hauling_projects (
+    id            INTEGER PRIMARY KEY,
+    title         TEXT NOT NULL,
+    commander_id  INTEGER REFERENCES commanders(id),
+    start_at      TEXT NOT NULL,   -- journal-style UTC timestamps
+    end_at        TEXT,
+    created_at    TEXT NOT NULL,
+    updated_at    TEXT NOT NULL
+  );
+
+  -- What the user changed about a hauling project EDJT found itself: its title, hiding it (not a
+  -- project), or marking it finished. Keyed by the found project's key (hub market, direction and
+  -- first trip), so it holds through rebuilds. User data, never cleared by stat rebuilds.
+  CREATE TABLE IF NOT EXISTS hauling_project_overrides (
+    project_key  TEXT PRIMARY KEY,
+    title        TEXT,
+    is_hidden    INTEGER NOT NULL DEFAULT 0,
+    is_ended     INTEGER NOT NULL DEFAULT 0,
+    updated_at   TEXT NOT NULL
+  );
+
   -- Reporting to EDDN, Inara and EDSM (src/reporting): how far each service has looked through a
   -- commander's entries, and what it remembers between them (the system the commander is in, say).
   -- A commander and service without a row start from the newest entry, so a database reset (which

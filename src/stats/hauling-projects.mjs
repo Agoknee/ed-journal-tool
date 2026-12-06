@@ -1,0 +1,663 @@
+/**
+ * Hauling projects: runs of loads carried to or from one place, worked out from the hauling
+ * module's cargo moves (see modules/hauling.mjs), plus the ones the user makes by giving a time span.
+ *
+ * Worked out in four steps, checked against two years of the user's journals (colonisation builds,
+ * PTN Booze Cruises, carrier trade orders):
+ * 1. Stops: a commander's moves in one docking, onto the ship or off it, are one stop. A stop
+ *    smaller than a load (a quarter of the ship's cargo space, at least 16 t) is left out, so gifts
+ *    and top-ups don't make projects.
+ * 2. Trips: a stop unloading is joined to the commander's last load before it (within a few hours)
+ *    that had one of its commodities. A load nothing was unloaded from is a trip of its own.
+ * 3. Hubs: every trip has a pickup and a drop-off; a project is about the one that repeats (wine is
+ *    bought at one station and sold to many carriers; a construction depot takes cargo from several
+ *    carriers). Each end's trips are split where nothing happened there for PROJECT_GAP_MS, and a
+ *    trip goes to the end with more trips, so it belongs to one project only. Ends left with fewer
+ *    than MINIMUM_TRIPS make no project. Hubs are shared by commanders: two commanders hauling to
+ *    the same depot at the same time are one project.
+ * 4. Names: construction depots are colonisation builds, and a carrier filled for one shortly before
+ *    is its loading; wine is a Booze Cruise (bought at a station: the prep, sold at a station: the
+ *    cruise itself), and so is tritium sold to many PTN carriers (the prep). The rest are named by
+ *    what was carried and where.
+ *
+ * A project the user made takes every stop of its commander(s) in its time span, and those stops
+ * are left out of the found ones.
+ */
+
+const MINIMUM_LOAD_TONNES = 16;
+const MINIMUM_LOAD_SHARE_OF_HOLD = 0.25;
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+/** How long cargo can be carried between being loaded and unloaded, for the two to be one trip. */
+const TRIP_WINDOW_MS = 6 * HOUR_MS;
+/** A gap this long with no trips at a hub ends its project. */
+const PROJECT_GAP_MS = 10 * DAY_MS;
+const MINIMUM_TRIPS = 3;
+/**
+ * Found projects are current until this long after their last trip, and construction builds until
+ * finished, if hauled to within PROJECT_GAP_MS.
+ */
+const CURRENT_WINDOW_MS = 2 * DAY_MS;
+/** Loading a carrier counts toward a build if it ended at most this long before the build started. */
+const BUILD_LOADING_LEAD_MS = 30 * DAY_MS;
+/** Trips this close together count as one stretch of hauling, for the active time and the rate. */
+const ACTIVE_GAP_MS = HOUR_MS;
+
+/** Prep up to this long before a cruise is for that cruise. */
+const BOOZE_CRUISE_PREP_LEAD_MS = 60 * DAY_MS;
+/**
+ * Prep with no cruise after it (yet) ends at a gap this long. Shorter than PROJECT_GAP_MS: tritium
+ * is carried to PTN carriers every few days between cruises, which would otherwise join up for months.
+ */
+const UNANCHORED_PREP_GAP_MS = 3 * DAY_MS;
+/** Carrier arrivals in N0-N2 this close together are one cruise, if there are at least this many. */
+const CRUISE_ARRIVAL_GAP_MS = 4 * DAY_MS;
+const MINIMUM_CRUISE_ARRIVALS = 5;
+/** Cruises have been three weeks to two months apart; arrivals sooner after one are carriers moving about. */
+const MINIMUM_DAYS_BETWEEN_CRUISES_MS = 14 * DAY_MS;
+/** Wine or tritium carried to or from this many different carriers is Booze Cruise prep. */
+const MINIMUM_PREP_CARRIERS = 3;
+const BOOZE_CRUISE_COMMODITY = 'wine';
+const BOOZE_CRUISE_FUEL_COMMODITY = 'tritium';
+const PTN_CARRIER_PATTERN = /\bP\.?\s?T\.?\s?N\b/i;
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/**
+ * @param {object} input
+ * @param {object[]} input.moves          hauling_moves rows, oldest first
+ * @param {Map<number, object>} input.markets   market directory rows by market id
+ * @param {Map<number, object>} input.depots    construction depots by market id
+ * @param {object[]} input.manualProjects  the user's own projects
+ * @param {Map<string, object>} input.overrides  the user's changes to found projects, by key
+ * @param {number} input.now               ms since the epoch
+ * @returns {object[]} projects, newest first
+ */
+export function detectHaulingProjects({ moves, markets, depots, manualProjects, overrides, cruiseArrivalTimes = [], now }) {
+  const describeMarket = createMarketDescriber(markets, depots);
+  const stops = buildStops(moves, describeMarket);
+
+  const manual = manualProjects.map((manualProject) => ({
+    ...manualProject,
+    startMs: Date.parse(manualProject.startAt),
+    endMs: manualProject.endAt ? Date.parse(manualProject.endAt) : Infinity,
+    stops: [],
+  }));
+  const unclaimedStops = [];
+  for (const stop of stops) {
+    const claimant = manual.find((manualProject) => (manualProject.commanderId === null || manualProject.commanderId === stop.commanderId)
+      && stop.startMs >= manualProject.startMs && stop.startMs <= manualProject.endMs);
+    if (claimant) claimant.stops.push(stop);
+    else unclaimedStops.push(stop);
+  }
+
+  const foundProjects = findProjects(buildTrips(unclaimedStops), describeMarket);
+  nameFoundProjects(foundProjects, depots, cruiseArrivalTimes);
+  const projects = [
+    ...foundProjects.map((project) => finishFoundProject(project, overrides.get(project.key), depots, now)),
+    ...manual.map((manualProject) => finishManualProject(manualProject, buildTrips(manualProject.stops), now)),
+  ];
+  return projects.sort((first, second) => second.lastActivityMs - first.lastActivityMs);
+}
+
+/** Moves grouped into stops (one docking, one direction), keeping only those the size of a load. */
+function buildStops(moves, describeMarket) {
+  const stops = [];
+  const openStops = new Map();
+  for (const move of moves) {
+    const stopKey = `${move.commanderId}|${move.visit}|${move.marketId}|${move.isLoad}`;
+    let stop = openStops.get(stopKey);
+    if (!stop) {
+      stop = {
+        commanderId: move.commanderId,
+        commanderName: move.commanderName,
+        marketId: move.marketId,
+        isLoad: Boolean(move.isLoad),
+        market: describeMarket(move),
+        startMs: Date.parse(move.timestamp),
+        endMs: Date.parse(move.timestamp),
+        tonnes: 0,
+        value: 0,
+        cargoCapacity: null,
+        kinds: new Set(),
+        commodities: new Map(),
+      };
+      openStops.set(stopKey, stop);
+      stops.push(stop);
+    }
+    stop.endMs = Date.parse(move.timestamp);
+    stop.tonnes += move.quantity;
+    stop.value += move.value ?? 0;
+    stop.cargoCapacity = Math.max(stop.cargoCapacity ?? 0, move.cargoCapacity ?? 0) || null;
+    stop.kinds.add(move.kind);
+    const commodity = stop.commodities.get(move.commodity) ?? { commodity: move.commodity, name: move.commodityName, tonnes: 0 };
+    commodity.tonnes += move.quantity;
+    stop.commodities.set(move.commodity, commodity);
+  }
+  return stops.filter((stop) => stop.tonnes >= Math.max(MINIMUM_LOAD_TONNES, MINIMUM_LOAD_SHARE_OF_HOLD * (stop.cargoCapacity ?? 0)));
+}
+
+/**
+ * Stops joined into trips: each unload with the commander's latest load before it that carried
+ * one of its commodities; loads never unloaded from are trips without a drop-off, and unloads
+ * without a load trips without a pickup (mined cargo, or bought too long before).
+ */
+function buildTrips(stops) {
+  const trips = [];
+  const usedLoads = new Set();
+  const loadsByCommander = new Map();
+  for (const stop of [...stops].sort((first, second) => first.startMs - second.startMs)) {
+    const loads = loadsByCommander.get(stop.commanderId) ?? [];
+    loadsByCommander.set(stop.commanderId, loads);
+    if (stop.isLoad) {
+      loads.push(stop);
+      continue;
+    }
+    let source = null;
+    for (let index = loads.length - 1; index >= 0; index -= 1) {
+      const load = loads[index];
+      if (stop.startMs - load.endMs > TRIP_WINDOW_MS) break;
+      if ([...stop.commodities.keys()].some((commodity) => load.commodities.has(commodity))) {
+        source = load;
+        break;
+      }
+    }
+    if (source) usedLoads.add(source);
+    // Taken off and put back at the same place (cargo from a carrier into its own fuel tank, say)
+    // went nowhere: not hauling.
+    if (source?.marketId === stop.marketId) continue;
+    trips.push(createTrip(source, stop));
+  }
+  for (const stop of stops) {
+    if (stop.isLoad && !usedLoads.has(stop)) trips.push(createTrip(stop, null));
+  }
+  return trips.sort((first, second) => first.startMs - second.startMs);
+}
+
+function createTrip(source, destination) {
+  const carried = destination ?? source;
+  return {
+    commanderId: carried.commanderId,
+    commanderName: carried.commanderName,
+    source,
+    destination,
+    startMs: (source ?? destination).startMs,
+    endMs: carried.endMs,
+    tonnes: carried.tonnes,
+    commodities: carried.commodities,
+    // The run of trips each end is in (findProjects).
+    runs: new Map(),
+  };
+}
+
+/** Trips grouped by the end that repeats (step 3 above). */
+function findProjects(trips, describeMarket) {
+  const endKey = (stop) => `${stop.marketId}|${stop.isLoad ? 'load' : 'unload'}`;
+  const ends = (trip) => [trip.source, trip.destination].filter((stop) => stop && stop.marketId !== null);
+
+  // Each end's trips (trips are oldest first), split into runs where nothing happened there for
+  // PROJECT_GAP_MS. A stop is one end of each trip it's in, so the run is kept per trip and stop.
+  const lastRunByEnd = new Map();
+  for (const trip of trips) {
+    for (const stop of ends(trip)) {
+      const key = endKey(stop);
+      let run = lastRunByEnd.get(key);
+      if (run && trip.startMs - run.lastMs <= PROJECT_GAP_MS) {
+        run.trips.push(trip);
+        run.lastMs = Math.max(run.lastMs, trip.endMs);
+      } else {
+        run = { hubStop: stop, trips: [trip], lastMs: trip.endMs };
+        lastRunByEnd.set(key, run);
+      }
+      trip.runs.set(stop, run);
+    }
+  }
+  const getRun = (trip, stop) => trip.runs.get(stop);
+
+  // A depot is always the hub of a trip to it; otherwise the busier end, the drop-off on a tie.
+  const preference = (trip, stop) => {
+    const run = getRun(trip, stop);
+    return [stop.market.isDepot ? 1 : 0, run.trips.length, stop === trip.destination ? 1 : 0];
+  };
+  const isBetter = (first, second) => {
+    for (let index = 0; index < first.length; index += 1) if (first[index] !== second[index]) return first[index] > second[index];
+    return false;
+  };
+  const assigned = new Map();
+  for (const trip of trips) {
+    const candidates = ends(trip);
+    if (candidates.length === 0) continue;
+    const best = candidates.reduce((first, second) => (isBetter(preference(trip, second), preference(trip, first)) ? second : first));
+    assigned.set(trip, getRun(trip, best));
+  }
+  // Trips whose hub has too few go to their other end, when that one has enough.
+  const countAssigned = () => {
+    const counts = new Map();
+    for (const run of assigned.values()) counts.set(run, (counts.get(run) ?? 0) + 1);
+    return counts;
+  };
+  let counts = countAssigned();
+  for (const trip of trips) {
+    const run = assigned.get(trip);
+    if (!run || counts.get(run) >= MINIMUM_TRIPS) continue;
+    const other = ends(trip).map((stop) => getRun(trip, stop)).find((candidate) => candidate !== run && counts.get(candidate) >= MINIMUM_TRIPS);
+    if (other) assigned.set(trip, other);
+  }
+  counts = countAssigned();
+
+  const projects = new Map();
+  for (const trip of trips) {
+    const run = assigned.get(trip);
+    if (!run || counts.get(run) < MINIMUM_TRIPS) continue;
+    if (!projects.has(run)) {
+      projects.set(run, { hub: describeMarket({ marketId: run.hubStop.marketId }), hubIsLoad: run.hubStop.isLoad, trips: [] });
+    }
+    projects.get(run).trips.push(trip);
+  }
+  return [...projects.values()].map((project) => ({
+    ...project,
+    key: `${project.hub.marketId}:${project.hubIsLoad ? 'load' : 'unload'}:${new Date(project.trips[0].startMs).toISOString().replace(/\.\d{3}Z$/, 'Z')}`,
+    startMs: project.trips[0].startMs,
+    lastActivityMs: Math.max(...project.trips.map((trip) => trip.endMs)),
+  }));
+}
+
+/**
+ * Names found projects, links carrier loading to builds and Booze Cruise prep to its cruise, and
+ * merges the parts of one prep.
+ */
+function nameFoundProjects(projects, depots, cruiseArrivalTimes) {
+  const builds = projects.filter((project) => project.hub.isDepot);
+  for (const build of builds) {
+    build.kind = 'colonisation';
+    build.autoTitle = `Colonization Build ${build.hub.name} - ${build.hub.starSystem ?? 'Unknown System'}`;
+    build.depot = depots.get(build.hub.marketId) ?? null;
+  }
+
+  // When each cruise was: carriers arriving in N0-N2 with a commander aboard. Wine bought from
+  // carriers and sold at a station (Rackham's Peak) is the cruise's own project, when there is one;
+  // without arrivals (a commander who didn't ride along) it marks the cruise by itself.
+  const cruises = findCruises(cruiseArrivalTimes);
+  for (const project of projects) {
+    if (project.kind || project.hub.isCarrier || project.hubIsLoad) continue;
+    if (getMainCommodity(project) !== BOOZE_CRUISE_COMMODITY || !getOtherEnds(project).some((market) => market.isCarrier)) continue;
+    project.kind = 'booze_cruise';
+    project.autoTitle = `Booze Cruise - ${formatMonth(project.startMs)}`;
+    const cruise = cruises.find((candidate) => !candidate.project
+      && project.startMs >= candidate.startMs - DAY_MS && project.startMs <= candidate.endMs + CRUISE_ARRIVAL_GAP_MS);
+    if (cruise) cruise.project = project;
+    else cruises.push({ startMs: project.startMs, endMs: project.lastActivityMs, project });
+  }
+  cruises.sort((first, second) => first.startMs - second.startMs);
+
+  for (const project of projects) {
+    if (project.kind) continue;
+
+    // Filling a carrier that then supplied a build: the build's loading.
+    if (project.hub.isCarrier && !project.hubIsLoad) {
+      const build = builds.find((candidate) => candidate.startMs >= project.startMs
+        && candidate.startMs - project.lastActivityMs <= BUILD_LOADING_LEAD_MS
+        && candidate.trips.some((trip) => trip.source?.marketId === project.hub.marketId));
+      if (build) {
+        project.kind = 'colonisation_loading';
+        project.autoTitle = `${build.autoTitle} (Loading)`;
+        project.relatedKey = build.key;
+        build.relatedKey = project.key;
+        continue;
+      }
+    }
+
+    if (isBoozeCruisePrep(project)) {
+      project.kind = 'booze_cruise_prep';
+      continue;
+    }
+
+    const commodities = describeCommodities(project);
+    if (project.hub.isCarrier) {
+      const isTradeOrders = project.trips.every((trip) => (project.hubIsLoad ? trip.source : trip.destination)?.kinds.has(project.hubIsLoad ? 'buy' : 'sell'));
+      project.kind = 'carrier';
+      project.autoTitle = project.hubIsLoad
+        ? `${isTradeOrders ? 'Buying' : 'Unloading'} ${commodities} from ${project.hub.name}`
+        : `${isTradeOrders ? 'Trade Orders' : 'Loading'}: ${commodities} to ${project.hub.name}`;
+    } else {
+      project.kind = 'station';
+      project.autoTitle = `${commodities} ${project.hubIsLoad ? 'from' : 'to'} ${project.hub.name} - ${project.hub.starSystem ?? 'Unknown System'}`;
+    }
+  }
+
+  // A prep's parts (wine bought at a station, tritium and wine carried between carriers) are found
+  // apart, at different hubs, and a busy hub's run can go on through several cruises. So the prep
+  // trips are regrouped by the cruise each came before or during (a hub's trips after a cruise
+  // belong to the next one); trips with no cruise after them yet are one prep while they're within
+  // UNANCHORED_PREP_GAP_MS of each other.
+  const prepParts = projects.filter((project) => project.kind === 'booze_cruise_prep');
+  const prepTrips = prepParts.flatMap((part) => part.trips.map((trip) => ({ trip, hub: part.hub, hubIsLoad: part.hubIsLoad })))
+    .sort((first, second) => first.trip.startMs - second.trip.startMs);
+  const preps = [];
+  let openPrep = null;
+  for (const prepTrip of prepTrips) {
+    // Before a cruise, or while it's going on (carriers still arriving).
+    const cruise = cruises.find((candidate) => candidate.endMs + DAY_MS >= prepTrip.trip.startMs
+      && candidate.startMs - prepTrip.trip.startMs <= BOOZE_CRUISE_PREP_LEAD_MS) ?? null;
+    const isSamePrep = openPrep && (cruise ? openPrep.cruise === cruise : !openPrep.cruise && prepTrip.trip.startMs - openPrep.lastActivityMs <= UNANCHORED_PREP_GAP_MS);
+    if (!isSamePrep) {
+      openPrep = { hub: prepTrip.hub, hubIsLoad: prepTrip.hubIsLoad, extraHubs: new Map(), trips: [], cruise, lastActivityMs: 0 };
+      preps.push(openPrep);
+    }
+    openPrep.trips.push(prepTrip.trip);
+    openPrep.lastActivityMs = Math.max(openPrep.lastActivityMs, prepTrip.trip.endMs);
+    if (prepTrip.hub.marketId !== openPrep.hub.marketId) openPrep.extraHubs.set(prepTrip.hub.marketId, prepTrip.hub);
+  }
+  // A few trips left on their own after a cruise (fewer than a project needs) stay with the prep before.
+  for (let index = preps.length - 1; index > 0; index -= 1) {
+    const prep = preps[index];
+    const earlier = preps[index - 1];
+    if (prep.trips.length >= MINIMUM_TRIPS || prep.trips[0].startMs - earlier.lastActivityMs > PROJECT_GAP_MS) continue;
+    earlier.trips.push(...prep.trips);
+    earlier.lastActivityMs = Math.max(earlier.lastActivityMs, prep.lastActivityMs);
+    for (const [marketId, hub] of prep.extraHubs) earlier.extraHubs.set(marketId, hub);
+    if (prep.hub.marketId !== earlier.hub.marketId) earlier.extraHubs.set(prep.hub.marketId, prep.hub);
+    preps.splice(index, 1);
+  }
+  for (let index = projects.length - 1; index >= 0; index -= 1) if (projects[index].kind === 'booze_cruise_prep') projects.splice(index, 1);
+  for (const prep of preps) {
+    const startMs = prep.trips[0].startMs;
+    const project = {
+      ...prep,
+      kind: 'booze_cruise_prep',
+      key: `${prep.hub.marketId}:${prep.hubIsLoad ? 'load' : 'unload'}:${toTimestamp(startMs)}`,
+      autoTitle: `Booze Cruise Prep - ${formatMonth(prep.cruise?.startMs ?? startMs)}`,
+      extraHubs: [...prep.extraHubs.values()],
+      startMs,
+      cruiseAtMs: prep.cruise?.startMs ?? null,
+    };
+    if (prep.cruise?.project) {
+      project.relatedKey = prep.cruise.project.key;
+      prep.cruise.project.relatedKey = project.key;
+    }
+    projects.push(project);
+  }
+}
+
+/**
+ * Cruises from carrier arrivals in N0-N2: arrivals at most CRUISE_ARRIVAL_GAP_MS apart are one
+ * cruise, if there are at least MINIMUM_CRUISE_ARRIVALS of them. Commanders' carrier-owning alts
+ * move their carriers there now and then between cruises; the cruise is the whole fleet arriving.
+ */
+function findCruises(arrivalTimes) {
+  const runs = [];
+  for (const time of [...arrivalTimes].sort((first, second) => first - second)) {
+    const run = runs.at(-1);
+    if (run && time - run.endMs <= CRUISE_ARRIVAL_GAP_MS) {
+      run.endMs = time;
+      run.arrivals += 1;
+    } else {
+      runs.push({ startMs: time, endMs: time, arrivals: 1, project: null });
+    }
+  }
+  // Carriers moved there soon after a cruise (to wait for the next, or one arriving late) aren't another.
+  const cruises = [];
+  for (const run of runs) {
+    if (run.arrivals < MINIMUM_CRUISE_ARRIVALS) continue;
+    if (cruises.length && run.startMs - cruises.at(-1).endMs < MINIMUM_DAYS_BETWEEN_CRUISES_MS) continue;
+    cruises.push(run);
+  }
+  return cruises;
+}
+
+/**
+ * Booze Cruise prep: wine bought at a station and sold to carriers, or wine and tritium carried to
+ * or from carriers (the cruise's carriers need the tritium to get there): several of them, as the
+ * cruise's fleet is (PTN's own and many others, PTN-tagged or not), or one of PTN's.
+ */
+function isBoozeCruisePrep(project) {
+  const otherEnds = getOtherEnds(project);
+  const mainCommodity = getMainCommodity(project);
+  if (mainCommodity === BOOZE_CRUISE_COMMODITY && project.hubIsLoad && !project.hub.isCarrier && otherEnds.some((market) => market.isCarrier)) return true;
+  if (!isOnlyCommodities(project, [BOOZE_CRUISE_COMMODITY, BOOZE_CRUISE_FUEL_COMMODITY])) return false;
+  const carriers = [project.hub, ...otherEnds].filter((market) => market.isCarrier);
+  return carriers.length >= MINIMUM_PREP_CARRIERS || carriers.some((market) => PTN_CARRIER_PATTERN.test(market.carrierName ?? market.name ?? ''));
+}
+
+/** Whether nearly everything carried (all but a tenth) is these commodities. */
+function isOnlyCommodities(project, commodityKeys) {
+  let total = 0;
+  let matching = 0;
+  for (const trip of project.trips) {
+    for (const item of trip.commodities.values()) {
+      total += item.tonnes;
+      if (commodityKeys.includes(item.commodity)) matching += item.tonnes;
+    }
+  }
+  return total > 0 && matching >= total * 0.9;
+}
+
+function finishFoundProject(project, override, depots, now) {
+  const isEnded = Boolean(override?.isEnded);
+  const depot = project.depot ?? null;
+  const isBuildOpen = depot ? !depot.isComplete && !depot.isFailed : false;
+  const sinceLast = now - project.lastActivityMs;
+  return {
+    ...project,
+    isManual: false,
+    title: override?.title || project.autoTitle,
+    isHidden: Boolean(override?.isHidden),
+    isEnded,
+    isCurrent: !isEnded && (sinceLast <= CURRENT_WINDOW_MS || (isBuildOpen && sinceLast <= PROJECT_GAP_MS)),
+    depot: depot ?? (project.hub.isDepot ? depots.get(project.hub.marketId) ?? null : null),
+  };
+}
+
+function finishManualProject(manualProject, trips, now) {
+  const isOpen = manualProject.endMs === Infinity;
+  return {
+    key: `manual:${manualProject.id}`,
+    id: manualProject.id,
+    isManual: true,
+    kind: 'manual',
+    commanderId: manualProject.commanderId,
+    title: manualProject.title,
+    autoTitle: null,
+    hub: null,
+    hubIsLoad: null,
+    trips,
+    startMs: manualProject.startMs,
+    endAt: manualProject.endAt,
+    lastActivityMs: Math.max(manualProject.startMs, ...trips.map((trip) => trip.endMs)),
+    isHidden: false,
+    isEnded: !isOpen && manualProject.endMs <= now,
+    isCurrent: isOpen || manualProject.endMs > now,
+    depot: null,
+  };
+}
+
+/** A project as the API gives it: totals, by commodity, commander and place, and its trips if asked. */
+export function summarizeProject(project, { includeTrips }) {
+  const commodities = new Map();
+  const commanders = new Map();
+  const places = new Map();
+  const sources = new Set();
+  const destinations = new Set();
+  for (const trip of project.trips) {
+    for (const item of trip.commodities.values()) {
+      const commodity = commodities.get(item.commodity) ?? { commodity: item.commodity, name: item.name, tonnes: 0, trips: 0 };
+      commodity.tonnes += item.tonnes;
+      commodity.trips += 1;
+      commodities.set(item.commodity, commodity);
+    }
+    const commander = commanders.get(trip.commanderId) ?? { commanderId: trip.commanderId, commanderName: trip.commanderName, tonnes: 0, trips: 0 };
+    commander.tonnes += trip.tonnes;
+    commander.trips += 1;
+    commanders.set(trip.commanderId, commander);
+    for (const stop of [trip.source, trip.destination]) {
+      if (!stop) continue;
+      (stop.isLoad ? sources : destinations).add(stop);
+      const placeKey = `${stop.marketId}|${stop.isLoad}`;
+      const place = places.get(placeKey) ?? { ...stop.market, isLoad: stop.isLoad, tonnes: 0, trips: 0 };
+      place.tonnes += stop === (trip.destination ?? trip.source) ? trip.tonnes : 0;
+      place.trips += 1;
+      places.set(placeKey, place);
+    }
+  }
+  // Credits: what was paid at pickups and received at drop-offs, each stop counted once.
+  const spent = [...sources].filter((stop) => stop.kinds.has('buy')).reduce((total, stop) => total + stop.value, 0);
+  const earned = [...destinations].filter((stop) => stop.kinds.has('sell')).reduce((total, stop) => total + stop.value, 0);
+  const tonnes = project.trips.reduce((total, trip) => total + trip.tonnes, 0);
+  const activeMs = getActiveMs(project.trips);
+  const depot = project.depot;
+  const commanderIds = [...commanders.keys()];
+
+  return {
+    key: project.key,
+    id: project.id ?? null,
+    isManual: project.isManual,
+    kind: project.kind,
+    title: project.title,
+    autoTitle: project.autoTitle,
+    relatedKey: project.relatedKey ?? null,
+    // Booze Cruise prep: when the cruise it was for began (its carriers arriving in N0-N2).
+    cruiseAt: project.cruiseAtMs ? toTimestamp(project.cruiseAtMs) : null,
+    commanderId: project.commanderId ?? null,
+    commanderIds,
+    hub: project.hub ? { ...project.hub, isLoad: project.hubIsLoad } : null,
+    extraHubs: project.extraHubs ?? [],
+    startAt: toTimestamp(project.startMs),
+    endAt: project.isManual ? project.endAt : null,
+    lastActivityAt: project.trips.length ? toTimestamp(project.lastActivityMs) : null,
+    isCurrent: project.isCurrent,
+    isEnded: project.isEnded,
+    isHidden: project.isHidden,
+    totals: {
+      trips: project.trips.length,
+      tonnes,
+      spent,
+      earned,
+      profit: earned && spent ? earned - spent : null,
+      activeMs,
+      tonnesPerHour: activeMs > 0 ? tonnes / (activeMs / HOUR_MS) : null,
+    },
+    commodities: [...commodities.values()].sort((first, second) => second.tonnes - first.tonnes),
+    commanders: [...commanders.values()].sort((first, second) => second.tonnes - first.tonnes),
+    places: [...places.values()].sort((first, second) => second.trips - first.trips),
+    depot: depot ? {
+      progress: depot.progress,
+      isComplete: Boolean(depot.isComplete),
+      isFailed: Boolean(depot.isFailed),
+      updatedAt: depot.updatedAt,
+      resources: depot.resources.map((resource) => ({ ...resource, remaining: Math.max(0, resource.required - resource.provided) })),
+      remaining: depot.resources.reduce((total, resource) => total + Math.max(0, resource.required - resource.provided), 0),
+    } : null,
+    trips: includeTrips ? project.trips.map((trip) => ({
+      commanderId: trip.commanderId,
+      commanderName: trip.commanderName,
+      startAt: toTimestamp(trip.startMs),
+      endAt: toTimestamp(trip.endMs),
+      tonnes: trip.tonnes,
+      commodities: [...trip.commodities.values()],
+      source: trip.source ? describeStop(trip.source) : null,
+      destination: trip.destination ? describeStop(trip.destination) : null,
+    })) : undefined,
+  };
+}
+
+function describeStop(stop) {
+  return { ...stop.market, at: toTimestamp(stop.startMs), tonnes: stop.tonnes, value: stop.value, kinds: [...stop.kinds] };
+}
+
+/** Time spent hauling: trips this close together are one stretch, from its first pickup to its last drop-off. */
+function getActiveMs(trips) {
+  let total = 0;
+  let stretch = null;
+  for (const trip of [...trips].sort((first, second) => first.startMs - second.startMs)) {
+    if (stretch && trip.startMs - stretch.endMs <= ACTIVE_GAP_MS) {
+      stretch.endMs = Math.max(stretch.endMs, trip.endMs);
+    } else {
+      if (stretch) total += stretch.endMs - stretch.startMs;
+      stretch = { startMs: trip.startMs, endMs: trip.endMs };
+    }
+  }
+  if (stretch) total += stretch.endMs - stretch.startMs;
+  return total;
+}
+
+/** The markets at the other end of a project's trips, each once. */
+function getOtherEnds(project) {
+  const markets = new Map();
+  for (const trip of project.trips) {
+    const other = project.hubIsLoad ? trip.destination : trip.source;
+    if (other && other.marketId !== project.hub.marketId) markets.set(other.marketId, other.market);
+  }
+  return [...markets.values()];
+}
+
+/** The commodity making up most of the tonnes carried, if one makes up most of them. */
+function getMainCommodity(project) {
+  const tonnesByCommodity = new Map();
+  let total = 0;
+  for (const trip of project.trips) {
+    for (const item of trip.commodities.values()) {
+      tonnesByCommodity.set(item.commodity, (tonnesByCommodity.get(item.commodity) ?? 0) + item.tonnes);
+      total += item.tonnes;
+    }
+  }
+  const [commodity, tonnes] = [...tonnesByCommodity].sort((first, second) => second[1] - first[1])[0] ?? [];
+  return tonnes * 2 > total ? commodity : null;
+}
+
+/** "Wine", "Steel & Titanium" or "Steel, Titanium +3 more", by tonnes. */
+function describeCommodities(project) {
+  const tonnesByName = new Map();
+  for (const trip of project.trips) {
+    for (const item of trip.commodities.values()) tonnesByName.set(item.name, (tonnesByName.get(item.name) ?? 0) + item.tonnes);
+  }
+  const names = [...tonnesByName].sort((first, second) => second[1] - first[1]).map(([name]) => name);
+  if (names.length <= 2) return names.join(' & ');
+  return `${names.slice(0, 2).join(', ')} +${names.length - 2} more`;
+}
+
+/** A market's name, system and kind, from the directory or else what the move recorded. */
+function createMarketDescriber(markets, depots) {
+  const described = new Map();
+  return (move) => {
+    const cached = described.get(move.marketId);
+    if (cached && (cached.name || !move.stationName)) return cached;
+    const directory = markets.get(move.marketId) ?? {};
+    const stationName = directory.stationName ?? move.stationName ?? null;
+    const stationType = directory.stationType ?? move.stationType ?? null;
+    const isCarrier = Boolean(directory.isCarrier) || stationType === 'FleetCarrier' || stationType === 'SquadronCarrier';
+    // Before ColonisationContribution existed (the 2025 beta), cargo was sold to the "System
+    // Colonisation Ship"; since then it's delivered, to a depot named like either.
+    const isDepot = depots.has(move.marketId) || /ConstructionDepot/i.test(stationType ?? '') || /Colonisation ?Ship|Construction Site:/i.test(stationName ?? '');
+    const market = {
+      marketId: move.marketId,
+      name: isCarrier ? (directory.displayName ?? stationName ?? 'Unknown carrier') : cleanStationName(stationName) ?? 'Unknown station',
+      starSystem: directory.starSystem ?? move.starSystem ?? null,
+      stationType,
+      isCarrier,
+      isDepot,
+      carrierName: directory.carrierName ?? null,
+    };
+    described.set(move.marketId, market);
+    return market;
+  };
+}
+
+/**
+ * "Orbital Construction Site: Burbank Landing" -> "Burbank Landing";
+ * "$EXT_PANEL_ColonisationShip; Farrer Expedition" -> "Farrer Expedition";
+ * "$EXT_PANEL_ColonisationShip:#index=1;" -> "System Colonisation Ship".
+ */
+export function cleanStationName(stationName) {
+  if (!stationName) return null;
+  const withoutShip = stationName.replace(/^\$EXT_PANEL_ColonisationShip[^;]*;\s*/i, '');
+  if (!withoutShip) return 'System Colonisation Ship';
+  return withoutShip.replace(/^(Orbital|Planetary) Construction Site:\s*/i, '');
+}
+
+function formatMonth(ms) {
+  const date = new Date(ms);
+  return `${MONTH_NAMES[date.getUTCMonth()]} ${date.getUTCFullYear()}`;
+}
+
+function toTimestamp(ms) {
+  return new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
+}

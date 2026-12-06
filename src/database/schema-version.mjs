@@ -20,8 +20,10 @@
  * 2: the reporting tables (report_cursors, report_outbox). New tables only, which older code
  *    ignores, so the oldest compatible version stays.
  * 3: carrier_snapshots. A new table only, so the oldest compatible version stays.
+ * 4: hauling_projects and hauling_project_overrides. New tables only, so the oldest compatible
+ *    version stays.
  */
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 /**
  * Set to the new SCHEMA_VERSION when a migration makes the database unusable for older code;

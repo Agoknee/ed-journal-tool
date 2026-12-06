@@ -1,0 +1,206 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import express from 'express';
+import { createHaulingProjectRoutes } from '../src/server/routes/hauling-project-routes.mjs';
+import { cleanStationName } from '../src/stats/hauling-projects.mjs';
+import { createFixture, event, sessionStart } from './helpers/journal-fixture.mjs';
+
+/** Minutes after the start of 2026-01-01 (or a later day), as a journal timestamp. */
+const at = (minutes, day = 1) => new Date(Date.UTC(2026, 0, day, 0, minutes)).toISOString().replace(/\.\d{3}Z$/, 'Z');
+
+const DEPOT = { MarketID: 3951005186, StationName: 'Orbital Construction Site: Burbank Landing', StationType: 'SpaceConstructionDepot', StarSystem: 'Ceti Sector DL-Y d62' };
+const SUPPLY_CARRIER = { MarketID: 3706598912, StationName: 'W5V-50W', StationType: 'FleetCarrier', StarSystem: 'Ceti Sector DL-Y d62' };
+const CHADWICK = { MarketID: 3230817536, StationName: 'Chadwick Dock', StationType: 'Coriolis', StarSystem: 'Gali' };
+const RACKHAMS = { MarketID: 128968675, StationName: 'Rackham\'s Peak', StationType: 'Outpost', StarSystem: 'HIP 58832' };
+const ptnCarrier = (index, system) => ({ MarketID: 3700000000 + index, StationName: `PT${index}-00A`, StationType: 'FleetCarrier', StarSystem: system });
+
+const dock = (station, minute, day) => [event('Docked', station, at(minute, day)), event('Market', station, at(minute, day))];
+const undock = (station, minute, day) => event('Undocked', { MarketID: station.MarketID, StationName: station.StationName }, at(minute, day));
+const buy = (station, type, count, minute, day) => event('MarketBuy', { MarketID: station.MarketID, Type: type, Count: count, BuyPrice: 100, TotalCost: count * 100 }, at(minute, day));
+const sell = (station, type, count, minute, day) => event('MarketSell', { MarketID: station.MarketID, Type: type, Count: count, SellPrice: 150, TotalSale: count * 150, AvgPricePaid: 100 }, at(minute, day));
+
+/** Buys at one place and sells or delivers at another, each trip ten minutes after the last. */
+function trips({ from, to, type, count, tripCount, startMinute = 10, day = 1, deliver = false }) {
+  const events = [];
+  for (let index = 0; index < tripCount; index += 1) {
+    const minute = startMinute + index * 10;
+    const destination = typeof to === 'function' ? to(index) : to;
+    events.push(...dock(from, minute, day), buy(from, type, count, minute + 1, day), undock(from, minute + 2, day));
+    events.push(...dock(destination, minute + 5, day));
+    events.push(deliver
+      ? event('ColonisationContribution', { MarketID: destination.MarketID, Contributions: [{ Name: `$${type}_name;`, Name_Localised: type, Amount: count }] }, at(minute + 6, day))
+      : sell(destination, type, count, minute + 6, day));
+    events.push(undock(destination, minute + 7, day));
+  }
+  return events;
+}
+
+async function withJournal(events, check) {
+  const fixture = await createFixture();
+  try {
+    fixture.writeJournal([...sessionStart(), ...events]);
+    await fixture.build();
+    const getProjects = async (query = '') => (await fixture.get(`/api/stats/hauling/projects${query}`)).body.projects;
+    await check(getProjects, fixture);
+  } finally {
+    await fixture.close();
+  }
+}
+
+test('hauling: loads delivered to a construction depot are a colonisation build, with its progress', async () => {
+  await withJournal([
+    ...trips({ from: SUPPLY_CARRIER, to: DEPOT, type: 'steel', count: 700, tripCount: 4, deliver: true }),
+    event('ColonisationConstructionDepot', {
+      MarketID: DEPOT.MarketID, ConstructionProgress: 0.5, ConstructionComplete: false, ConstructionFailed: false,
+      ResourcesRequired: [{ Name: '$steel_name;', Name_Localised: 'Steel', RequiredAmount: 5600, ProvidedAmount: 2800, Payment: 1000 }],
+    }, at(100)),
+  ], async (getProjects, fixture) => {
+    const projects = await getProjects();
+    assert.equal(projects.length, 1);
+    const [build] = projects;
+    assert.equal(build.kind, 'colonisation');
+    assert.equal(build.title, 'Colonization Build Burbank Landing - Ceti Sector DL-Y d62');
+    assert.deepEqual([build.totals.trips, build.totals.tonnes, build.totals.spent], [4, 2800, 280_000]);
+    assert.deepEqual([build.depot.progress, build.depot.remaining], [0.5, 2800]);
+    assert.deepEqual(build.commanderIds, [fixture.commanderId()]);
+
+    const detail = (await fixture.get(`/api/stats/hauling/projects/${encodeURIComponent(build.key)}`)).body.project;
+    assert.equal(detail.trips.length, 4);
+    assert.equal(detail.trips[0].source.name, 'W5V-50W');
+    assert.equal(detail.trips[0].destination.name, 'Burbank Landing');
+  });
+});
+
+test('hauling: Booze Cruise prep is named for the cruise it came before, and linked to it', async () => {
+  const gali = (index) => ptnCarrier(index % 3, 'Gali');
+  const atRackhams = (index) => ptnCarrier(10 + (index % 3), 'HIP 58832');
+  await withJournal([
+    // Wine bought at a station and sold to carriers: the prep.
+    ...trips({ from: CHADWICK, to: gali, type: 'wine', count: 700, tripCount: 4, day: 28 }),
+    // Wine bought from carriers and sold at Rackham's Peak, days later in the next month: the cruise.
+    ...[0, 1, 2, 3].flatMap((index) => trips({ from: atRackhams(index), to: RACKHAMS, type: 'wine', count: 400, tripCount: 1, startMinute: 10 + index * 10, day: 33 })),
+  ], async (getProjects) => {
+    const projects = await getProjects();
+    const cruise = projects.find((project) => project.kind === 'booze_cruise');
+    const prep = projects.find((project) => project.kind === 'booze_cruise_prep');
+    assert.equal(cruise.title, 'Booze Cruise - Feb 2026');
+    assert.equal(prep.title, 'Booze Cruise Prep - Feb 2026', 'named for the cruise, not the month it started');
+    assert.equal(prep.hub.name, 'Chadwick Dock');
+    assert.deepEqual([prep.relatedKey, cruise.relatedKey], [cruise.key, prep.key]);
+    assert.equal(projects.length, 2, 'the carriers sold to make no projects of their own');
+  });
+});
+
+test('hauling: a cruise is its carriers arriving in N0-N2, and tritium to any carriers is its prep', async () => {
+  const loadingSystem = 'Col 285 Sector YF-D c13-18';
+  const kawasaki = { MarketID: 3900000001, StationName: 'Kawasaki Horizons', StationType: 'Dodec', StarSystem: loadingSystem };
+  // Carriers without a PTN tag: the cruise's fleet isn't only PTN's.
+  const fleet = (index) => ({ ...ptnCarrier(20 + index, loadingSystem), StationName: `NC${index}-00B` });
+  const carrierJump = (minute, day) => event('CarrierJump', { Docked: true, StationName: 'NC0-00B', StationType: 'FleetCarrier', MarketID: fleet(0).MarketID, StarSystem: 'HIP 58832' }, at(minute, day));
+  await withJournal([
+    ...trips({ from: kawasaki, to: fleet, type: 'tritium', count: 700, tripCount: 4, day: 3 }),
+    // The cruise: carriers arrive on the 10th and 11th; a few more arrivals a week later are carriers moving about.
+    ...[0, 30, 60].map((minute) => carrierJump(minute, 10)),
+    ...[0, 30].map((minute) => carrierJump(minute, 11)),
+    ...[0, 10, 20, 30, 40].map((minute) => carrierJump(minute, 18)),
+  ], async (getProjects) => {
+    const projects = await getProjects();
+    assert.equal(projects.length, 1);
+    const [prep] = projects;
+    assert.equal(prep.kind, 'booze_cruise_prep');
+    assert.equal(prep.hub.name, 'Kawasaki Horizons');
+    assert.equal(prep.cruiseAt, at(0, 10));
+    assert.equal(prep.relatedKey, null, 'no wine was unloaded, so the cruise has no project');
+  });
+});
+
+test('hauling: small top-ups, too few trips and refuelling a carrier make no project', async () => {
+  await withJournal([
+    // Two loads only.
+    ...trips({ from: CHADWICK, to: RACKHAMS, type: 'gold', count: 500, tripCount: 2 }),
+    // Below a load (16 t).
+    ...trips({ from: CHADWICK, to: RACKHAMS, type: 'gold', count: 4, tripCount: 5, startMinute: 100 }),
+    // Tritium from a carrier's hold into its own tank, again and again.
+    ...[0, 1, 2, 3].flatMap((index) => [
+      ...dock(SUPPLY_CARRIER, 300 + index * 10),
+      event('CargoTransfer', { Transfers: [{ Type: 'tritium', Count: 500, Direction: 'toship' }] }, at(301 + index * 10)),
+      event('CarrierDepositFuel', { CarrierID: SUPPLY_CARRIER.MarketID, Amount: 500, Total: 1000 }, at(302 + index * 10)),
+      undock(SUPPLY_CARRIER, 303 + index * 10),
+    ]),
+  ], async (getProjects) => {
+    assert.deepEqual(await getProjects(), []);
+  });
+});
+
+test('hauling: the user’s own projects take their time span, and found ones can be renamed, finished or hidden', async () => {
+  await withJournal([
+    ...trips({ from: SUPPLY_CARRIER, to: DEPOT, type: 'steel', count: 700, tripCount: 4, deliver: true }),
+    ...trips({ from: CHADWICK, to: RACKHAMS, type: 'gold', count: 500, tripCount: 3, day: 5 }),
+  ], async (getProjects, fixture) => {
+    const now = new Date().toISOString();
+    fixture.database.prepare('INSERT INTO hauling_projects (title, commander_id, start_at, end_at, created_at, updated_at) VALUES (?, NULL, ?, ?, ?, ?)')
+      .run('Gold Run', at(0, 5), at(0, 6), now, now);
+    let projects = await getProjects();
+    const own = projects.find((project) => project.isManual);
+    assert.equal(own.title, 'Gold Run');
+    assert.equal(own.totals.trips, 3);
+    assert.equal(projects.filter((project) => !project.isManual).length, 1, 'its trips aren’t found as a project too');
+
+    const build = projects.find((project) => project.kind === 'colonisation');
+    fixture.database.prepare('INSERT INTO hauling_project_overrides (project_key, title, is_hidden, is_ended, updated_at) VALUES (?, ?, 0, 1, ?)')
+      .run(build.key, 'Steel for Burbank', now);
+    projects = await getProjects();
+    const renamed = projects.find((project) => project.key === build.key);
+    assert.deepEqual([renamed.title, renamed.autoTitle, renamed.isEnded, renamed.isCurrent], ['Steel for Burbank', build.autoTitle, true, false]);
+
+    fixture.database.prepare('UPDATE hauling_project_overrides SET is_hidden = 1, updated_at = ? WHERE project_key = ?').run(new Date(Date.now() + 1000).toISOString(), build.key);
+    assert.equal((await getProjects()).some((project) => project.key === build.key), false);
+    assert.equal((await getProjects('?hidden=true')).some((project) => project.key === build.key), true);
+
+    // A rebuild keeps them: they're user data, and the found project's key stays the same.
+    fixture.statsEngine.resetAllModules();
+    await fixture.statsEngine.processNewEntries();
+    assert.equal((await getProjects('?hidden=true')).find((project) => project.key === build.key).title, 'Steel for Burbank');
+  });
+});
+
+test('hauling: the routes for the user’s choices check what they’re given and announce changes', async () => {
+  const fixture = await createFixture();
+  const published = [];
+  const app = express();
+  app.use(express.json());
+  app.use('/api', createHaulingProjectRoutes(fixture.database, { publish: (topic) => published.push(topic) }));
+  const server = await new Promise((resolve) => { const listening = app.listen(0, '127.0.0.1', () => resolve(listening)); });
+  const send = async (method, apiPath, body) => {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/api${apiPath}`, {
+      method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined,
+    });
+    return { status: response.status, body: await response.json() };
+  };
+  try {
+    assert.equal((await send('POST', '/hauling-projects', { title: '', startAt: at(0) })).status, 400, 'a title is needed');
+    assert.equal((await send('POST', '/hauling-projects', { title: 'Run', startAt: at(10), endAt: at(5) })).status, 400, 'the end comes after the start');
+    const created = await send('POST', '/hauling-projects', { title: ' Run ', commanderId: null, startAt: '2026-01-01T00:00:00.000Z', endAt: null });
+    assert.equal(created.status, 201);
+    assert.deepEqual({ ...fixture.database.prepare('SELECT title, start_at, end_at FROM hauling_projects').get() }, { title: 'Run', start_at: at(0), end_at: null });
+    assert.equal((await send('DELETE', `/hauling-projects/${created.body.id}`)).status, 200);
+
+    const key = '3951005186:unload:2026-01-01T00:10:00Z';
+    assert.equal((await send('PUT', '/hauling-project-overrides/not-a-key', { title: 'X' })).status, 400);
+    assert.deepEqual((await send('PUT', `/hauling-project-overrides/${encodeURIComponent(key)}`, { isEnded: true })).body, { key, title: null, isHidden: false, isEnded: true });
+    assert.deepEqual((await send('PUT', `/hauling-project-overrides/${encodeURIComponent(key)}`, { title: 'Steel' })).body, { key, title: 'Steel', isHidden: false, isEnded: true }, 'what isn’t sent stays');
+    await send('PUT', `/hauling-project-overrides/${encodeURIComponent(key)}`, { title: '', isEnded: false });
+    assert.equal(fixture.database.prepare('SELECT COUNT(*) AS n FROM hauling_project_overrides').get().n, 0, 'back to what EDJT found: no row');
+    assert.deepEqual(new Set(published), new Set(['hauling']));
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await fixture.close();
+  }
+});
+
+test('hauling: construction depot names', () => {
+  assert.equal(cleanStationName('Orbital Construction Site: Burbank Landing'), 'Burbank Landing');
+  assert.equal(cleanStationName('Planetary Construction Site: Womack Reach'), 'Womack Reach');
+  assert.equal(cleanStationName('$EXT_PANEL_ColonisationShip; Farrer Expedition'), 'Farrer Expedition');
+  assert.equal(cleanStationName('$EXT_PANEL_ColonisationShip:#index=1;'), 'System Colonisation Ship');
+});

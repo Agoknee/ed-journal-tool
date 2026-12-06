@@ -20,6 +20,7 @@ The [User Guide](docs/user-guide/README.md) walks through every page of the dash
 
 - **Stats, stats, and more stats (with more to come).** Commanders (fleet, inventory, ranks and reputation, credits, engineers), fleet carriers (details, jump history, bank history), travel, trade and markets, carrier depots, BGS activity, missions, combat and chat, across every commander in your journals.
 - **Massacre stacks.** Tracks AFK massacre stacks like OD Elite Tracker or EDMT: missions grouped by target, the kills the stack needs (as many as its largest faction asks for), progress for each faction, and the rewards. Wing mining missions (WMM) are tracked under Missions → Mining & Cargo too, but haven't been tested yet. Plans to add a button to auto-launch Pab's AFK monitor matched to the correct journal file.
+- **Hauling projects.** Colonisation builds (and loading their carriers), PTN Booze Cruises and their prep, carrier trade orders, and other runs of loads to or from one place are found by themselves from the journals, across days and logins and shared by commanders hauling together, with what was carried, where, how fast, and for how much, and a build's progress. Current projects have their own cards; projects can be renamed, marked finished, or hidden, and your own made from a start and end time.
 - **A live combat panel** for AFK sessions: kills and kill rate, time since the last kill, the time left to finish the stack, and warnings for your fighter (destroyed, rebuilt, or not deployed), shields, hull, hardpoints and fuel (including whether it lasts until the stack is done).
 - **Combat history:** every session, kill, death and interdiction, with kills over time, when you fight, and who you fought: sessions by kind (AX and other conflict zones, extraction sites, beacons, rings) with Thargoid shutdowns and your wing, Thargoid kills by variant, and the whole page narrowed to one session with a click.
 - **A 3D galaxy map of your travels,** with a time-lapse replay. Every jump in the jump history's filters (time period, jump type, ship, star class, allegiance, economy, government, security, first visits only) is drawn as a glowing trail over the Milky Way, with stars coloured by class; play it back by jump or by the clock, follow a commander, or fly to a system.
@@ -236,7 +237,7 @@ On the next launch, a new module processes all stored entries. Bumping `version`
 | `GET /api/commanders` | Commander list |
 | `GET /api/journals`, `/api/journals/summary`, `/api/journals/last-entry`, `/api/journals/:id/entries` | Journal files, counts, active files, the newest entry's time, raw entries |
 | `POST /api/sql` `{ query }` | Raw SQL on a read-only connection (max 1000 rows); `GET /api/sql/schema` |
-| `GET /api/events` | Server-sent events: `journals`, `stats`, `scan`, `statsBuild`, `compression`, `clock`, `notes`, `ticks`, `adjustments`, `shipStatus` |
+| `GET /api/events` | Server-sent events: `journals`, `stats`, `scan`, `statsBuild`, `compression`, `clock`, `notes`, `ticks`, `adjustments`, `hauling`, `shipStatus` |
 | `GET /api/stats` / `POST /api/stats/rebuild` `{ module? }` | List or rebuild stat modules |
 | `/api/stats/commanders` | Profiles, ranks, ship, game mode |
 | `/api/stats/travel/{locations,summary,jumps,filters,map,top-systems}` | Location; normal / supercharged / synthesis / taxi / carrier jumps with ship, star class and system details; filter choices; the galaxy map's jumps (systems listed once, oldest first) |
@@ -245,5 +246,7 @@ On the next launch, a new module processes all stored entries. Bumping `version`
 | `/api/stats/commodities/{trades,totals,list}` | Commodity purchase/sale history and totals |
 | `/api/stats/fuel-deposits/{deposits,totals}` | Carrier depot tritium deposits |
 | `/api/stats/markets` | Known stations/carriers (resolves market ids to names) |
+| `/api/stats/hauling/projects`, `/projects/:key` | Hauling projects (found and the user's own, `hidden=true` for hidden ones too), and one with its trips |
+| `POST /api/hauling-projects`, `PUT`/`DELETE /api/hauling-projects/:id`, `PUT /api/hauling-project-overrides/:key` | The user's own hauling projects `{ title, commanderId, startAt, endAt }`; renaming, finishing or hiding a found one `{ title?, isEnded?, isHidden? }` |
 
 Most list endpoints accept `commander=<id|all>`, `search=`, `period=24h|7d|30d|90d|1y` or `from=`/`to=`, `sort=`, `order=asc|desc`, `limit=` and `offset=`.

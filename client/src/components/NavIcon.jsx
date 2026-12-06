@@ -55,6 +55,15 @@ const ICON_PATHS = {
       <path d="M13 9.5h3.5M7.5 14h2M13 14h3.5M7.5 18h2M13 18h3.5" />
     </>
   ),
+  // Cargo containers stacked two on one, ribbed like shipping containers
+  hauling: (
+    <>
+      <rect className="nav-icon-fill" x="2" y="13" width="9.5" height="7.5" rx="0.8" />
+      <rect className="nav-icon-fill" x="12.5" y="13" width="9.5" height="7.5" rx="0.8" />
+      <rect className="nav-icon-fill" x="7.25" y="4" width="9.5" height="7.5" rx="0.8" />
+      <path d="M5 15.5v2.5M8.5 15.5v2.5M15.5 15.5v2.5M19 15.5v2.5M10.25 6.5V9M13.75 6.5V9" />
+    </>
+  ),
   // Influence pie: the factions' shares of a system, one slice pulled out
   bgs: (
     <>

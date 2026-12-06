@@ -1,0 +1,23 @@
+/* Hauling projects */
+.hauling-project { margin-bottom: 14px; }
+.hauling-project .stat-grid { margin-top: 12px; grid-template-columns: repeat(auto-fill, minmax(min(150px, calc(50% - 5px)), 1fr)); }
+.hauling-project .stat-value { white-space: nowrap; }
+.hauling-project-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px 24px; flex-wrap: wrap; }
+.hauling-project-header h3 { margin: 0 0 4px; font-size: 1.1rem; }
+.hauling-project-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 4px; }
+.hauling-project-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.hauling-project-actions button { padding: 3px 10px; font-size: 0.85rem; }
+.hauling-build-progress { display: grid; gap: 4px; max-width: 420px; margin-top: 12px; font-variant-numeric: tabular-nums; }
+.hauling-build-progress strong { font-size: 1.2rem; color: var(--color-accent); }
+.hauling-project-tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 0 18px; }
+.hauling-title-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 220px; }
+.hauling-row-done td { opacity: 0.55; }
+.hauling-row-selected td { background: var(--color-accent-soft); }
+.hauling-selected { margin-top: 14px; scroll-margin-top: 16px; }
+.hauling-dialog { width: min(480px, calc(100vw - 32px)); }
+.hauling-dialog .table-settings-body { gap: 10px; }
+.hauling-dialog p { margin: 0; }
+.hauling-dialog-fields { display: flex; flex-direction: column; gap: 10px; }
+.hauling-dialog-fields label { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; color: var(--color-text-muted); }
+.hauling-dialog-fields input, .hauling-dialog-fields select { color: var(--color-text); }
+.hauling-dialog-buttons { display: flex; gap: 8px; }

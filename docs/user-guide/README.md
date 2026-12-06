@@ -15,6 +15,7 @@ EDJT only ever *reads* your journal files. It never changes them.
 - [Depots](#depots)
 - [BGS](#bgs): activity, Discord reports, manual adjustments, and tick history
 - [Missions](#missions): massacre stacks, the live combat panel, mining and cargo, and mission history
+- [Hauling](#hauling): colonisation builds, Booze Cruises, trade orders, and projects of your own
 - [Combat](#combat)
 - [Chat](#chat)
 - [Settings](#settings): password, updates, reporting to EDDN, Inara, and EDSM, database, SQL, and stat modules
@@ -160,7 +161,7 @@ Journals written by the game's Legacy client (the older version of the game, whi
 
 ### The Sidebar
 
-The sidebar on the left lists the dashboard's pages: Commanders, Carriers, Travel, Trade, Depots, BGS, Missions, Combat, Chat, and Settings. Under the page you're on, it lists that page's sections. Click a section to scroll to it. As you scroll, the section you're reading is highlighted.
+The sidebar on the left lists the dashboard's pages: Commanders, Carriers, Travel, Trade, Depots, BGS, Missions, Hauling, Combat, Chat, and Settings. Under the page you're on, it lists that page's sections. Click a section to scroll to it. As you scroll, the section you're reading is highlighted.
 
 Each page has its own address (such as `http://localhost:4267/#/missions`), so you can bookmark a page. Pages always open at the top.
 
@@ -870,6 +871,59 @@ The table lists each mission with when it was accepted, its type, its title (a w
 
 ---
 
+## Hauling
+
+The Hauling page tracks hauling projects: loads carried again and again to or from one place, such as a colonisation build, a Booze Cruise, or filling a carrier's trade orders. EDJT finds most projects by itself, from your journals. You can also make your own from a start and end time. A project can run across several days and logins.
+
+### How Projects Are Found
+
+Every time cargo goes onto or off your ship at a market, EDJT records it. That covers buying and selling, delivering to a construction site, moving cargo between your ship and a carrier, and filling a carrier's fuel tank. Then:
+
+- **A load** is what you picked up or dropped off at one stop: at least a quarter of your ship's cargo space, and at least 16 t. Smaller trades (gifts, top-ups) don't count.
+- **A trip** joins a load you picked up to where you dropped it off, within a few hours.
+- **A project** is three or more trips with one end in common: wine bought at one station and sold to many carriers, or a construction site filled from several carriers. A project ends once nothing has happened at that place for 10 days. Each trip belongs to one project only.
+- **Commanders share projects.** Two commanders hauling to the same construction site at the same time are one project, with each commander's share shown.
+
+Projects are named by what they are:
+
+- **Colonization Build *Station* - *System*:** deliveries to a construction site, with how far along the build is and the materials still needed (as of the last time a commander docked there).
+- **Colonization Build *Station* - *System* (Loading):** a carrier filled shortly before it supplied a build. The build and its loading link to each other.
+- **Booze Cruise - *Month Year*:** wine bought from carriers and sold at a station (Rackham's Peak). If you rode a cruise without unloading wine, there's no project for it, but EDJT still knows when it was: your commanders arriving in N0, N1, or N2 aboard the cruise's carriers.
+- **Booze Cruise Prep - *Month Year*:** wine bought at a station and sold to carriers, and wine or tritium carried to or from carriers (three or more, or one of PTN's; tagged PTN or not). It's named for the cruise it came before (or during), and its card says when that cruise began. It links to the cruise's project, if there is one. Prep with no cruise after it yet is named for the month it started.
+- **Trade Orders: *Cargo* to *Carrier*** (selling to a carrier's buy orders), **Loading: *Cargo* to *Carrier*** (moving cargo onto a carrier), and **Buying** or **Unloading *Cargo* from *Carrier***.
+- ***Cargo* from** or **to *Station* - *System*** for everything else.
+
+Taking cargo off a carrier and putting it back on the same carrier (into its fuel tank, say) isn't hauling, so it's left out.
+
+### Current Projects
+
+Projects going on now, each as a card:
+
+- **Title,** its kind, where it's picked up or dropped off, the commanders, and when it started and last had a trip
+- **Build progress** for a colonisation build: how complete it is and the tonnes still needed, with the materials (open while the build is current)
+- **Trips,** **Hauled** (tonnes, and per trip), **Time Hauling** (trips less than an hour apart count as one stretch), and **Rate** (tonnes per hour)
+- **Spent,** **Earned,** and **Profit,** where cargo was bought or sold
+- **Carried** (by commodity), **Places** (every station and carrier picked up from or dropped off at), and **Commanders**
+- **Show trips:** every trip, with when it was picked up, from where, to where, and what was carried
+
+A project EDJT found stays here until two days after its last trip. A colonisation build stays until it's finished, as long as it was hauled to in the last 10 days.
+
+Each card has buttons:
+
+- **Rename:** give the project your own title. Leave the title empty to go back to EDJT's.
+- **Mark Finished:** takes it off Current Projects. **Reopen** puts it back.
+- **Hide:** for something that isn't a project. **Show Hidden** in the Projects list shows hidden projects again, with **Unhide**.
+
+**New Project** makes a project of your own. Give it a title, a commander (or **All Commanders**), a start, and an end (leave the end empty while it's still going). Everything hauled in that time belongs to your project, and isn't part of any project EDJT finds by itself. Your projects have **Edit** and **Delete** buttons.
+
+### Projects
+
+Every project, newest first, with its kind, commanders, when it started, its last trip, trips, tonnes hauled, and profit. Click a project to show its card below the list. Click it again to close it.
+
+Your projects, titles, and finished and hidden projects are kept when stats are rebuilt. A database reset deletes them.
+
+---
+
 ## Combat
 
 Kills, combat sessions, deaths, and interdictions from every journal.
@@ -1028,7 +1082,7 @@ The **Database** section shows:
 - **Journal Entries:** how many entries are stored, from when to when
 - **Journal Files:** how many journal files have been read, how many are no longer on disk, and how many couldn't be read
 - **Commanders**
-- **Your Additions:** your notes and manual BGS adjustments
+- **Your Additions:** your notes, manual BGS adjustments, and hauling projects you made, renamed, finished, or hid
 - **Disk Free:** the free space on the database's disk (amber when there's less free than the database's size)
 - **Copies Kept on Reset:** copies of the database kept by earlier resets, and how much space they take
 
@@ -1039,7 +1093,7 @@ Below them is the database's location (click it to copy it), and **Journal Detai
 **Reset Database…** deletes everything EDJT has stored and reads your journals again from scratch. Use it if something has gone badly wrong; [rebuilding the stat modules](#stat-modules) is usually enough to fix wrong figures. A reset deletes:
 
 - every stored journal entry. Journals that are no longer in your journal folder (deleted, or from another computer) can't be read again, and the reset says how many of those there are.
-- your notes and manual BGS adjustments
+- your notes, manual BGS adjustments, and the hauling projects you made, renamed, finished, or hid
 - the BGS tick history, which can't be read from journals
 - what was left on your carriers' trade orders at each market visit, which can't be read from journals either
 - anything waiting to be sent to the reporting services
@@ -1157,7 +1211,7 @@ To use EDJT over HTTPS, such as from outside your home network, put a reverse pr
 ## Where Your Data Is Kept
 
 - **Database and settings:** `%LOCALAPPDATA%\edjt` on Windows (usually `C:\Users\<you>\AppData\Local\edjt`), or `~/.local/share/edjt` on Linux. This folder holds:
-  - `journals.db`: everything read from your journals, plus your notes and BGS adjustments, and the BGS tick history
+  - `journals.db`: everything read from your journals, plus your notes, BGS adjustments, and hauling projects, and the BGS tick history
   - `settings.json`: your settings, the password's hash (never the password itself), and your encrypted API keys
   - on Windows, `edjt.log` (EDJT's log, which the tray icon's **Show Log** opens) and the tray icon's small helper program
   - the rank, Powerplay, and engineer images downloaded from Inara
