@@ -921,6 +921,8 @@ Each card has buttons:
 
 Every project, newest first, with its kind, commanders, when it started, its last trip, trips, tonnes hauled, and profit. Click a project to show its card below the list. Click it again to close it.
 
+EDJT's titles change as a project grows (what's carried, or which end the trips have in common), but a title you gave it never does. Your title, and marking it finished or hidden, stay with the project even when more hauling changes how EDJT sees it: EDJT finds it again by the trips it had when you changed it.
+
 Your projects, titles, and finished and hidden projects are kept when stats are rebuilt. A database reset deletes them.
 
 ---

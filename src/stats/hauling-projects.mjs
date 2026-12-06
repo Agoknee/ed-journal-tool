@@ -100,11 +100,58 @@ export function detectHaulingProjects({
   const { goalProjects, otherTrips } = claimCommunityGoalTrips(buildTrips(unclaimedStops), communityGoals);
   const foundProjects = findProjects(otherTrips, describeMarket);
   nameFoundProjects(foundProjects, { depots, cruiseArrivalTimes, ownCarrierIds });
+  const allFound = [...foundProjects, ...goalProjects];
+  const overrideOf = matchOverrides(allFound, overrides);
   const projects = [
-    ...[...foundProjects, ...goalProjects].map((project) => finishFoundProject(project, overrides.get(project.key), depots, now)),
+    ...allFound.map((project) => finishFoundProject(project, overrideOf.get(project), depots, now)),
     ...manual.map((manualProject) => finishManualProject(manualProject, buildTrips(manualProject.stops), now)),
   ];
   return projects.sort((first, second) => second.lastActivityMs - first.lastActivityMs);
+}
+
+/**
+ * A trip's id, the same every time projects are worked out: who made it and when its pickup and
+ * drop-off were.
+ */
+export function getTripId(trip) {
+  return [trip.commanderId, trip.source ? toTimestamp(trip.source.startMs) : '', trip.destination ? toTimestamp(trip.destination.startMs) : ''].join('|');
+}
+
+/**
+ * The user's changes (title, finished, hidden) for each found project. A project's key is its hub,
+ * direction and first trip, and more hauling can change those (the other end turns out to be the
+ * one in common, or a pause splits it); a change saved under a key no project has now goes to the
+ * project holding most of the trips it was saved with. A change saved under a project's own key
+ * comes first, and when several want one project, the one sharing most trips with it wins.
+ */
+function matchOverrides(projects, overrides) {
+  const overrideOf = new Map();
+  const projectsByKey = new Map(projects.map((project) => [project.key, project]));
+  for (const [key, override] of overrides) {
+    const project = projectsByKey.get(key);
+    if (project) overrideOf.set(project, override);
+  }
+
+  const projectOfTrip = new Map();
+  for (const project of projects) for (const trip of project.trips) projectOfTrip.set(getTripId(trip), project);
+  const claims = [];
+  for (const [key, override] of overrides) {
+    if (projectsByKey.has(key) || !override.tripIds?.length) continue;
+    const shared = new Map();
+    for (const tripId of override.tripIds) {
+      const project = projectOfTrip.get(tripId);
+      if (project) shared.set(project, (shared.get(project) ?? 0) + 1);
+    }
+    for (const [project, count] of shared) claims.push({ project, override, count });
+  }
+  // Most trips in common first; each project and each change used once.
+  const usedOverrides = new Set();
+  for (const claim of claims.sort((first, second) => second.count - first.count)) {
+    if (overrideOf.has(claim.project) || usedOverrides.has(claim.override)) continue;
+    overrideOf.set(claim.project, claim.override);
+    usedOverrides.add(claim.override);
+  }
+  return overrideOf;
 }
 
 /**
@@ -589,6 +636,8 @@ function finishFoundProject(project, override, depots, now) {
   return {
     ...project,
     isManual: false,
+    // The key the user's change was saved under: this project's, or an earlier one's (matchOverrides).
+    overrideKey: override?.projectKey ?? null,
     title: override?.title || project.autoTitle,
     isHidden: Boolean(override?.isHidden),
     isEnded,

@@ -156,12 +156,14 @@ export const coreSchemaSql = `
 
   -- What the user changed about a hauling project EDJT found itself: its title, hiding it (not a
   -- project), or marking it finished. Keyed by the found project's key (hub market, direction and
-  -- first trip), so it holds through rebuilds. User data, never cleared by stat rebuilds.
+  -- first trip), so it holds through rebuilds; trip_ids are the project's trips when it was saved,
+  -- to find it again when more hauling changes its key. User data, never cleared by stat rebuilds.
   CREATE TABLE IF NOT EXISTS hauling_project_overrides (
     project_key  TEXT PRIMARY KEY,
     title        TEXT,
     is_hidden    INTEGER NOT NULL DEFAULT 0,
     is_ended     INTEGER NOT NULL DEFAULT 0,
+    trip_ids     TEXT,              -- JSON array of trip ids (hauling-projects.mjs getTripId)
     updated_at   TEXT NOT NULL
   );
 

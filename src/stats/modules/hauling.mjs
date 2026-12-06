@@ -269,7 +269,7 @@ export default defineStatModule({
 
   createRouter(database) {
     const router = Router();
-    const getProjects = createProjectSource(database);
+    const getProjects = createHaulingProjectSource(database);
 
     // GET /api/stats/hauling/projects?commander=
     // Every project (worked out, and the user's own) the commander took part in, newest first, as
@@ -296,9 +296,12 @@ export default defineStatModule({
 
 /**
  * Works projects out from the moves and the user's choices, again only when either has changed (or
- * after a minute, as whether a project is current depends on the time).
+ * after a minute, as whether a project is current depends on the time). Also used by the routes
+ * that save the user's choices (src/server/routes/hauling-project-routes.mjs), to save a found
+ * project's trips with them.
+ * @returns {() => object[]} the projects, as detectHaulingProjects gives them
  */
-function createProjectSource(database) {
+export function createHaulingProjectSource(database) {
   const selectVersion = database.prepare(`
     SELECT (SELECT COALESCE(MAX(id), 0) || ':' || COUNT(*) FROM hauling_moves)
       || '|' || (SELECT COALESCE(MAX(updated_at), '') || ':' || COUNT(*) FROM hauling_depots)
@@ -343,7 +346,7 @@ function createProjectSource(database) {
   // The carriers module's: carriers a commander owns (not squadron carriers).
   const selectOwnCarriers = database.prepare("SELECT DISTINCT carrier_id AS carrierId FROM carrier_commanders WHERE relationship = 'owner'");
   const selectCruiseArrivals = database.prepare('SELECT timestamp FROM hauling_cruise_arrivals ORDER BY timestamp');
-  const selectOverrides = database.prepare('SELECT project_key AS projectKey, title, is_hidden AS isHidden, is_ended AS isEnded FROM hauling_project_overrides');
+  const selectOverrides = database.prepare('SELECT project_key AS projectKey, title, is_hidden AS isHidden, is_ended AS isEnded, trip_ids AS tripIds FROM hauling_project_overrides');
 
   let cached = { version: null, computedAt: 0, projects: [] };
   return () => {
@@ -355,7 +358,7 @@ function createProjectSource(database) {
         markets: new Map(selectMarkets.all().map((market) => [market.marketId, market])),
         depots: new Map(selectDepots.all().map((depot) => [depot.marketId, { ...depot, resources: JSON.parse(depot.resources) }])),
         manualProjects: selectManualProjects.all(),
-        overrides: new Map(selectOverrides.all().map((override) => [override.projectKey, override])),
+        overrides: new Map(selectOverrides.all().map((override) => [override.projectKey, { ...override, tripIds: override.tripIds ? JSON.parse(override.tripIds) : [] }])),
         cruiseArrivalTimes: selectCruiseArrivals.all().map((arrival) => Date.parse(arrival.timestamp)),
         ownCarrierIds: new Set(selectOwnCarriers.all().map((carrier) => carrier.carrierId)),
         communityGoals: selectCommunityGoals.all().map((goal) => ({ ...goal, commanders: JSON.parse(goal.commanders) })),

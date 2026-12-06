@@ -277,6 +277,44 @@ test('hauling: the routes for the user’s choices check what they’re given an
   }
 });
 
+test('hauling: a rename stays with the project when more hauling changes its key', async () => {
+  const fixture = await createFixture();
+  const app = express();
+  app.use(express.json());
+  app.use('/api', createHaulingProjectRoutes(fixture.database, { publish() {} }));
+  const server = await new Promise((resolve) => { const listening = app.listen(0, '127.0.0.1', () => resolve(listening)); });
+  const put = async (key, body) => (await fetch(`http://127.0.0.1:${server.address().port}/api/hauling-project-overrides/${encodeURIComponent(key)}`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  })).json();
+  const getProjects = async () => (await fixture.get('/api/stats/hauling/projects')).body.projects;
+  try {
+    // Three trips from one station to one carrier: the carrier is the end in common (a tie goes to the drop-off).
+    const moneyPrinter = ptnCarrier(60, 'Junga');
+    fixture.writeJournal([...sessionStart(), ...trips({ from: CHADWICK, to: moneyPrinter, type: 'tritium', count: 700, tripCount: 3 })]);
+    await fixture.build();
+    const [early] = await getProjects();
+    assert.equal(early.hub.name, moneyPrinter.StationName);
+    await put(early.key, { title: 'PTN tritium run' });
+
+    // More trips from the station to other carriers: now the station is the end in common, a new key.
+    fixture.writeJournal([...sessionStart({ at: at(0, 2) }), ...trips({ from: CHADWICK, to: (index) => ptnCarrier(61 + index, 'Junga'), type: 'tritium', count: 700, tripCount: 4, day: 2 })]);
+    await fixture.build();
+    const [later] = await getProjects();
+    assert.equal(later.hub.name, 'Chadwick Dock');
+    assert.notEqual(later.key, early.key);
+    assert.equal(later.title, 'PTN tritium run', 'found again by its trips');
+
+    // Changed again: saved under the new key, keeping the title, and the old row goes.
+    await put(later.key, { isEnded: true });
+    const [finished] = await getProjects();
+    assert.deepEqual([finished.title, finished.isEnded], ['PTN tritium run', true]);
+    assert.deepEqual(fixture.database.prepare('SELECT project_key FROM hauling_project_overrides').all().map((row) => row.project_key), [later.key]);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await fixture.close();
+  }
+});
+
 test('hauling: construction depot names', () => {
   assert.equal(cleanStationName('Orbital Construction Site: Burbank Landing'), 'Burbank Landing');
   assert.equal(cleanStationName('Planetary Construction Site: Womack Reach'), 'Womack Reach');
