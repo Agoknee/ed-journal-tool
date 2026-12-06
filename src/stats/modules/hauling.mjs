@@ -28,7 +28,7 @@ export default defineStatModule({
   title: 'Hauling',
   description: 'Cargo moved at markets, carriers and construction depots, grouped into hauling projects.',
   version: 1,
-  dependsOn: ['markets'],
+  dependsOn: ['markets', 'carriers'],
   events: [
     'Docked', 'Undocked', 'Location', 'CarrierJump', 'FSDJump', 'Loadout',
     'MarketBuy', 'MarketSell', 'CargoTransfer', 'CarrierDepositFuel', 'ColonisationContribution', 'ColonisationConstructionDepot',
@@ -231,7 +231,8 @@ function createProjectSource(database) {
       || '|' || (SELECT COALESCE(MAX(updated_at), '') || ':' || COUNT(*) FROM hauling_projects)
       || '|' || (SELECT COALESCE(MAX(updated_at), '') || ':' || COUNT(*) FROM hauling_project_overrides)
       || '|' || (SELECT COUNT(*) FROM market_directory_entries)
-      || '|' || (SELECT COUNT(*) FROM hauling_cruise_arrivals) AS version
+      || '|' || (SELECT COUNT(*) FROM hauling_cruise_arrivals)
+      || '|' || (SELECT COUNT(*) FROM carrier_commanders WHERE relationship = 'owner') AS version
   `);
   const selectMoves = database.prepare(`
     SELECT hauling_moves.id, hauling_moves.commander_id AS commanderId, commanders.name AS commanderName, hauling_moves.timestamp,
@@ -253,6 +254,8 @@ function createProjectSource(database) {
       hauling_projects.start_at AS startAt, hauling_projects.end_at AS endAt
     FROM hauling_projects LEFT JOIN commanders ON commanders.id = hauling_projects.commander_id
   `);
+  // The carriers module's: carriers a commander owns (not squadron carriers).
+  const selectOwnCarriers = database.prepare("SELECT DISTINCT carrier_id AS carrierId FROM carrier_commanders WHERE relationship = 'owner'");
   const selectCruiseArrivals = database.prepare('SELECT timestamp FROM hauling_cruise_arrivals ORDER BY timestamp');
   const selectOverrides = database.prepare('SELECT project_key AS projectKey, title, is_hidden AS isHidden, is_ended AS isEnded FROM hauling_project_overrides');
 
@@ -268,6 +271,7 @@ function createProjectSource(database) {
         manualProjects: selectManualProjects.all(),
         overrides: new Map(selectOverrides.all().map((override) => [override.projectKey, override])),
         cruiseArrivalTimes: selectCruiseArrivals.all().map((arrival) => Date.parse(arrival.timestamp)),
+        ownCarrierIds: new Set(selectOwnCarriers.all().map((carrier) => carrier.carrierId)),
         now,
       });
       cached = { version, computedAt: now, projects };

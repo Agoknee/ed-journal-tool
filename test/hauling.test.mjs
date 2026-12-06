@@ -98,6 +98,9 @@ test('hauling: a cruise is its carriers arriving in N0-N2, and tritium to carrie
   // Carriers without a PTN tag: the cruise's fleet isn't only PTN's.
   const fleet = (index) => ({ ...ptnCarrier(20 + index, loadingSystem), StationName: `NC${index}-00B` });
   const carrierJump = (minute, day) => event('CarrierJump', { Docked: true, StationName: 'NC0-00B', StationType: 'FleetCarrier', MarketID: fleet(0).MarketID, StarSystem: 'HIP 58832' }, at(minute, day));
+  // The commander's own carrier, in the loading system: filling it isn't prep.
+  const ownCarrier = { ...ptnCarrier(30, loadingSystem), StationName: 'OWN-001' };
+  const carrierStats = event('CarrierStats', { CarrierID: ownCarrier.MarketID, CarrierType: 'FleetCarrier', Callsign: 'OWN-001', Name: 'Own Carrier' }, at(0, 1));
   // A PTN carrier's depot filled somewhere else: not prep.
   const elsewhere = { ...ptnCarrier(40, 'LHS 2441'), StationName: 'BHT-G5Q' };
   const homeStation = { MarketID: 3900000003, StationName: 'Home Port', StationType: 'Coriolis', StarSystem: 'Talta' };
@@ -106,6 +109,8 @@ test('hauling: a cruise is its carriers arriving in N0-N2, and tritium to carrie
     ...trips({ from: pirateSteves, to: fleet, type: 'wine', count: 700, tripCount: 3, day: 2 }),
     ...trips({ from: kawasaki, to: fleet, type: 'tritium', count: 700, tripCount: 4, day: 3 }),
     ...trips({ from: homeStation, to: elsewhere, type: 'tritium', count: 700, tripCount: 3, day: 4 }),
+    carrierStats,
+    ...trips({ from: { ...homeStation, MarketID: 3900000004, StationName: 'Second Port' }, to: ownCarrier, type: 'tritium', count: 700, tripCount: 3, day: 5 }),
     // The cruise: carriers arrive on the 10th and 11th; a few more arrivals a week later are carriers moving about.
     ...[0, 30, 60].map((minute) => carrierJump(minute, 10)),
     ...[0, 30].map((minute) => carrierJump(minute, 11)),
@@ -117,8 +122,8 @@ test('hauling: a cruise is its carriers arriving in N0-N2, and tritium to carrie
     const [prep] = preps;
     assert.equal(prep.totals.trips, 7);
     assert.equal(prep.cruiseAt, at(0, 10));
-    const depotFill = projects.find((project) => project.kind !== 'booze_cruise_prep');
-    assert.equal(depotFill.title, 'Trade Orders: Tritium to BHT-G5Q', 'a PTN carrier filled elsewhere isn’t prep');
+    const others = projects.filter((project) => project.kind !== 'booze_cruise_prep').map((project) => project.title).sort();
+    assert.deepEqual(others, ['Trade Orders: Tritium to BHT-G5Q', 'Trade Orders: Tritium to Own Carrier (OWN-001)'], 'a PTN carrier filled elsewhere, and their own carrier, aren’t prep');
     assert.equal(prep.relatedKey, null, 'no wine was unloaded, so the cruise has no project');
   });
 });

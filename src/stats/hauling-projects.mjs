@@ -53,6 +53,8 @@ const UNANCHORED_PREP_GAP_MS = 3 * DAY_MS;
 /** Carrier arrivals in N0-N2 this close together are one cruise, if there are at least this many. */
 const CRUISE_ARRIVAL_GAP_MS = 4 * DAY_MS;
 const MINIMUM_CRUISE_ARRIVALS = 5;
+/** Prep carries wine or tritium for the fleet: at least this many carriers, not the commanders' own. */
+const MINIMUM_PREP_CARRIERS = 2;
 /** Cruises have been three weeks to two months apart; arrivals sooner after one are carriers moving about. */
 const MINIMUM_DAYS_BETWEEN_CRUISES_MS = 14 * DAY_MS;
 const BOOZE_CRUISE_COMMODITY = 'wine';
@@ -66,10 +68,12 @@ const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Se
  * @param {Map<number, object>} input.depots    construction depots by market id
  * @param {object[]} input.manualProjects  the user's own projects
  * @param {Map<string, object>} input.overrides  the user's changes to found projects, by key
- * @param {number} input.now               ms since the epoch
+ * @param {number[]} [input.cruiseArrivalTimes]  carrier arrivals in N0-N2 (ms since the epoch)
+ * @param {Set<number>} [input.ownCarrierIds]   market ids of the carriers the commanders own
+ * @param {number} input.now              ms since the epoch
  * @returns {object[]} projects, newest first
  */
-export function detectHaulingProjects({ moves, markets, depots, manualProjects, overrides, cruiseArrivalTimes = [], now }) {
+export function detectHaulingProjects({ moves, markets, depots, manualProjects, overrides, cruiseArrivalTimes = [], ownCarrierIds = new Set(), now }) {
   const describeMarket = createMarketDescriber(markets, depots);
   const stops = buildStops(moves, describeMarket);
 
@@ -88,7 +92,7 @@ export function detectHaulingProjects({ moves, markets, depots, manualProjects, 
   }
 
   const foundProjects = findProjects(buildTrips(unclaimedStops), describeMarket);
-  nameFoundProjects(foundProjects, depots, cruiseArrivalTimes);
+  nameFoundProjects(foundProjects, { depots, cruiseArrivalTimes, ownCarrierIds });
   const projects = [
     ...foundProjects.map((project) => finishFoundProject(project, overrides.get(project.key), depots, now)),
     ...manual.map((manualProject) => finishManualProject(manualProject, buildTrips(manualProject.stops), now)),
@@ -264,7 +268,7 @@ function findProjects(trips, describeMarket) {
  * Names found projects, links carrier loading to builds and Booze Cruise prep to its cruise, and
  * merges the parts of one prep.
  */
-function nameFoundProjects(projects, depots, cruiseArrivalTimes) {
+function nameFoundProjects(projects, { depots, cruiseArrivalTimes, ownCarrierIds }) {
   const builds = projects.filter((project) => project.hub.isDepot);
   for (const build of builds) {
     build.kind = 'colonisation';
@@ -306,7 +310,7 @@ function nameFoundProjects(projects, depots, cruiseArrivalTimes) {
       }
     }
 
-    if (isBoozeCruisePrep(project, loadingSystems)) {
+    if (isBoozeCruisePrep(project, loadingSystems, ownCarrierIds)) {
       project.kind = 'booze_cruise_prep';
       continue;
     }
@@ -425,16 +429,19 @@ function findLoadingSystems(projects) {
 }
 
 /**
- * Booze Cruise prep: loading wine, or wine and tritium carried to or from carriers in a system the
- * fleet is loaded in (the carriers need the tritium to get to N0), for most of its trips. Neither a
- * PTN tag nor how many carriers says it: the fleet is PTN's own and many others, and tritium taken
- * to one carrier's depot elsewhere is just a depot fill.
+ * Booze Cruise prep: loading wine, or wine and tritium carried to or from the fleet: carriers in a
+ * system the fleet is loaded in (the carriers need the tritium to get to N0), for most of its trips,
+ * and several of them. A PTN tag doesn't say it (the fleet is PTN's own and many others, and
+ * tritium taken to one carrier's depot elsewhere is just a depot fill), and the commanders' own
+ * carriers don't count: filling them is their own business, and so is a trade order for one carrier.
  */
-function isBoozeCruisePrep(project, loadingSystems) {
+function isBoozeCruisePrep(project, loadingSystems, ownCarrierIds) {
   if (isWineLoading(project)) return true;
   if (!isOnlyCommodities(project, [BOOZE_CRUISE_COMMODITY, BOOZE_CRUISE_FUEL_COMMODITY])) return false;
-  const isAtFleet = (trip) => [trip.source, trip.destination].some((stop) => stop?.market.isCarrier && loadingSystems.has(stop.starSystem));
-  return project.trips.filter(isAtFleet).length * 2 > project.trips.length;
+  const fleetStops = (trip) => [trip.source, trip.destination]
+    .filter((stop) => stop?.market.isCarrier && loadingSystems.has(stop.starSystem) && !ownCarrierIds.has(stop.marketId));
+  const fleetCarriers = new Set(project.trips.flatMap((trip) => fleetStops(trip).map((stop) => stop.marketId)));
+  return fleetCarriers.size >= MINIMUM_PREP_CARRIERS && project.trips.filter((trip) => fleetStops(trip).length > 0).length * 2 > project.trips.length;
 }
 
 /** Whether nearly everything carried (all but a tenth) is these commodities. */
