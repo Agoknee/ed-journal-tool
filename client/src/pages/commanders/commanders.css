@@ -76,6 +76,10 @@
 .component-type-icon { color: var(--color-present); width: 1.1em; text-align: center; }
 .engineer-identity { display: flex; gap: 10px; align-items: center; min-width: 0; }
 .engineer-portrait { width: 56px; height: 56px; border-radius: 6px; object-fit: cover; object-position: center 20%; flex: none; }
+.engineer-identity > a { display: flex; flex: none; }
+/* The name reads as a heading, underlined only on hover. */
+.engineer-name-link { color: inherit; text-decoration: none; }
+.engineer-name-link:hover { text-decoration: underline; }
 .engineer-mods { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
 .engineer-mod { font-size: 0.78rem; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--color-border); background: var(--color-surface); white-space: nowrap; }
 

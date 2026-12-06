@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import CopyableSystem from '../../components/CopyableSystem.jsx';
-import { getEngineerImageUrl, hideMissingImage } from '../../components/inara-images.js';
+import { getEngineerImageUrl, getEngineerInaraUrl, hideMissingImage } from '../../components/inara-images.js';
 import { Badge, LoadingState, Section, StatCard, StatGrid, Tabs } from '../../components/ui.jsx';
 import { useApi } from '../../hooks/use-api.js';
 import { formatDateTime, formatNumber } from '../../format.js';
@@ -64,13 +64,19 @@ export default function EngineersSection({ commanderId, picker }) {
 function EngineerCard({ engineer }) {
   const isUnlocked = engineer.progress === 'Unlocked';
   const topBlueprints = [...engineer.blueprints].sort((first, second) => second.craftCount - first.craftCount);
+  const inaraUrl = getEngineerInaraUrl(engineer.imageId);
+  const inaraTitle = `${engineer.engineer} on Inara (opens a new tab)`;
   return (
     <article className={`card engineer-card ${isUnlocked ? '' : 'engineer-card-locked'}`}>
       <header className="card-header">
         <div className="engineer-identity">
-          {engineer.imageId && <img className="engineer-portrait" src={getEngineerImageUrl(engineer.imageId)} alt="" width={56} height={56} onError={hideMissingImage} />}
+          {engineer.imageId && (
+            <a href={inaraUrl} target="_blank" rel="noreferrer" title={inaraTitle} tabIndex={-1} aria-hidden="true">
+              <img className="engineer-portrait" src={getEngineerImageUrl(engineer.imageId)} alt="" width={56} height={56} onError={hideMissingImage} />
+            </a>
+          )}
           <div>
-            <h3>{engineer.engineer}</h3>
+            <h3>{inaraUrl ? <a className="engineer-name-link" href={inaraUrl} target="_blank" rel="noreferrer" title={inaraTitle}>{engineer.engineer}</a> : engineer.engineer}</h3>
             <div className="muted small">{engineer.system ? <CopyableSystem starSystem={engineer.system} /> : 'Location unknown'}{engineer.isOnFoot ? ' · on foot' : ''}</div>
           </div>
         </div>
