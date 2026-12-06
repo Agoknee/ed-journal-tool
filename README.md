@@ -231,7 +231,7 @@ On the next launch, a new module processes all stored entries. Bumping `version`
 | `/api/stats/commanders` | Profiles, ranks, ship, game mode |
 | `/api/stats/travel/{locations,summary,jumps,filters,map,top-systems}` | Location; normal / supercharged / synthesis / taxi / carrier jumps with ship, star class and system details; filter choices; the galaxy map's jumps (systems listed once, oldest first) |
 | `/api/stats/assets`, `/api/stats/assets/:commanderId` | Credits, fleet, modules, materials, locker, cargo |
-| `/api/stats/carriers`, `/jumps`, `/transactions` | FC/SFC details and history, commander carrier status |
+| `/api/stats/carriers`, `/jumps`, `/transactions`, `/orders` | FC/SFC details and history (jumps, bank transfers, every trade order set, changed or cancelled), commander carrier status; trade orders with what was left on them at the last visit to the carrier's commodity market (saved from Market.json as it's written, in `carrier_snapshots`) |
 | `/api/stats/commodities/{trades,totals,list}` | Commodity purchase/sale history and totals |
 | `/api/stats/fuel-deposits/{deposits,totals}` | Carrier depot tritium deposits |
 | `/api/stats/markets` | Known stations/carriers (resolves market ids to names) |

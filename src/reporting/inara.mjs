@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { appVersion } from '../cli.mjs';
 import { describeMaterial } from '../game-data/materials.mjs';
 import { categoryOfEvent } from './categories.mjs';
-import { readCompanionFile } from './companion-files.mjs';
+import { readCompanionFile } from '../journals/companion-files.mjs';
 
 /**
  * Inara: turning journal entries into Inara API events, and sending them. Inara's API isn't a

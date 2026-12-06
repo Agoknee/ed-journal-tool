@@ -19,8 +19,9 @@
  * 1: everything up to EDJT 0.5.0 (recorded from the release after it; 0.5.0 and older don't check).
  * 2: the reporting tables (report_cursors, report_outbox). New tables only, which older code
  *    ignores, so the oldest compatible version stays.
+ * 3: carrier_snapshots. A new table only, so the oldest compatible version stays.
  */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 /**
  * Set to the new SCHEMA_VERSION when a migration makes the database unusable for older code;

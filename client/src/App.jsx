@@ -43,6 +43,7 @@ const PAGES = [
       { label: 'Details', targetId: 'carrier-details' },
       { label: 'Jump History', targetId: 'carrier-jump-history' },
       { label: 'Bank History', targetId: 'carrier-bank-history' },
+      { label: 'Order History', targetId: 'carrier-order-history' },
     ],
   },
   {
