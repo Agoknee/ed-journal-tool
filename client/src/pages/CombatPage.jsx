@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ColumnChart, HeatmapChart, ScatterChart } from '../components/charts.jsx';
+import ChoiceSearch from '../components/ChoiceSearch.jsx';
 import ChoiceSelect from '../components/ChoiceSelect.jsx';
 import DataTable from '../components/DataTable.jsx';
 import FilterBar from '../components/FilterBar.jsx';
@@ -34,25 +35,57 @@ const DEATH_CAUSES = {
 const END_REASONS = {
   supercruise: 'Supercruise', jump: 'Jumped', docked: 'Docked', died: 'Died', quit: 'Quit', crash: 'Game closed',
 };
+const SESSION_KINDS = {
+  ax_conflict_zone: 'AX Conflict Zones',
+  conflict_zone: 'Conflict Zones',
+  power_conflict_zone: 'Power Conflict Zones',
+  resource_extraction_site: 'Resource Extraction Sites',
+  nav_beacon: 'Nav Beacons',
+  compromised_nav_beacon: 'Compromised Nav Beacons',
+  ring: 'Planetary Rings',
+  other: 'Other Combat Sites',
+};
+const KILL_KINDS = {
+  bounty: { label: 'Bounty', plural: 'Bounties', tone: 'info' },
+  bond: { label: 'Combat bond', plural: 'Combat Bonds', tone: 'accent' },
+  capship: { label: 'Capital ship', plural: 'Capital Ship Bonds', tone: 'warning' },
+};
+const NO_KILL_FILTERS = { kind: '', faction: '', target: '' };
 const LOST_VOUCHERS_NOTE = 'Bounties and combat bonds earned since the last hand-in, at face value (hand-ins often pay a bonus on top). Thargoid bonds aren’t lost on death, so they aren’t counted.';
 
 export default function CombatPage({ commanderFilter }) {
   const { filters, updateFilter, queryParams } = useListFilters();
   const [utcOffset] = useState(() => -new Date().getTimezoneOffset());
-  const rangeParams = { commander: commanderFilter, period: queryParams.period, from: queryParams.from, to: queryParams.to };
+  // One session chosen in the table narrows the whole page to its commander and exact time,
+  // over the period chosen (which comes back when it's cleared).
+  const [selectedSession, setSelectedSession] = useState(null);
+  const rangeParams = selectedSession
+    ? { commander: selectedSession.commander_id, period: '', from: selectedSession.started_at, to: selectedSession.is_open ? '' : selectedSession.ended_at }
+    : { commander: commanderFilter, period: queryParams.period, from: queryParams.from, to: queryParams.to };
   const listParams = { ...rangeParams, search: queryParams.search };
+  // The kills list's filters live here, so a victim or faction clicked in Victims can show its kills.
+  const [killFilters, setKillFilters] = useState(NO_KILL_FILTERS);
+  const showKills = (filters) => {
+    setKillFilters({ ...NO_KILL_FILTERS, ...filters });
+    requestAnimationFrame(() => document.getElementById('combat-kills')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  };
+  const rangeOverride = selectedSession && {
+    label: `Session ${formatDateTime(selectedSession.started_at)} (${formatSessionLength(selectedSession.duration_s)})`,
+    onClear: () => setSelectedSession(null),
+  };
 
   return (
     <>
-      <Section title="Combat" description="Kills, sessions and deaths from every journal. A session runs from dropping into a combat zone, ring or extraction site (or the first kill) until leaving it.">
-        <FilterBar filters={filters} updateFilter={updateFilter} searchPlaceholder="Search sessions and deaths…" />
+      <Section title="Combat" description="Kills, sessions and deaths from every journal. A session runs from dropping into a combat zone, ring or extraction site (or the first kill) until leaving it. Click a session’s start time to see only that session.">
+        <FilterBar filters={filters} updateFilter={updateFilter} searchPlaceholder="Search sessions, kills and deaths…" rangeOverride={rangeOverride} />
         <SummaryCards rangeParams={rangeParams} />
       </Section>
       <TimelineSection rangeParams={rangeParams} utcOffset={utcOffset} />
       <HeatmapSection rangeParams={rangeParams} utcOffset={utcOffset} />
-      <SessionsSection rangeParams={rangeParams} listParams={listParams} commanderFilter={commanderFilter} />
+      <SessionsSection rangeParams={rangeParams} listParams={listParams} commanderFilter={commanderFilter} onSelectSession={setSelectedSession} />
+      <KillsSection rangeParams={rangeParams} listParams={listParams} commanderFilter={commanderFilter} killFilters={killFilters} setKillFilters={setKillFilters} />
       <DeathsSection listParams={listParams} commanderFilter={commanderFilter} />
-      <VictimsSection rangeParams={rangeParams} />
+      <VictimsSection rangeParams={rangeParams} onShowKills={showKills} />
     </>
   );
 }
@@ -171,8 +204,8 @@ function HeatmapSection({ rangeParams, utcOffset }) {
   );
 }
 
-function SessionsSection({ rangeParams, listParams, commanderFilter }) {
-  const [sessionFilters, setSessionFilters] = useState({ system: '', ship: '' });
+function SessionsSection({ rangeParams, listParams, commanderFilter, onSelectSession }) {
+  const [sessionFilters, setSessionFilters] = useState({ kind: '', system: '', ship: '' });
   const filterParams = { ...listParams, ...sessionFilters };
   const tableState = useTableState({ tableId: 'combat.sessions', defaultSort: 'started_at', pageSize: 10, resetKey: JSON.stringify(filterParams) });
   const pointsRequest = useApi('/api/stats/combat-history/session-points', rangeParams);
@@ -190,7 +223,14 @@ function SessionsSection({ rangeParams, listParams, commanderFilter }) {
       </div>
 
       <div className="combat-table-filters">
-        <ChoiceSelect label="All Systems" value={sessionFilters.system} choices={choicesRequest.data?.sessions.systems} onChange={(value) => updateSessionFilter('system', value)} formatLabel={formatSystemName} />
+        <ChoiceSelect
+          label="All Places"
+          value={sessionFilters.kind}
+          choices={choicesRequest.data?.sessions.kinds}
+          onChange={(value) => updateSessionFilter('kind', value)}
+          formatLabel={(kind) => SESSION_KINDS[kind] ?? SESSION_KINDS.other}
+        />
+        <ChoiceSearch label="All Systems" value={sessionFilters.system} choices={choicesRequest.data?.sessions.systems} onChange={(value) => updateSessionFilter('system', value)} formatLabel={formatSystemName} />
         <ChoiceSelect label="All Ships" value={sessionFilters.ship} choices={choicesRequest.data?.sessions.ships} onChange={(value) => updateSessionFilter('ship', value)} />
       </div>
       <DataTable
@@ -201,7 +241,16 @@ function SessionsSection({ rangeParams, listParams, commanderFilter }) {
         pagination={sessionsRequest.data && { ...sessionsRequest.data, onOffsetChange: tableState.onOffsetChange }}
         emptyMessage="No combat sessions."
         columns={[
-          { key: 'started_at', label: 'Started', sortKey: 'started_at', render: (session) => formatDateTime(session.started_at) },
+          {
+            key: 'started_at',
+            label: 'Started',
+            sortKey: 'started_at',
+            render: (session) => (
+              <button type="button" className="link-button" title="Show only this session on the whole page" onClick={() => onSelectSession(session)}>
+                {formatDateTime(session.started_at)}
+              </button>
+            ),
+          },
           ...(commanderFilter === 'all' ? [{ key: 'commander_name', label: 'Commander' }] : []),
           { key: 'location', label: 'Where', wrap: true, render: (session) => <SessionPlace session={session} /> },
           { key: 'ship', label: 'Ship', render: renderShip },
@@ -212,7 +261,50 @@ function SessionsSection({ rangeParams, listParams, commanderFilter }) {
           { key: 'shields_down', label: 'Shields lost', align: 'right', render: (session) => formatNumber(session.shields_down) },
           { key: 'lowest_hull', label: 'Lowest hull', align: 'right', sortKey: 'lowest_hull', render: renderHull },
           { key: 'fighters_lost', label: 'Fighters lost', align: 'right', render: (session) => formatNumber(session.fighters_lost) },
+          { key: 'shutdowns', label: 'Shutdowns', align: 'right', sortKey: 'shutdowns', render: (session) => (session.shutdowns > 0 ? <span title="Thargoid shutdown fields">{formatNumber(session.shutdowns)}</span> : '—') },
+          { key: 'wingmates', label: 'Wing', align: 'right', render: renderWingmates },
           { key: 'end_reason', label: 'Ended', render: renderSessionEnd },
+        ]}
+      />
+    </Section>
+  );
+}
+
+function KillsSection({ rangeParams, listParams, commanderFilter, killFilters, setKillFilters }) {
+  const filterParams = { ...listParams, ...killFilters };
+  const tableState = useTableState({ tableId: 'combat.kills', defaultSort: 'timestamp', pageSize: 10, resetKey: JSON.stringify(filterParams) });
+  const choicesRequest = useApi('/api/stats/combat-history/filters', rangeParams);
+  const killsRequest = useApi('/api/stats/combat-history/kills', { ...filterParams, ...tableState.queryParams });
+  const updateKillFilter = (name, value) => setKillFilters((current) => ({ ...current, [name]: value }));
+  return (
+    <Section id="combat-kills" title="Kills" description="Every kill. Thargoid variants are worked out from the bond’s reward, which the journal logs without the ship.">
+      <div className="combat-table-filters">
+        <ChoiceSelect
+          label="All Kinds"
+          value={killFilters.kind}
+          choices={choicesRequest.data?.kills.kinds}
+          onChange={(value) => updateKillFilter('kind', value)}
+          formatLabel={(kind) => KILL_KINDS[kind]?.plural ?? kind}
+        />
+        <ChoiceSearch label="All Victims" value={killFilters.target} choices={choicesRequest.data?.kills.targets} onChange={(value) => updateKillFilter('target', value)} />
+        <ChoiceSearch label="All Factions" value={killFilters.faction} choices={choicesRequest.data?.kills.factions} onChange={(value) => updateKillFilter('faction', value)} />
+      </div>
+      <DataTable
+        tableId="combat.kills"
+        isLoading={killsRequest.isLoading}
+        rows={killsRequest.data?.rows ?? []}
+        sorting={tableState.sorting}
+        pagination={killsRequest.data && { ...killsRequest.data, onOffsetChange: tableState.onOffsetChange }}
+        emptyMessage="No kills."
+        columns={[
+          { key: 'timestamp', label: 'Time', sortKey: 'timestamp', render: (kill) => formatDateTime(kill.timestamp) },
+          ...(commanderFilter === 'all' ? [{ key: 'commander_name', label: 'Commander' }] : []),
+          { key: 'kind', label: 'Kind', sortKey: 'kind', render: renderKillKind },
+          { key: 'target_name', label: 'Victim', sortKey: 'target', wrap: true, render: renderVictim },
+          { key: 'victim_faction', label: 'Faction', sortKey: 'faction', wrap: true, render: (kill) => kill.victim_faction ?? '—' },
+          { key: 'reward', label: 'Reward', align: 'right', sortKey: 'reward', render: (kill) => <span title={formatFullCredits(kill.reward)}>{formatCredits(kill.reward)}</span> },
+          { key: 'ship', label: 'Your ship', render: renderShip },
+          { key: 'session_location', label: 'Where', wrap: true, render: (kill) => <SessionPlace session={{ location: kill.session_location, star_system: kill.star_system }} /> },
         ]}
       />
     </Section>
@@ -300,8 +392,8 @@ function DeathsSection({ listParams, commanderFilter }) {
       )}
       <div className="combat-table-filters">
         <ChoiceSelect label="All Causes" value={deathFilters.cause} choices={causeChoices} onChange={(value) => updateDeathFilter('cause', value)} />
-        <ChoiceSelect label="All Killers" value={deathFilters.killer} choices={choicesRequest.data?.deaths.killers} onChange={(value) => updateDeathFilter('killer', value)} />
-        <ChoiceSelect label="All Systems" value={deathFilters.system} choices={choicesRequest.data?.deaths.systems} onChange={(value) => updateDeathFilter('system', value)} formatLabel={formatSystemName} />
+        <ChoiceSearch label="All Killers" value={deathFilters.killer} choices={choicesRequest.data?.deaths.killers} onChange={(value) => updateDeathFilter('killer', value)} />
+        <ChoiceSearch label="All Systems" value={deathFilters.system} choices={choicesRequest.data?.deaths.systems} onChange={(value) => updateDeathFilter('system', value)} formatLabel={formatSystemName} />
       </div>
       <DataTable
         tableId="combat.deaths"
@@ -325,17 +417,27 @@ function DeathsSection({ listParams, commanderFilter }) {
   );
 }
 
-function VictimsSection({ rangeParams }) {
-  const victimsRequest = useApi('/api/stats/combat-history/victims', rangeParams);
+function VictimsSection({ rangeParams, onShowKills }) {
+  const [victimKind, setVictimKind] = useState('');
+  const [factionKind, setFactionKind] = useState('');
+  const victimsRequest = useApi('/api/stats/combat-history/victims', { ...rangeParams, kind: victimKind, factionKind });
   return (
-    <Section id="combat-victims" title="Victims" description="Bounty kills by the victim’s ship and pilot rank (known when the pilot was fully scanned first), and kills by faction.">
+    <Section id="combat-victims" title="Victims" description="What you killed: ships from bounties and Thargoids from their bonds, bounty kills by pilot rank (known when the pilot was fully scanned first), and kills by faction.">
       <LoadingState requestState={victimsRequest}>
-        {({ byShip, byRank, byFaction }) => {
-          const bountyKills = byShip.reduce((total, row) => total + row.kills, 0);
+        {({ byVictim, byRank, byFaction }) => {
+          const victimKills = byVictim.reduce((total, row) => total + row.kills, 0);
+          const bountyKills = byRank.reduce((total, row) => total + row.kills, 0);
           const allKills = byFaction.reduce((total, row) => total + row.kills, 0);
           return (
             <div className="combat-victims">
-              <ShareTable tableId="combat.victimShips" title="Ship" rows={byShip.map((row) => ({ key: row.name, label: row.name, kills: row.kills, credits: row.credits }))} total={bountyKills} />
+              <ShareTable
+                tableId="combat.victimShips"
+                title="Victim"
+                titleControl={<KillKindSelect value={victimKind} onChange={setVictimKind} />}
+                rows={byVictim.map((row) => ({ key: row.name, label: row.name, kills: row.kills, credits: row.credits, canSelect: row.hasType }))}
+                total={victimKills}
+                onSelect={(row) => onShowKills({ kind: victimKind, target: row.label })}
+              />
               <ShareTable
                 tableId="combat.victimRanks"
                 title="Pilot rank"
@@ -343,7 +445,15 @@ function VictimsSection({ rangeParams }) {
                 total={bountyKills}
                 isOrdered
               />
-              <ShareTable tableId="combat.victimFactions" title="Faction" rows={byFaction.map((row) => ({ key: row.faction ?? '?', label: row.faction ?? 'Unknown', kills: row.kills, credits: row.credits }))} total={allKills} />
+              <ShareTable
+                tableId="combat.victimFactions"
+                title="Faction"
+                titleControl={<KillKindSelect value={factionKind} onChange={setFactionKind} />}
+                rows={byFaction.map((row) => ({ key: row.faction ?? '?', label: row.faction ?? 'Unknown', kills: row.kills, credits: row.credits, canSelect: row.faction !== null }))}
+                total={allKills}
+                // The kills list has no "all bonds" choice (capital ship bonds are their own kind), so bonds show every kind there.
+                onSelect={(row) => onShowKills({ kind: factionKind === 'bounty' ? 'bounty' : '', faction: row.label })}
+              />
             </div>
           );
         }}
@@ -352,14 +462,32 @@ function VictimsSection({ rangeParams }) {
   );
 }
 
-/** A table of kills with a share bar; isOrdered keeps the given order (ranks) instead of sorting by kills. */
-function ShareTable({ tableId, title, rows, total, isOrdered = false }) {
+/** A small choice of all kills, bounties or combat bonds, for one table. */
+function KillKindSelect({ value, onChange }) {
+  return (
+    <select className="select-small" value={value} onChange={(changeEvent) => onChange(changeEvent.target.value)} aria-label="Kind of kill">
+      <option value="">All kills</option>
+      <option value="bounty">Bounties</option>
+      <option value="bond">Combat bonds</option>
+    </select>
+  );
+}
+
+/**
+ * A table of kills with a share bar; isOrdered keeps the given order (ranks) instead of sorting by
+ * kills. titleControl (a small filter, say) goes beside the title. With onSelect, the labels of
+ * rows with canSelect are links to that row (its kills, say).
+ */
+function ShareTable({ tableId, title, titleControl = null, rows, total, isOrdered = false, onSelect = null }) {
   const hasCredits = rows.some((row) => row.credits !== undefined);
   // Bars are scaled to the largest row so they stay readable; the share of all kills is in the tooltip.
   const maxKills = Math.max(1, ...rows.map((row) => row.kills));
   return (
     <section>
-      <h4 className="category-table-title">{title}</h4>
+      <div className="combat-share-header">
+        <h4 className="category-table-title">{title}</h4>
+        {titleControl}
+      </div>
       <DataTable
         tableId={tableId}
         rowKey="key"
@@ -367,7 +495,13 @@ function ShareTable({ tableId, title, rows, total, isOrdered = false }) {
         pageSize={10}
         emptyMessage="No kills."
         columns={[
-          { key: 'label', label: title },
+          {
+            key: 'label',
+            label: title,
+            render: (row) => (onSelect && row.canSelect
+              ? <button type="button" className="link-button" title="Show these kills" onClick={() => onSelect(row)}>{row.label}</button>
+              : row.label),
+          },
           {
             key: 'kills',
             label: 'Kills',
@@ -386,7 +520,8 @@ function ShareTable({ tableId, title, rows, total, isOrdered = false }) {
 }
 
 function SessionPlace({ session }) {
-  const system = formatSystemName(session.star_system);
+  // The body names the system too ("HIP 23402 A 3"), so it's shown in place of it when known.
+  const system = session.body ?? formatSystemName(session.star_system);
   if (!session.location) return system ?? '—';
   return (
     <>
@@ -411,6 +546,28 @@ function renderHull(session) {
   if (session.lowest_hull === null) return <span className="muted" title="The hull never fell below 80%">—</span>;
   const percent = Math.round(session.lowest_hull * 100);
   return <span className={percent < 40 ? 'combat-hull-low' : undefined}>{percent}%</span>;
+}
+
+function renderWingmates(session) {
+  if (session.wingmates.length === 0) return '—';
+  return <span title={session.wingmates.map((name) => `CMDR ${name}`).join('\n')}>{formatNumber(session.wingmates.length)}</span>;
+}
+
+function renderKillKind(kill) {
+  const display = KILL_KINDS[kill.kind] ?? { label: kill.kind, tone: 'neutral' };
+  return <Badge tone={display.tone}>{display.label}</Badge>;
+}
+
+/** The victim's ship (or Thargoid), with the pilot's name and rank underneath when known. */
+function renderVictim(kill) {
+  const pilot = [kill.pilot_name, kill.pilot_rank].filter(Boolean).join(' · ');
+  if (!kill.target_name && !pilot) return '—';
+  return (
+    <>
+      {kill.target_name ?? 'Unknown ship'}
+      {pilot && <div className="muted small">{pilot}</div>}
+    </>
+  );
 }
 
 function renderSessionEnd(session) {

@@ -106,6 +106,7 @@ const PAGES = [
       { label: 'Kills Over Time', targetId: 'combat-timeline' },
       { label: 'When You Fight', targetId: 'combat-heatmap' },
       { label: 'Sessions', targetId: 'combat-sessions' },
+      { label: 'Kills', targetId: 'combat-kills' },
       { label: 'Deaths', targetId: 'combat-deaths' },
       { label: 'Victims', targetId: 'combat-victims' },
     ],
