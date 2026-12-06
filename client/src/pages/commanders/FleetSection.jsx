@@ -218,11 +218,14 @@ function renderStorageLocation(item) {
   );
 }
 
+/** Where a ship is: its system, with the station or carrier on hover. (A click opens the ship, so it doesn't copy.) */
 function renderShipLocation(ship) {
   if (ship.isCurrent) return 'With you';
   if (ship.isSold) return ship.soldAt ? `Gone since ${formatDateTime(ship.soldAt)}` : '—';
-  const place = [ship.location.stationName, formatSystemName(ship.location.starSystem)].filter(Boolean).join(', ');
-  return ship.location.isInTransit ? `In transit to ${place || 'you'}` : place || '—';
+  const { starSystem, stationName, isInTransit } = ship.location;
+  const place = formatSystemName(starSystem) ?? stationName;
+  const text = isInTransit ? `In transit to ${place ?? 'you'}` : place ?? '—';
+  return stationName && starSystem ? <span title={`${isInTransit ? 'Going to' : 'At'} ${stationName}`}>{text}</span> : text;
 }
 
 // Core internals in the outfitting screen's order, with short codes for the slot column.

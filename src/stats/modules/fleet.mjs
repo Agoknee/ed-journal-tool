@@ -28,8 +28,8 @@ import { getEffectiveLocation } from './carriers.mjs';
  * - Each ship's last Loadout event is also kept as logged, for exporting to EDSY, Coriolis and SLEF.
  * - A ship's value is from whichever is newer: its loadout (hull + modules) or the shipyard listing.
  * - Stored modules are the latest StoredModules listing (logged at outfitting), with modules stored,
- *   taken out, sold and sent for since then applied to it. Each listed module names the market it's
- *   at; a carrier's is shown where the carrier is now, if that's known and newer. The listing doesn't
+ *   taken out, sold and sent for since then applied to it. Listed modules and ships name the market
+ *   they're at; one on a carrier is shown where the carrier is now, if that's known and newer. The listing doesn't
  *   say whether a module is pre-engineered; that's remembered when one goes from a ship into storage
  *   (so not for modules bought straight into storage, nor stored before the journals began).
  * - Vehicles are listed one per type, with the loadouts used and launches by the commander and for
@@ -39,7 +39,7 @@ export default defineStatModule({
   name: 'fleet',
   title: 'Fleet',
   description: 'Ships with their loadouts, suits, weapons, suit loadouts and vehicles.',
-  version: 13,
+  version: 14,
   events: [
     'LoadGame', 'Loadout', 'StoredShips', 'ShipyardSwap', 'ShipyardNew', 'ShipyardBuy', 'ShipyardSell', 'ShipyardTransfer',
     'SellShipOnRebuy', 'SetUserShipName', 'ModuleBuy', 'ModuleSell', 'ModuleSellRemote', 'ModuleStore', 'ModuleRetrieve',
@@ -79,6 +79,7 @@ export default defineStatModule({
       loadout_at      TEXT,
       star_system     TEXT,
       station_name    TEXT,
+      market_id       INTEGER,       -- the station's or carrier's, to name it and follow a carrier
       in_transit      INTEGER NOT NULL DEFAULT 0,
       is_hot          INTEGER NOT NULL DEFAULT 0,
       location_at     TEXT,
@@ -167,12 +168,12 @@ export default defineStatModule({
       WHERE commander_id = ? AND ship_id = ?
     `);
     const updateStored = database.prepare(`
-      UPDATE fleet_ships SET ship_name = COALESCE(?, ship_name), stored_value = ?, star_system = ?, station_name = ?,
+      UPDATE fleet_ships SET ship_name = COALESCE(?, ship_name), stored_value = ?, star_system = ?, station_name = ?, market_id = ?,
         in_transit = ?, is_hot = ?, location_at = ?, sold_at = NULL
       WHERE commander_id = ? AND ship_id = ?
     `);
     const updateLocation = database.prepare(`
-      UPDATE fleet_ships SET star_system = ?, station_name = ?, in_transit = ?, location_at = ? WHERE commander_id = ? AND ship_id = ?
+      UPDATE fleet_ships SET star_system = ?, station_name = ?, market_id = ?, in_transit = ?, location_at = ? WHERE commander_id = ? AND ship_id = ?
     `);
     const updateShipName = database.prepare('UPDATE fleet_ships SET ship_name = ?, ship_ident = ? WHERE commander_id = ? AND ship_id = ?');
     const markSold = database.prepare('UPDATE fleet_ships SET sold_at = ? WHERE commander_id = ? AND ship_id = ? AND sold_at IS NULL');
@@ -367,7 +368,7 @@ export default defineStatModule({
         if (!Number.isInteger(shipId)) return;
         touchShip(shipId, shipType);
         const docked = getDockedLocation(moduleState);
-        updateLocation.run(docked?.starSystem ?? null, docked?.stationName ?? null, 0, timestamp, commanderId, shipId);
+        updateLocation.run(docked?.starSystem ?? null, docked?.stationName ?? null, docked?.marketId ?? null, 0, timestamp, commanderId, shipId);
       };
 
       switch (event) {
@@ -400,7 +401,7 @@ export default defineStatModule({
             updateStored.run(
               ship.Name?.trim() || null, ship.Value ?? null,
               isHere ? data.StarSystem ?? null : ship.StarSystem ?? null, isHere ? data.StationName ?? null : null,
-              ship.InTransit ? 1 : 0, ship.Hot ? 1 : 0, timestamp, commanderId, ship.ShipID,
+              (isHere ? data.MarketID : ship.ShipMarketID) ?? null, ship.InTransit ? 1 : 0, ship.Hot ? 1 : 0, timestamp, commanderId, ship.ShipID,
             );
           };
           for (const ship of data.ShipsHere ?? []) store(ship, true);
@@ -444,7 +445,7 @@ export default defineStatModule({
           rememberName(data.ShipType, data.ShipType_Localised);
           touchShip(data.ShipID, data.ShipType);
           const docked = getDockedLocation(moduleState);
-          updateLocation.run(docked?.starSystem ?? null, docked?.stationName ?? null, 1, timestamp, commanderId, data.ShipID);
+          updateLocation.run(docked?.starSystem ?? null, docked?.stationName ?? null, docked?.marketId ?? data.MarketID ?? null, 1, timestamp, commanderId, data.ShipID);
           return;
         }
 
@@ -666,19 +667,18 @@ export default defineStatModule({
     const selectStorageMarket = database.prepare('SELECT display_name, is_carrier FROM market_directory WHERE market_id = ?');
     const selectCarrierLocation = database.prepare('SELECT star_system, body, location_updated_at, pending_jump FROM carriers WHERE carrier_id = ?');
     /**
-     * Where a stored module is: the station or carrier (by name, when it's been seen) and its system.
-     * A carrier may have jumped since the module was listed, so where it is now is used when that's newer.
+     * Where a ship or stored module is: the station or carrier (by name, when it's been seen) and its
+     * system. A carrier may have jumped since, so where it is now is used when that's newer than knownAt.
      */
-    const describeStorageLocation = (storedModule, listedAt) => {
-      const market = Number.isSafeInteger(storedModule.marketId) ? selectStorageMarket.get(storedModule.marketId) : null;
-      let starSystem = storedModule.starSystem ?? null;
+    const describeMarketLocation = ({ marketId, starSystem, stationName }, knownAt) => {
+      const market = Number.isSafeInteger(marketId) ? selectStorageMarket.get(marketId) : null;
+      let currentSystem = starSystem ?? null;
       if (market?.is_carrier) {
-        const carrierRow = selectCarrierLocation.get(storedModule.marketId);
+        const carrierRow = selectCarrierLocation.get(marketId);
         const carrierLocation = carrierRow ? getEffectiveLocation({ ...carrierRow, pending_jump: JSON.parse(carrierRow.pending_jump ?? 'null') }) : null;
-        const knownAt = storedModule.changedAt ?? listedAt ?? '';
-        if (carrierLocation?.starSystem && (!starSystem || String(carrierLocation.since ?? '') > knownAt)) starSystem = carrierLocation.starSystem;
+        if (carrierLocation?.starSystem && (!currentSystem || String(carrierLocation.since ?? '') > (knownAt ?? ''))) currentSystem = carrierLocation.starSystem;
       }
-      return { stationName: market?.display_name ?? null, isCarrier: Boolean(market?.is_carrier), starSystem };
+      return { stationName: market?.display_name ?? stationName ?? null, isCarrier: Boolean(market?.is_carrier), starSystem: currentSystem };
     };
 
     const selectShipModules = database.prepare('SELECT modules FROM fleet_ships WHERE commander_id = ? AND ship_id = ?');
@@ -718,7 +718,11 @@ export default defineStatModule({
           loadoutAt: row.loadout_at,
           // The ship being flown was in use up to the commander's latest journal entry.
           lastFlownAt: row.is_current ? latest(row.last_flown_at, row.commander_last_seen) : row.last_flown_at,
-          location: { starSystem: row.star_system, stationName: row.station_name, isInTransit: Boolean(row.in_transit), at: row.location_at },
+          location: {
+            ...describeMarketLocation({ marketId: row.market_id, starSystem: row.star_system, stationName: row.station_name }, row.location_at),
+            isInTransit: Boolean(row.in_transit),
+            at: row.location_at,
+          },
           isHot: Boolean(row.is_hot),
           firstSeenAt: row.first_seen_at,
           hasLoadout: modules !== null,
@@ -771,7 +775,7 @@ export default defineStatModule({
           return {
             name: storedModule.name ?? described.name,
             rating: described.rating,
-            ...describeStorageLocation(storedModule, storedModulesRow.updated_at),
+            ...describeMarketLocation(storedModule, storedModule.changedAt ?? storedModulesRow.updated_at),
             value: storedModule.value,
             isHot: storedModule.isHot,
             inTransit: storedModule.inTransit && !hasArrived,

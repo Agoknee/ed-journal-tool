@@ -335,6 +335,11 @@ test('fleet: stored modules are named by station or carrier, and storage changes
         ['hpt_pulselaser_fixed_small', 'Pulse Laser', 5, [10, 'Sol']],
         ['int_dockingcomputer_standard_size1_class1', 'Standard Docking Computer', 6, [20, 'Lave']],
       ], 3),
+      event('StoredShips', {
+        StationName: 'Home', MarketID: 10, StarSystem: 'Sol',
+        ShipsHere: [{ ShipID: 2, ShipType: 'cobramkiii', Value: 300000, Hot: false }],
+        ShipsRemote: [{ ShipID: 3, ShipType: 'python', StarSystem: 'Old System', ShipMarketID: CARRIER_ID, TransferPrice: 1000, TransferTime: 600, Value: 50000000, Hot: false }],
+      }, T(3)),
       // The carrier jumps after the listing: the module on it goes with it.
       event('CarrierLocation', { CarrierID: CARRIER_ID, CarrierType: 'FleetCarrier', StarSystem: 'New System', SystemAddress: 2, BodyID: 0 }, T(4)),
       // The ship's pre-engineered rack goes into storage here, then is taken back out (rather than
@@ -350,7 +355,10 @@ test('fleet: stored modules are named by station or carrier, and storage changes
       event('FetchRemoteModule', { StorageSlot: 5, StoredItem: '$hpt_pulselaser_fixed_small_name;', ServerId: 1, TransferCost: 100, TransferTime: 315_360_000, Ship: 'sidewinder', ShipID: 1 }, T(9)),
     ]);
     await fixture.build();
-    const { storedModules } = (await fixture.get(`/api/stats/fleet?commander=${fixture.commanderId()}`)).body;
+    const { storedModules, ships } = (await fixture.get(`/api/stats/fleet?commander=${fixture.commanderId()}`)).body;
+    // Ships are named by station or carrier the same way, and go with a carrier when it jumps.
+    const shipLocations = Object.fromEntries(ships.map((ship) => [ship.shipId, [ship.location.stationName, ship.location.starSystem]]));
+    assert.deepEqual([shipLocations[2], shipLocations[3]], [['Home', 'Sol'], ['Test Carrier (ABC-123)', 'New System']]);
     assert.equal(storedModules.updatedAt, T(3));
     assert.equal(storedModules.changedAt, T(9));
     assert.deepEqual(storedModules.items.map((item) => [item.name, item.stationName, item.starSystem, item.inTransit, item.engineering?.isPreEngineered ?? null]), [
