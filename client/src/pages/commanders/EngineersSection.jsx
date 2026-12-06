@@ -1,8 +1,9 @@
 import { useState } from 'react';
+import CopyableSystem from '../../components/CopyableSystem.jsx';
 import { getEngineerImageUrl, hideMissingImage } from '../../components/inara-images.js';
 import { Badge, LoadingState, Section, StatCard, StatGrid, Tabs } from '../../components/ui.jsx';
 import { useApi } from '../../hooks/use-api.js';
-import { formatDateTime, formatNumber, formatSystemName } from '../../format.js';
+import { formatDateTime, formatNumber } from '../../format.js';
 
 const ENGINEER_FILTERS = [
   { id: 'ship', label: 'Ship Engineers' },
@@ -70,7 +71,7 @@ function EngineerCard({ engineer }) {
           {engineer.imageId && <img className="engineer-portrait" src={getEngineerImageUrl(engineer.imageId)} alt="" width={56} height={56} onError={hideMissingImage} />}
           <div>
             <h3>{engineer.engineer}</h3>
-            <div className="muted small">{engineer.system ? formatSystemName(engineer.system) : 'Location unknown'}{engineer.isOnFoot ? ' · on foot' : ''}</div>
+            <div className="muted small">{engineer.system ? <CopyableSystem starSystem={engineer.system} /> : 'Location unknown'}{engineer.isOnFoot ? ' · on foot' : ''}</div>
           </div>
         </div>
         <Badge tone={PROGRESS_TONES[engineer.progress] ?? 'neutral'}>{engineer.progress ?? 'Unknown'}</Badge>

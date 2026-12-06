@@ -1,3 +1,4 @@
+import CopyableSystem from '../../components/CopyableSystem.jsx';
 import { Badge } from '../../components/ui.jsx';
 import { formatCredits, formatDateTime, formatFullCredits, formatNumber, formatRelativeTime, formatSystemName } from '../../format.js';
 import { WingIcon } from './WingIcon.jsx';
@@ -78,10 +79,12 @@ export function renderObjective(mission) {
   return <span className="muted">—</span>;
 }
 
-/** A station (or the system without one), with the full location on hover. */
+/** A station (or the system without one), with the full location on hover. A click copies the system. */
 export function renderPlace(system, station) {
   if (!system && !station) return <span className="muted">—</span>;
-  return <span title={[formatSystemName(system), station].filter(Boolean).join(' · ')}>{station ?? formatSystemName(system)}</span>;
+  const fullPlace = [formatSystemName(system), station].filter(Boolean).join(' · ');
+  if (!system) return <span title={fullPlace}>{station}</span>;
+  return <CopyableSystem starSystem={system} title={fullPlace}>{station ?? undefined}</CopyableSystem>;
 }
 
 export function getDestinationText(mission) {

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { copyToClipboard } from '../../clipboard.js';
+import CopyableSystem from '../../components/CopyableSystem.jsx';
 import DataTable from '../../components/DataTable.jsx';
 import { Badge, LoadingState, Section, StatCard, StatGrid } from '../../components/ui.jsx';
 import { useApi } from '../../hooks/use-api.js';
@@ -179,7 +180,7 @@ export default function FleetSection({ commanderId, picker, focusRequest }) {
                       )
                       : '—'),
                   },
-                  { key: 'starSystem', label: 'Location', render: (item) => (item.inTransit ? 'In transit' : formatSystemName(item.starSystem) ?? '—') },
+                  { key: 'starSystem', label: 'Location', render: (item) => (item.inTransit ? 'In transit' : <CopyableSystem starSystem={item.starSystem} />) },
                   { key: 'value', label: 'Value', align: 'right', render: (item) => formatCredits(item.value) },
                 ]}
               />

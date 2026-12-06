@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { copyToClipboard } from '../../clipboard.js';
+import CopyableSystem from '../../components/CopyableSystem.jsx';
 import DataTable from '../../components/DataTable.jsx';
 import { LoadingState, ProgressBar, Section, StatCard, StatGrid } from '../../components/ui.jsx';
-import { formatCredits, formatDateTime, formatFullCredits, formatNumber, formatRelativeTime, formatSystemName } from '../../format.js';
+import { formatCredits, formatDateTime, formatFullCredits, formatNumber, formatRelativeTime } from '../../format.js';
 import { useApi } from '../../hooks/use-api.js';
 import { CombatSessionPanel } from './CombatSessionPanel.jsx';
 import { getStationNames, renderExpiry, renderFactionName, renderMissionFaction, renderStatus, renderWingReward } from './mission-display.jsx';
@@ -46,12 +47,16 @@ function MassacreStack({ stack, combat, shipStatus, showCommander }) {
         <div>
           <h3>{stack.targetFaction}</h3>
           <div className="muted small">
-            {[targetLabel, stack.targetSystem && `in ${formatSystemName(stack.targetSystem)}`, showCommander && `CMDR ${stack.commanderName}`].filter(Boolean).join(' · ')}
+            {[
+              targetLabel,
+              stack.targetSystem && <>in <CopyableSystem starSystem={stack.targetSystem} /></>,
+              showCommander && `CMDR ${stack.commanderName}`,
+            ].filter(Boolean).map((part, index) => <span key={index}>{index > 0 && ' · '}{part}</span>)}
           </div>
           {stack.currentSystem && stack.factions.some((faction) => faction.isPresent) && (
             <div className="small">
               <span className="mission-faction-present">Highlighted</span>
-              <span className="muted"> factions are present in {formatSystemName(stack.currentSystem)}, where you are now.</span>
+              <span className="muted"> factions are present in <CopyableSystem starSystem={stack.currentSystem} />, where you are now.</span>
             </div>
           )}
         </div>
