@@ -27,7 +27,6 @@ export function LiveUpdatesProvider({ children }) {
   // Lost for longer than a restart takes: what the banner, the sidebar status and the sections
   // go by, so they all change together (and a quick restart only shows "Reconnecting…").
   const [isUnreachable, setIsUnreachable] = useState(false);
-  const [lastUpdate, setLastUpdate] = useState(null);
   const [scanProgress, setScanProgress] = useState(null);
   const [statsBuildProgress, setStatsBuildProgress] = useState(null);
   const [compressionProgress, setCompressionProgress] = useState(null);
@@ -57,7 +56,6 @@ export function LiveUpdatesProvider({ children }) {
 
     const handleUpdate = (messageEvent) => {
       const update = JSON.parse(messageEvent.data);
-      setLastUpdate(update);
       if (update.topic === 'scan') setScanProgress(update.payload);
       // Progress is shown as it comes, not throttled like the refreshes.
       if (update.topic === 'statsBuild') setStatsBuildProgress(update.payload);
@@ -126,7 +124,7 @@ export function LiveUpdatesProvider({ children }) {
   }, []);
 
   return (
-    <LiveUpdatesContext.Provider value={{ versions, isConnected, disconnectedAt, isUnreachable, lastUpdate, scanProgress, statsBuildProgress, compressionProgress, reconnectCount }}>
+    <LiveUpdatesContext.Provider value={{ versions, isConnected, disconnectedAt, isUnreachable, scanProgress, statsBuildProgress, compressionProgress, reconnectCount }}>
       {children}
     </LiveUpdatesContext.Provider>
   );

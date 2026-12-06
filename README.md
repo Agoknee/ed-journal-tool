@@ -224,7 +224,7 @@ On the next launch, a new module processes all stored entries. Bumping `version`
 | `GET /api/database`, `POST /api/database/reset` `{ confirmation: "RESET", currentPassword? }` | Size on disk and what's stored; deleting everything and reading the journals again (secure connections only; the password is needed from other devices) |
 | `GET /api/status` | Scan progress, module status |
 | `GET /api/commanders` | Commander list |
-| `GET /api/journals`, `/api/journals/summary`, `/api/journals/:id/entries` | Journal files, counts, active files, raw entries |
+| `GET /api/journals`, `/api/journals/summary`, `/api/journals/last-entry`, `/api/journals/:id/entries` | Journal files, counts, active files, the newest entry's time, raw entries |
 | `POST /api/sql` `{ query }` | Raw SQL on a read-only connection (max 1000 rows); `GET /api/sql/schema` |
 | `GET /api/events` | Server-sent events: `journals`, `stats`, `scan`, `statsBuild`, `compression`, `clock`, `notes`, `ticks`, `adjustments`, `shipStatus` |
 | `GET /api/stats` / `POST /api/stats/rebuild` `{ module? }` | List or rebuild stat modules |

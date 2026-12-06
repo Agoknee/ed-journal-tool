@@ -102,6 +102,7 @@ input:focus, select:focus, textarea:focus { outline: 1px solid var(--color-accen
 }
 .connection-status:hover { background: var(--color-surface-raised); }
 .connection-status-active { background: var(--color-accent-soft); }
+.connection-status-time { white-space: nowrap; }
 /* Last BGS tick: one line in a small panel just above the connection status. */
 .last-tick {
   margin-top: auto; display: flex; justify-content: space-between; align-items: baseline; gap: 8px;
