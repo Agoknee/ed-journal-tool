@@ -52,9 +52,9 @@ export default function ProjectCard({ project, showCommander, onEdit, onShowProj
           )}
           {project.relatedKey && (
             <button type="button" className="link-button small" onClick={() => onShowProject?.(project.relatedKey)}>
-              {project.kind === 'colonisation' ? 'Show the carrier loading for this build'
-                : project.kind === 'colonisation_loading' ? 'Show the build'
-                  : project.kind === 'booze_cruise' ? 'Show the prep' : 'Show the cruise'}
+              {project.kind === 'colonisation' ? 'Show Carrier Loading'
+                : project.kind === 'colonisation_loading' ? 'Show Build'
+                  : project.kind === 'booze_cruise' ? 'Show Prep' : 'Show Cruise'}
             </button>
           )}
         </div>
@@ -151,7 +151,7 @@ export default function ProjectCard({ project, showCommander, onEdit, onShowProj
             rows={project.places.map((place) => ({ ...place, key: `${place.marketId}|${place.isLoad}` }))}
             columns={[
               { key: 'name', label: 'Place', wrap: true, render: renderMarket },
-              { key: 'isLoad', label: 'What', render: (row) => (row.isLoad ? 'Picked up' : 'Dropped off') },
+              { key: 'isLoad', label: 'Direction', render: (row) => (row.isLoad ? 'Picked Up' : 'Dropped Off') },
               { key: 'trips', label: 'Trips', align: 'right' },
             ]}
           />
