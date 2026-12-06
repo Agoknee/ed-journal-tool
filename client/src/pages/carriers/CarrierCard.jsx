@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import CopyableText from '../../components/CopyableText.jsx';
 import DataTable from '../../components/DataTable.jsx';
 import RouteIcon from '../../components/RouteIcon.jsx';
 import { Badge, KeyValueList, ProgressBar } from '../../components/ui.jsx';
@@ -28,8 +29,11 @@ export function CarrierCard({ carrier }) {
     <article className="card carrier-card">
       <header className="card-header">
         <div>
-          <h3>{carrier.name ?? 'Unnamed Carrier'}</h3>
-          <div className="muted small">{carrier.callsign ?? '—'} · {carrier.commanders.map((link) => `CMDR ${link.commander_name} (${link.relationship})`).join(', ')}</div>
+          <h3>{carrier.name ? <CopyableText copyText={carrier.name}>{carrier.name}</CopyableText> : 'Unnamed Carrier'}</h3>
+          <div className="muted small">
+            {carrier.callsign ? <CopyableText copyText={carrier.callsign}>{carrier.callsign}</CopyableText> : '—'}
+            {' · '}{carrier.commanders.map((link) => `CMDR ${link.commander_name} (${link.relationship})`).join(', ')}
+          </div>
         </div>
         <div className="badge-row carrier-card-badges">
           <CarrierRouteButton carrier={carrier} />
@@ -41,11 +45,17 @@ export function CarrierCard({ carrier }) {
 
       <div className="carrier-columns">
         <KeyValueList items={[
-          { label: 'Location', value: location?.starSystem ? `${formatSystemName(location.starSystem)}${location.isAssumed ? ' (Jumped, Unconfirmed)' : ''}` : null },
+          {
+            label: 'Location',
+            value: location?.starSystem ? `${formatSystemName(location.starSystem)}${location.isAssumed ? ' (Jumped, Unconfirmed)' : ''}` : null,
+            copyText: location?.starSystem ?? null,
+          },
           { label: 'Location Since', value: location?.since ? formatRelativeTime(location.since) : null },
           carrier.pending_jump && !location?.isAssumed && {
             label: 'Pending Jump',
             value: `${formatSystemName(carrier.pending_jump.body ?? carrier.pending_jump.starSystem)} · Departs ${formatDateTime(carrier.pending_jump.departureTime)}`,
+            // The destination system, for the galaxy map: the departure time isn't copied.
+            copyText: carrier.pending_jump.starSystem ?? null,
           },
           { label: 'Docking', value: carrier.docking_access ? `${formatDockingAccess(carrier.docking_access)}${carrier.allow_notorious ? ' (Notorious Allowed)' : ''}` : null },
           { label: 'Jump Range', value: carrier.jump_range_current ? `${formatNumber(carrier.jump_range_current)} / ${formatNumber(carrier.jump_range_max)} ly` : null },
