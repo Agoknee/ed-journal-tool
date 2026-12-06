@@ -89,6 +89,8 @@ export default function ProjectCard({ project, showCommander, onEdit, onShowProj
         </div>
       )}
 
+      {project.communityGoal && <CommunityGoalSummary goal={project.communityGoal} />}
+
       <StatGrid>
         <StatCard label="Trips" value={formatNumber(totals.trips)} detail={`${formatNumber(project.commanders.length)} ${project.commanders.length === 1 ? 'commander' : 'commanders'}`} />
         <StatCard label="Hauled" value={formatTonnes(totals.tonnes)} detail={totals.trips ? `${formatTonnes(totals.tonnes / totals.trips)} a trip` : null} />
@@ -174,6 +176,28 @@ export default function ProjectCard({ project, showCommander, onEdit, onShowProj
       </div>
 
       <TripList project={project} showCommander={showCommander} />
+    </div>
+  );
+}
+
+/** A community goal's tier, when it ends, and each commander's part, as of the journal's last report. */
+function CommunityGoalSummary({ goal }) {
+  return (
+    <div className="hauling-goal">
+      <span>
+        <strong>{goal.tierReached ?? 'No tier yet'}</strong>
+        {goal.topTier && <span className="muted"> of {goal.topTier}</span>}
+        {' · '}
+        <span title={formatDateTime(goal.expiry)}>{goal.isComplete ? 'Complete' : `Ends ${formatRelativeTime(goal.expiry)}`}</span>
+      </span>
+      <span className="muted small">
+        {goal.commanders.map((commander) => (
+          <span key={commander.commanderId} className="hauling-goal-commander">
+            CMDR {commander.commanderName}: {formatNumber(commander.contribution)}
+            {commander.isInTopRank ? ' (top rank)' : commander.percentileBand ? ` (top ${commander.percentileBand}%)` : ''}
+          </span>
+        ))}
+      </span>
     </div>
   );
 }

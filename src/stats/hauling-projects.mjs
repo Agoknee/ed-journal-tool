@@ -71,10 +71,13 @@ const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Se
  * @param {Map<string, object>} input.overrides  the user's changes to found projects, by key
  * @param {number[]} [input.cruiseArrivalTimes]  carrier arrivals in N0-N2 (ms since the epoch)
  * @param {Set<number>} [input.ownCarrierIds]   market ids of the carriers the commanders own
+ * @param {object[]} [input.communityGoals]     goals a commander contributed to, with each commander's part
  * @param {number} input.now              ms since the epoch
  * @returns {object[]} projects, newest first
  */
-export function detectHaulingProjects({ moves, markets, depots, manualProjects, overrides, cruiseArrivalTimes = [], ownCarrierIds = new Set(), now }) {
+export function detectHaulingProjects({
+  moves, markets, depots, manualProjects, overrides, cruiseArrivalTimes = [], ownCarrierIds = new Set(), communityGoals = [], now,
+}) {
   const describeMarket = createMarketDescriber(markets, depots);
   const stops = buildStops(moves, describeMarket);
 
@@ -92,13 +95,72 @@ export function detectHaulingProjects({ moves, markets, depots, manualProjects, 
     else unclaimedStops.push(stop);
   }
 
-  const foundProjects = findProjects(buildTrips(unclaimedStops), describeMarket);
+  // Hauling for a community goal is that goal's project, however it's spread out; the rest is
+  // grouped by where it went.
+  const { goalProjects, otherTrips } = claimCommunityGoalTrips(buildTrips(unclaimedStops), communityGoals);
+  const foundProjects = findProjects(otherTrips, describeMarket);
   nameFoundProjects(foundProjects, { depots, cruiseArrivalTimes, ownCarrierIds });
   const projects = [
-    ...foundProjects.map((project) => finishFoundProject(project, overrides.get(project.key), depots, now)),
+    ...[...foundProjects, ...goalProjects].map((project) => finishFoundProject(project, overrides.get(project.key), depots, now)),
     ...manual.map((manualProject) => finishManualProject(manualProject, buildTrips(manualProject.stops), now)),
   ];
   return projects.sort((first, second) => second.lastActivityMs - first.lastActivityMs);
+}
+
+/**
+ * Trips for community goals: cargo dropped at a goal's station while it ran (from a day before a
+ * commander first saw it, as the journal may only mention it after signing up, until it ended).
+ * A station can have a trade and a combat goal at once; trade goals count tonnes and combat goals
+ * credits, so a trip goes to the goal whose commanders' contribution is nearest the tonnes taken
+ * there. A goal with fewer than MINIMUM_TRIPS leaves its trips to be grouped as usual.
+ */
+function claimCommunityGoalTrips(trips, communityGoals) {
+  const normalize = (name) => String(name ?? '').trim().toLowerCase();
+  const goals = communityGoals.map((goal) => ({
+    ...goal,
+    startMs: Date.parse(goal.firstSeen) - DAY_MS,
+    endMs: goal.expiry ? Date.parse(goal.expiry) : Date.parse(goal.firstSeen) + 30 * DAY_MS,
+    contribution: goal.commanders.reduce((total, commander) => total + (commander.contribution ?? 0), 0),
+    candidates: [],
+  }));
+  const candidatesOfTrip = new Map();
+  for (const trip of trips) {
+    const destination = trip.destination;
+    if (!destination || destination.market.isCarrier) continue;
+    const matching = goals.filter((goal) => normalize(goal.marketName) === normalize(destination.market.name)
+      && normalize(goal.starSystem) === normalize(destination.starSystem ?? destination.market.starSystem)
+      && trip.startMs >= goal.startMs && trip.startMs <= goal.endMs);
+    for (const goal of matching) goal.candidates.push(trip);
+    if (matching.length) candidatesOfTrip.set(trip, matching);
+  }
+  const tonnesOf = (goal) => goal.candidates.reduce((total, trip) => total + trip.tonnes, 0) || 1;
+  const nearness = (goal) => Math.abs(Math.log((goal.contribution || 1) / tonnesOf(goal)));
+  const claimed = new Map();
+  for (const [trip, matching] of candidatesOfTrip) {
+    const goal = matching.reduce((best, candidate) => (nearness(candidate) < nearness(best) ? candidate : best));
+    claimed.set(goal, [...(claimed.get(goal) ?? []), trip]);
+  }
+
+  const goalProjects = [];
+  const claimedTrips = new Set();
+  for (const [goal, goalTrips] of claimed) {
+    if (goalTrips.length < MINIMUM_TRIPS) continue;
+    goalTrips.sort((first, second) => first.startMs - second.startMs);
+    for (const trip of goalTrips) claimedTrips.add(trip);
+    const hub = goalTrips[0].destination.market;
+    goalProjects.push({
+      hub,
+      hubIsLoad: false,
+      trips: goalTrips,
+      key: `${hub.marketId}:unload:${toTimestamp(goalTrips[0].startMs)}`,
+      startMs: goalTrips[0].startMs,
+      lastActivityMs: Math.max(...goalTrips.map((trip) => trip.endMs)),
+      kind: 'community_goal',
+      autoTitle: `Community Goal: ${goal.title}`,
+      communityGoal: goal,
+    });
+  }
+  return { goalProjects, otherTrips: trips.filter((trip) => !claimedTrips.has(trip)) };
 }
 
 /** Moves grouped into stops (one docking, one direction), keeping only those the size of a load. */
@@ -521,14 +583,18 @@ function finishFoundProject(project, override, depots, now) {
   const isEnded = Boolean(override?.isEnded);
   const depot = project.depot ?? null;
   const isBuildDone = Boolean(depot?.isComplete || depot?.isFailed);
+  // A community goal can be hauled for until it ends, however long the gap.
+  const goal = project.communityGoal;
+  const isGoalRunning = Boolean(goal && !goal.isComplete && now < goal.endMs);
   return {
     ...project,
     isManual: false,
     title: override?.title || project.autoTitle,
     isHidden: Boolean(override?.isHidden),
     isEnded,
-    // While it could still go on: not finished, and no longer than the project gap since its last trip.
-    isCurrent: !isEnded && !isBuildDone && now - project.lastActivityMs <= PROJECT_GAP_MS,
+    // While it could still go on: not finished, and no longer than the project gap since its last
+    // trip (or its community goal still running).
+    isCurrent: !isEnded && !isBuildDone && (now - project.lastActivityMs <= PROJECT_GAP_MS || isGoalRunning),
     depot: depot ?? (project.hub.isDepot ? depots.get(project.hub.marketId) ?? null : null),
   };
 }
@@ -602,6 +668,15 @@ export function summarizeProject(project, { includeTrips }) {
     relatedKey: project.relatedKey ?? null,
     // Booze Cruise prep: when the cruise it was for began (its carriers arriving in N0-N2).
     cruiseAt: project.cruiseAtMs ? toTimestamp(project.cruiseAtMs) : null,
+    communityGoal: project.communityGoal ? {
+      goalId: project.communityGoal.goalId,
+      title: project.communityGoal.title,
+      expiry: project.communityGoal.expiry,
+      isComplete: Boolean(project.communityGoal.isComplete),
+      tierReached: project.communityGoal.tierReached,
+      topTier: project.communityGoal.topTier,
+      commanders: project.communityGoal.commanders,
+    } : null,
     commanderId: project.commanderId ?? null,
     commanderIds,
     hub: project.hub ? { ...project.hub, isLoad: project.hubIsLoad } : null,

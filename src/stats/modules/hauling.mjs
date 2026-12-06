@@ -32,11 +32,14 @@ export default defineStatModule({
   events: [
     'Docked', 'Undocked', 'Location', 'CarrierJump', 'FSDJump', 'Loadout',
     'MarketBuy', 'MarketSell', 'CargoTransfer', 'CarrierDepositFuel', 'CargoDepot', 'ColonisationContribution', 'ColonisationConstructionDepot',
+    'CommunityGoal',
   ],
   ownedObjects: [
     { type: 'table', name: 'hauling_moves' },
     { type: 'table', name: 'hauling_depots' },
     { type: 'table', name: 'hauling_cruise_arrivals' },
+    { type: 'table', name: 'hauling_community_goals' },
+    { type: 'table', name: 'hauling_community_goal_commanders' },
   ],
   schemaSql: `
     CREATE TABLE IF NOT EXISTS hauling_moves (
@@ -69,6 +72,30 @@ export default defineStatModule({
       updated_at    TEXT NOT NULL
     );
 
+    -- Community goals the commanders have seen, and each commander's part in them: hauling to a
+    -- goal's station while it runs is that goal's project (see hauling-projects.mjs).
+    CREATE TABLE IF NOT EXISTS hauling_community_goals (
+      goal_id       INTEGER PRIMARY KEY,   -- the game's CGID
+      title         TEXT,
+      star_system   TEXT,
+      market_name   TEXT,
+      expiry        TEXT,
+      first_seen    TEXT NOT NULL,
+      is_complete   INTEGER NOT NULL DEFAULT 0,
+      tier_reached  TEXT,
+      top_tier      TEXT,
+      updated_at    TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS hauling_community_goal_commanders (
+      goal_id          INTEGER NOT NULL,
+      commander_id     INTEGER NOT NULL REFERENCES commanders(id),
+      contribution     INTEGER,
+      percentile_band  INTEGER,
+      is_in_top_rank   INTEGER NOT NULL DEFAULT 0,
+      updated_at       TEXT NOT NULL,
+      PRIMARY KEY (goal_id, commander_id)
+    );
+
     -- Carrier jumps (with a commander aboard) into the Booze Cruise's systems, N0-N2: when the
     -- cruise happened, even without wine unloaded (see hauling-projects.mjs).
     CREATE TABLE IF NOT EXISTS hauling_cruise_arrivals (
@@ -84,6 +111,28 @@ export default defineStatModule({
       INSERT INTO hauling_moves (commander_id, entry_id, timestamp, visit, market_id, station_name, station_type, star_system,
         kind, is_load, commodity, commodity_name, quantity, value, cargo_capacity)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    // The newest report wins; first_seen keeps the earliest.
+    const upsertCommunityGoal = database.prepare(`
+      INSERT INTO hauling_community_goals (goal_id, title, star_system, market_name, expiry, first_seen, is_complete, tier_reached, top_tier, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (goal_id) DO UPDATE SET
+        first_seen = MIN(first_seen, excluded.first_seen),
+        title = CASE WHEN excluded.updated_at >= updated_at THEN excluded.title ELSE title END,
+        star_system = CASE WHEN excluded.updated_at >= updated_at THEN excluded.star_system ELSE star_system END,
+        market_name = CASE WHEN excluded.updated_at >= updated_at THEN excluded.market_name ELSE market_name END,
+        expiry = CASE WHEN excluded.updated_at >= updated_at THEN excluded.expiry ELSE expiry END,
+        is_complete = CASE WHEN excluded.updated_at >= updated_at THEN excluded.is_complete ELSE is_complete END,
+        tier_reached = CASE WHEN excluded.updated_at >= updated_at THEN excluded.tier_reached ELSE tier_reached END,
+        top_tier = CASE WHEN excluded.updated_at >= updated_at THEN excluded.top_tier ELSE top_tier END,
+        updated_at = MAX(updated_at, excluded.updated_at)
+    `);
+    const upsertCommunityGoalCommander = database.prepare(`
+      INSERT INTO hauling_community_goal_commanders (goal_id, commander_id, contribution, percentile_band, is_in_top_rank, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT (goal_id, commander_id) DO UPDATE SET contribution = excluded.contribution, percentile_band = excluded.percentile_band,
+        is_in_top_rank = excluded.is_in_top_rank, updated_at = excluded.updated_at
+      WHERE excluded.updated_at >= hauling_community_goal_commanders.updated_at
     `);
     const insertCruiseArrival = database.prepare('INSERT INTO hauling_cruise_arrivals (commander_id, timestamp, star_system) VALUES (?, ?, ?)');
     // The newest report wins, whichever commander it came from.
@@ -158,6 +207,16 @@ export default defineStatModule({
         // Tritium put in the carrier's fuel tank: unloaded there, though not into a market.
         case 'CarrierDepositFuel':
           addMove({ marketId: data.CarrierID, kind: 'fuel', isLoad: false, commodity: 'tritium', commodityName: 'Tritium', quantity: data.Amount });
+          return;
+
+        case 'CommunityGoal':
+          for (const goal of data.CurrentGoals ?? []) {
+            if (!Number.isSafeInteger(goal.CGID)) continue;
+            upsertCommunityGoal.run(goal.CGID, goal.Title?.trim() ?? null, goal.SystemName ?? null, goal.MarketName ?? null, goal.Expiry ?? null,
+              timestamp, goal.IsComplete ? 1 : 0, goal.TierReached ?? null, goal.TopTier?.Name ?? null, timestamp);
+            upsertCommunityGoalCommander.run(goal.CGID, commanderId, goal.PlayerContribution ?? null, goal.PlayerPercentileBand ?? null,
+              goal.PlayerInTopRank ? 1 : 0, timestamp);
+          }
           return;
 
         // Cargo handed in for a mission (mining, delivery, source): unloaded, though not to a market.
@@ -247,7 +306,8 @@ function createProjectSource(database) {
       || '|' || (SELECT COALESCE(MAX(updated_at), '') || ':' || COUNT(*) FROM hauling_project_overrides)
       || '|' || (SELECT COUNT(*) FROM market_directory_entries)
       || '|' || (SELECT COUNT(*) FROM hauling_cruise_arrivals)
-      || '|' || (SELECT COUNT(*) FROM carrier_commanders WHERE relationship = 'owner') AS version
+      || '|' || (SELECT COUNT(*) FROM carrier_commanders WHERE relationship = 'owner')
+      || '|' || (SELECT COALESCE(MAX(updated_at), '') FROM hauling_community_goal_commanders) AS version
   `);
   const selectMoves = database.prepare(`
     SELECT hauling_moves.id, hauling_moves.commander_id AS commanderId, commanders.name AS commanderName, hauling_moves.timestamp,
@@ -269,6 +329,17 @@ function createProjectSource(database) {
       hauling_projects.start_at AS startAt, hauling_projects.end_at AS endAt
     FROM hauling_projects LEFT JOIN commanders ON commanders.id = hauling_projects.commander_id
   `);
+  // Goals a commander took part in, with each commander's part.
+  const selectCommunityGoals = database.prepare(`
+    SELECT goals.goal_id AS goalId, goals.title, goals.star_system AS starSystem, goals.market_name AS marketName, goals.expiry,
+      goals.first_seen AS firstSeen, goals.is_complete AS isComplete, goals.tier_reached AS tierReached, goals.top_tier AS topTier,
+      json_group_array(json_object('commanderId', parts.commander_id, 'commanderName', commanders.name, 'contribution', parts.contribution,
+        'percentileBand', parts.percentile_band, 'isInTopRank', parts.is_in_top_rank)) AS commanders
+    FROM hauling_community_goals AS goals
+    JOIN hauling_community_goal_commanders AS parts ON parts.goal_id = goals.goal_id AND parts.contribution > 0
+    JOIN commanders ON commanders.id = parts.commander_id
+    GROUP BY goals.goal_id
+  `);
   // The carriers module's: carriers a commander owns (not squadron carriers).
   const selectOwnCarriers = database.prepare("SELECT DISTINCT carrier_id AS carrierId FROM carrier_commanders WHERE relationship = 'owner'");
   const selectCruiseArrivals = database.prepare('SELECT timestamp FROM hauling_cruise_arrivals ORDER BY timestamp');
@@ -287,6 +358,7 @@ function createProjectSource(database) {
         overrides: new Map(selectOverrides.all().map((override) => [override.projectKey, override])),
         cruiseArrivalTimes: selectCruiseArrivals.all().map((arrival) => Date.parse(arrival.timestamp)),
         ownCarrierIds: new Set(selectOwnCarriers.all().map((carrier) => carrier.carrierId)),
+        communityGoals: selectCommunityGoals.all().map((goal) => ({ ...goal, commanders: JSON.parse(goal.commanders) })),
         now,
       });
       cached = { version, computedAt: now, projects };

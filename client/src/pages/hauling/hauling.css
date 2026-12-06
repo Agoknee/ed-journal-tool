@@ -9,6 +9,9 @@
 .hauling-project-actions button { padding: 3px 10px; font-size: 0.85rem; }
 .hauling-build-progress { display: grid; gap: 4px; max-width: 420px; margin-top: 12px; font-variant-numeric: tabular-nums; }
 .hauling-build-progress strong { font-size: 1.2rem; color: var(--color-accent); }
+.hauling-goal { display: grid; gap: 4px; margin-top: 12px; font-variant-numeric: tabular-nums; }
+.hauling-goal strong { font-size: 1.2rem; color: var(--color-accent); }
+.hauling-goal-commander + .hauling-goal-commander::before { content: ' · '; }
 .hauling-project-tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 0 18px; }
 .hauling-title-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 220px; }
 .hauling-row-done td { opacity: 0.55; }

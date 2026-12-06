@@ -9,6 +9,7 @@ const KIND_BADGES = {
   colonisation_loading: { tone: 'info', label: 'Colonization Loading' },
   booze_cruise: { tone: 'live', label: 'Booze Cruise' },
   booze_cruise_prep: { tone: 'live', label: 'Booze Cruise Prep' },
+  community_goal: { tone: 'accent', label: 'Community Goal' },
   carrier: { tone: 'neutral', label: 'Carrier' },
   station: { tone: 'neutral', label: 'Station' },
   manual: { tone: 'warning', label: 'Your Project', title: 'Made by you, from a start and end time' },

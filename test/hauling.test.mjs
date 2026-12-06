@@ -160,6 +160,34 @@ test('hauling: two days without a trip ends a project, and tank fills and missio
   });
 });
 
+test('hauling: cargo taken to a community goal’s station while it runs is the goal’s project', async () => {
+  const goalReport = (at_, contribution) => event('CommunityGoal', {
+    CurrentGoals: [
+      { CGID: 861, Title: 'Brewer Corporation Jump Satellite Initiative', SystemName: 'HIP 58832', MarketName: 'Rackham\'s Peak', Expiry: at(0, 20),
+        IsComplete: false, PlayerContribution: contribution, PlayerPercentileBand: 25, TierReached: 'Tier 3', TopTier: { Name: 'Tier 5' } },
+      // A combat goal at the same station: it counts credits, not tonnes.
+      { CGID: 862, Title: 'Defend the Station', SystemName: 'HIP 58832', MarketName: 'Rackham\'s Peak', Expiry: at(0, 20),
+        IsComplete: false, PlayerContribution: 5_000_000, PlayerPercentileBand: 50 },
+    ],
+  }, at_);
+  await withJournal([
+    goalReport(at(0, 3), 0),
+    // Two trips, then four days later two more: one project for the goal, though apart.
+    ...trips({ from: CHADWICK, to: RACKHAMS, type: 'superconductors', count: 500, tripCount: 2, day: 3 }),
+    ...trips({ from: CHADWICK, to: RACKHAMS, type: 'superconductors', count: 500, tripCount: 2, day: 7 }),
+    goalReport(at(0, 8), 2000),
+    // After the goal ended: not for it.
+    ...trips({ from: CHADWICK, to: RACKHAMS, type: 'superconductors', count: 500, tripCount: 3, day: 25 }),
+  ], async (getProjects) => {
+    const projects = await getProjects();
+    const goalProject = projects.find((project) => project.kind === 'community_goal');
+    assert.equal(goalProject.title, 'Community Goal: Brewer Corporation Jump Satellite Initiative');
+    assert.equal(goalProject.totals.trips, 4);
+    assert.deepEqual([goalProject.communityGoal.tierReached, goalProject.communityGoal.commanders[0].contribution], ['Tier 3', 2000]);
+    assert.equal(projects.filter((project) => project.kind !== 'community_goal').length, 1, 'the trips after it are a project of their own');
+  });
+});
+
 test('hauling: small top-ups, too few trips and refuelling a carrier make no project', async () => {
   await withJournal([
     // Two loads only.
