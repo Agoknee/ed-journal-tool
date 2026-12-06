@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { fetchJson, postJson, putJson } from '../api.js';
 import { REPORTING_SETTINGS_ELEMENT_ID, REPORTING_SETTINGS_HREF } from '../commander-links.js';
 import CopyableText from '../components/CopyableText.jsx';
-import { Badge, Section, StatCard, StatGrid } from '../components/ui.jsx';
+import { Badge, KeyValueList, Section, StatCard, StatGrid } from '../components/ui.jsx';
 import { formatBytes, formatDateTime, formatNumber } from '../format.js';
 import { useApi } from '../hooks/use-api.js';
 import ReportingSection from './settings/ReportingSection.jsx';
@@ -253,6 +253,20 @@ function UpdatesSection({ checkForUpdates, onChanged }) {
   const update = status?.update;
   const [error, setError] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [isChecking, setIsChecking] = useState(false);
+
+  // The result comes back through the "update" live update, which refreshes the status.
+  async function checkNow() {
+    setIsChecking(true);
+    setError(null);
+    try {
+      await postJson('/api/update/check');
+    } catch (checkError) {
+      setError(checkError.message);
+    } finally {
+      setIsChecking(false);
+    }
+  }
 
   async function setCheckForUpdates(isOn) {
     setIsSaving(true);
@@ -277,28 +291,30 @@ function UpdatesSection({ checkForUpdates, onChanged }) {
       <div className="settings-form">
         <label className="checkbox-label">
           <input type="checkbox" checked={checkForUpdates} disabled={isSaving} onChange={(changeEvent) => setCheckForUpdates(changeEvent.target.checked)} />
-          Check for updates
+          Automatically check for updates
         </label>
-        {status && <p className="muted small">{describeUpdateStatus(status.version, checkForUpdates, update)}</p>}
-        {update?.isNewer && (
-          <div className="settings-actions">
-            <a className="button" href={update.url} target="_blank" rel="noreferrer">Download {update.latestVersion}</a>
-          </div>
+        {status && (
+          <KeyValueList items={[
+            { label: 'This Version', value: status.version },
+            (checkForUpdates || update) && { label: 'Latest Release', value: describeLatestRelease(update) },
+            (checkForUpdates || update) && { label: 'Last Checked', value: update ? formatDateTime(update.checkedAt) : 'Not yet' },
+          ]} />
         )}
+        {/* Asked for, so it checks even with the automatic checks turned off. */}
+        <div className="settings-actions">
+          <button type="button" disabled={isChecking} onClick={checkNow}>{isChecking ? 'Checking…' : 'Check Now'}</button>
+          {update?.isNewer && <a className="button" href={update.url} target="_blank" rel="noreferrer">Download {update.latestVersion}</a>}
+        </div>
         {error && <div className="notice notice-error">{error}</div>}
       </div>
     </Section>
   );
 }
 
-function describeUpdateStatus(currentVersion, checkForUpdates, update) {
-  const thisVersion = `This is version ${currentVersion}.`;
-  if (!checkForUpdates) return thisVersion;
-  if (!update) return `${thisVersion} Not checked yet.`;
-  const checked = `Last checked ${formatDateTime(update.checkedAt)}.`;
-  if (update.isNewer) return `${thisVersion} ${update.latestVersion} is available. ${checked}`;
-  if (!update.latestVersion) return `${thisVersion} No release has been published yet. ${checked}`;
-  return `${thisVersion} It’s up to date (the latest release is ${update.latestVersion}). ${checked}`;
+function describeLatestRelease(update) {
+  if (!update) return '—';
+  if (!update.latestVersion) return 'None published yet';
+  return update.isNewer ? `${update.latestVersion} (available)` : `${update.latestVersion} (up to date)`;
 }
 
 const MIN_PASSWORD_LENGTH = 8;

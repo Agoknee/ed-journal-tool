@@ -194,7 +194,7 @@ journal files ──▶ JournalIngester ──▶ journal_files / journal_entrie
 - **Settings** (`src/settings/settings-store.mjs`): kept in `settings.json` in the data folder (`%LOCALAPPDATA%\edjt`, or `~/.local/share/edjt`), not in the database, so the SQL tool can't read the password hash and deleting `journals.db` to start afresh keeps them. New settings are added to `SETTING_DEFINITIONS` there, with a default and a check; the dashboard reads them from `GET /api/settings`.
 - **Connections EDJT makes by itself.** Nothing about you or your journals is sent in any of them:
   - **Frontier's server time** (`api.orerve.net`), at startup and hourly, to check this computer's clock (`src/clock-check.mjs`).
-  - **GitHub's latest release** (`api.github.com/repos/Agoknee/ed-journal-tool/releases/latest`), at startup and hourly, unless "Check for updates" is turned off under Settings (`src/github/update-check.mjs`). Drafts and prereleases aren't counted, so a release shows once it's published.
+  - **GitHub's latest release** (`api.github.com/repos/Agoknee/ed-journal-tool/releases/latest`), at startup and hourly unless "Automatically check for updates" is turned off under Settings, and from Settings → Updates → Check Now either way (`src/github/update-check.mjs`). Drafts and prereleases aren't counted, so a release shows once it's published.
   - **Inara's rank, Powerplay and engineer images**, on first run and whenever some are missing, unless started with `--no-download-images` (`src/assets/inara-assets.mjs`).
   - **The reporting off-switch** (`raw.githubusercontent.com/Agoknee/ed-journal-tool/killswitches/killswitches.json`), at startup and hourly: lets a released version be stopped from sending something to EDDN, Inara or EDSM. If it can't be read, nothing is blocked (`src/github/kill-switches.mjs`).
   - **EDDN, Inara and EDSM**, only for the commanders and services turned on under Settings → Reporting (see below).
@@ -223,6 +223,7 @@ On the next launch, a new module processes all stored entries. Bumping `version`
 | `GET /api/settings`, `PATCH /api/settings` | Settings; `PUT /api/settings/password` `{ newPassword, currentPassword? }`, `DELETE /api/settings/password` |
 | `GET /api/database`, `POST /api/database/reset` `{ confirmation: "RESET", currentPassword? }` | Size on disk and what's stored; deleting everything and reading the journals again (secure connections only; the password is needed from other devices) |
 | `GET /api/status` | Scan progress, module status |
+| `POST /api/update/check` | Check GitHub for a newer release now |
 | `GET /api/commanders` | Commander list |
 | `GET /api/journals`, `/api/journals/summary`, `/api/journals/last-entry`, `/api/journals/:id/entries` | Journal files, counts, active files, the newest entry's time, raw entries |
 | `POST /api/sql` `{ query }` | Raw SQL on a read-only connection (max 1000 rows); `GET /api/sql/schema` |

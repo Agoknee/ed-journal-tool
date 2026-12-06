@@ -92,6 +92,36 @@ test('update check: turned off in settings, GitHub isn’t asked and the result 
   }
 });
 
+test('update check: Check Now asks GitHub even with the automatic checks turned off', async () => {
+  const { settings, remove } = createTemporarySettings();
+  try {
+    settings.updateSettings({ checkForUpdates: false });
+    let requestCount = 0;
+    const monitor = new UpdateMonitor({
+      eventHub: new EventHub(),
+      settings,
+      currentVersion: '0.5.0',
+      fetchLatest: async () => {
+        requestCount++;
+        return { version: '0.6.0', url: 'https://example.test', publishedAt: null };
+      },
+    });
+    await monitor.check();
+    assert.equal(requestCount, 0, 'the automatic check asks nothing');
+
+    assert.equal(await monitor.check({ isManual: true }), null);
+    assert.equal(requestCount, 1);
+    assert.equal(monitor.status.isNewer, true);
+
+    // The next automatic (hourly) check still asks nothing, and leaves the asked-for result shown.
+    await monitor.check();
+    assert.equal(requestCount, 1);
+    assert.equal(monitor.status.isNewer, true);
+  } finally {
+    remove();
+  }
+});
+
 test('update check: a failed check keeps the last result', async () => {
   const { settings, remove } = createTemporarySettings();
   try {
@@ -105,9 +135,10 @@ test('update check: a failed check keeps the last result', async () => {
         return { version: '0.6.0', url: 'https://example.test', publishedAt: null };
       },
     });
-    await monitor.check();
+    assert.equal(await monitor.check(), null, 'a check that worked has no failure');
     isGitHubDown = true;
-    await monitor.check();
+    // Settings → Updates → Check Now shows why it failed.
+    assert.equal(await monitor.check(), 'GitHub answered 503');
     assert.equal(monitor.status.isNewer, true);
   } finally {
     remove();
