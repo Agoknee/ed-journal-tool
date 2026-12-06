@@ -68,7 +68,7 @@ function makeCallsign(realCallsign) {
 
 // Fields holding other players' names (and NPCs', which are left alone, see isNpcRecord).
 const PERSON_KEYS = new Set(['sender_name', 'senderName', 'recipient', 'killer_name', 'killerName', 'interdictor',
-  'pilot_name', 'pilotName', 'killers', 'interdictors', 'senders']);
+  'pilot_name', 'pilotName', 'killers', 'interdictors', 'senders', 'wingmates']);
 // Fields that always hold a carrier's name.
 const CARRIER_NAME_KEYS = new Set(['carrier_name', 'carrierName']);
 // Fields where a four-character value is a squadron carrier's callsign or a squadron tag.

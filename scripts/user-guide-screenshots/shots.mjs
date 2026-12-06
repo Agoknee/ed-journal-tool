@@ -24,6 +24,13 @@ async function showLastThirtyDaysOfBgs(page) {
   await page.locator('select').filter({ has: page.locator('option', { hasText: 'Last 30 Days' }) }).first().selectOption({ label: 'Last 30 Days' });
 }
 
+/**
+ * The carrier whose trade orders are shown: the simulated session's (simulated-session.mjs), which has
+ * orders in every state whatever the database holds: sold out but still open, partly filled, and set
+ * since the last market visit.
+ */
+const TRADE_ORDERS_CARRIER = 'BENDING BARGAINS';
+
 /** The galaxy map shot's commander (as the screenshots name them), and how many steps closer it flies. */
 const GALAXY_MAP_COMMANDER = 'CMDR FRY III';
 const GALAXY_MAP_ZOOM_STEPS = 3;
@@ -51,8 +58,17 @@ export const shots = [
 
   section('carriers', 'carriers'),
   section('carrier-cards', 'carriers', 'carrier-details'),
+  { name: 'carrier-trade-orders', page: 'carriers', isSimulated: true, action: async (page) => {
+    const card = page.locator('.carrier-card', { has: page.locator('h3', { hasText: TRADE_ORDERS_CARRIER }) }).first();
+    const summary = card.locator('summary', { hasText: 'Trade Order' });
+    await summary.click();
+    await page.waitForTimeout(500);
+    // The card's lower half, so the services above the orders show too.
+    await scrollLocatorToTop(summary, 320);
+  } },
   section('carrier-jumps', 'carriers', 'carrier-jump-history'),
   section('carrier-bank', 'carriers', 'carrier-bank-history'),
+  section('carrier-orders', 'carriers', 'carrier-order-history'),
 
   section('travel', 'travel'),
   section('travel-history', 'travel', 'travel-history'),
@@ -113,7 +129,20 @@ export const shots = [
   section('combat', 'combat'),
   section('combat-heatmap', 'combat', 'combat-heatmap'),
   section('combat-sessions', 'combat', 'combat-sessions'),
+  // One AX conflict zone session chosen: the whole page narrowed to it.
+  { name: 'combat-session', page: 'combat', settle: 2500, action: async (page) => {
+    await scrollToSection('combat-sessions')(page);
+    await page.getByLabel('All Places').selectOption('ax_conflict_zone');
+    await page.waitForTimeout(1500);
+    await page.getByTitle('Show only this session on the whole page').first().click();
+    await page.waitForTimeout(1500);
+    await page.evaluate(() => globalThis.scrollTo(0, 0));
+    // Off the charts, or the one under the pointer shows its tooltip.
+    await page.mouse.move(5, 5);
+  } },
+  section('combat-kills', 'combat', 'combat-kills'),
   section('combat-deaths', 'combat', 'combat-deaths'),
+  section('combat-victims', 'combat', 'combat-victims'),
 
   section('chat', 'chat'),
 

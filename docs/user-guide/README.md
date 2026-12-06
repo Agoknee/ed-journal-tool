@@ -241,6 +241,8 @@ Many pages also have a **filter bar** above their tables:
 
 Pages may add their own filters beside these. The tiles above a table follow the same filters, so the totals always match what's listed.
 
+Filters with long lists, such as systems, killers, victims, factions, and commodities, are boxes you type into instead of menus. Click one to see the list, with how many of each there are, or type part of a name to narrow it down. Then click a name, or use the arrow keys and Enter. The **×** button, or Escape, goes back to all of them.
+
 ---
 
 ## Commanders
@@ -491,7 +493,7 @@ Each carrier has a card showing:
 - **Fuel:** a bar showing the tritium in its depot, out of 1,000 tonnes
 - **Space:** a bar showing how much of its capacity is used, with its free space and its cargo
 - its installed services (such as Refuel, Repair, Shipyard, Outfitting, and Bartender). A service that's suspended has a pause symbol.
-- its open **Trade Orders**: expand them to see each buy and sell order, with its commodity, quantity, price, and when it was set
+- its **Trade Orders**: expand them to see each buy and sell order (see below)
 
 The orange route button in the card's header opens Spansh's Fleet Carrier Router for the carrier (see [Route Planning](#route-planning)).
 
@@ -499,17 +501,33 @@ The orange route button in the card's header opens Spansh's Fleet Carrier Router
 
 ![Carrier cards](images/carrier-cards.png)
 
+#### Trade Orders
+
+A carrier's **Trade Orders** list each buy and sell order, newest first, with its commodity, the quantity it was set to, what's **Left** on it, its price, and when it was set.
+
+The journal never records other players buying from or selling to your carrier, so **Left** comes from the carrier's commodity market instead. Every time you open that market while docked at the carrier, EDJT saves what it shows, and **Left** is as of then. The note under the list says how long ago that was. An order set since then shows **—** until you next open the market. Managing the carrier's orders from elsewhere doesn't update **Left**: the game only writes down what the market shows when someone opens it.
+
+The game keeps a sell order open after it has sold out, until you cancel it. Those show as **Sold out**, greyed out and listed last, and the list's heading counts them ("6 Trade Orders · 3 done"). A buy order that's filled is removed by the game without a journal entry, so once the market no longer lists it, it's no longer shown here. [Carrier History](#carrier-history) still has it.
+
+The cargo by commodity isn't shown: the journal can't say what other players bought or sold.
+
+![A carrier's trade orders, with sold-out sell orders still open](images/carrier-trade-orders.png)
+
 ### Carrier History
 
-The search box and period menu at the top of *Carrier History* filter both of its tables by carrier or system, and by time.
+The search box and period menu at the top of *Carrier History* filter its tables by carrier, system, or commodity, and by time.
 
 **Jumps** lists every jump requested, cancelled, or completed (*arrived*), with the time, the carrier, the system and body, the departure time, and the commander who scheduled it.
 
 **Bank transfers** lists every deposit to and withdrawal from a carrier's bank, with the amount, the carrier's balance afterwards, and the commander who made it.
 
+**Trade orders** lists every order set, changed, or cancelled, with the time, the carrier, buy or sell, the commodity (marked when it's a black market order), the quantity and price, and the commander who did it. A change shows what it replaced, such as "23,309 → 21,276". A cancelled order shows the order as it was when it was cancelled.
+
 ![Carrier jump history](images/carrier-jumps.png)
 
 ![Carrier bank history](images/carrier-bank.png)
+
+![Carrier trade order history](images/carrier-orders.png)
 
 ---
 
@@ -552,7 +570,7 @@ With **All Commanders** chosen, a table breaks the same figures down by commande
 
 - the time, and the commander (with All Commanders chosen)
 - the type: **Normal**, **Supercharged**, **Synthesis**, **Taxi**, **Multicrew**, or **Carrier**
-- where it went **From** and **To**. A green **● new** marks a commander's first jump into a system.
+- where it went **From** and **To**. A green **● new** marks a commander's first jump into a system. Click a system to copy its full name.
 - the star's class, with a dot in the star's colour. Hover over it to see whether a fuel scoop works there.
 - the ship, with its name
 - the system's security
@@ -592,7 +610,7 @@ The filters at the top choose:
 - **Search:** by carrier, station, or commodity
 - **Period**
 - **Purchases & Sales**, **Purchases Only**, or **Sales Only**
-- one commodity, or **All Commodities**
+- one commodity, or **All Commodities**. Type part of its name to find it. The list shows how many trades each one has.
 - **Carriers Only:** only trades at fleet carrier markets
 
 The **Totals** tiles show the number of purchases (and tonnes bought), what was spent, the number of sales (and tonnes sold), what was earned, and the profit. Profit is each sale's price minus the average price you paid for that commodity. With **All Commanders** chosen, a table breaks the totals down by commander.
@@ -837,9 +855,12 @@ The table lists each mission with when it was accepted, its type, its title (a w
 
 Kills, combat sessions, deaths, and interdictions from every journal.
 
-A **session** starts when you drop into a combat zone, a resource extraction site, or a ring (or when you make your first kill elsewhere), and ends when you leave it: by entering supercruise, jumping, docking, dying, quitting, or the game closing.
+A **session** starts when you drop into a combat zone, a resource extraction site, a nav beacon, or a ring (or when you make your first kill elsewhere), and ends when you leave it: by entering supercruise, jumping, docking, dying, quitting, or the game closing.
 
-The filter bar at the top searches sessions and deaths, and chooses the period for the whole page. The tiles sum up:
+- **Going back to a zone:** the game often doesn't log a drop when you return to a zone, for example by dropping out at the planet it's at. So EDJT remembers where each zone was until you leave the system. Leave for supercruise and come back within 10 minutes, and it's the same session. Come back later, or after repairing at your carrier or dying, or log in there, and a new session starts in the zone.
+- **Only fights are kept:** a session needs a kill, a death, an attack on your ship, hull damage, or a Thargoid shutdown. A visit where nothing happened isn't listed.
+
+The filter bar at the top searches sessions, kills, and deaths, and chooses the period for the whole page. The tiles sum up:
 
 - **Kills:** how many, split into bounty kills and combat bond kills
 - **Earned:** the face value of the bounties and bonds. Handing them in often pays a bonus on top.
@@ -859,9 +880,27 @@ The filter bar at the top searches sessions and deaths, and chooses the period f
 
 **Sessions** plots each session's length against its kill rate, one dot per session of 5 minutes or more with at least one kill. The dots are coloured by ship, for your three most-used ships (the rest are "Other ships"). Hover over a dot to see the session.
 
-Below the chart, filter the sessions by system and by ship. The table lists each session with when it started, the commander (with All Commanders chosen), where it was, the ship, how long it lasted, its kills, its kills per hour (for sessions of 5 minutes or more), what it earned, how many times your shields went down, the lowest your hull got, how many fighters you lost, and how it ended (**Under way** for the session in progress).
+Below the chart, filter the sessions by place (**AX Conflict Zones**, **Conflict Zones**, **Power Conflict Zones**, **Resource Extraction Sites**, **Nav Beacons**, **Compromised Nav Beacons**, or **Planetary Rings**), by system, and by ship. The table lists each session with:
+
+- when it started, and the commander (with All Commanders chosen)
+- where it was: the kind of zone and its intensity, and the planet or other body it was at
+- the ship, how long the session lasted, its kills, its kills per hour (for sessions of 5 minutes or more), and what it earned
+- how many times your shields went down, the lowest your hull got, and how many fighters you lost
+- **Shutdowns:** how many times a Thargoid shut your ship down
+- **Wing:** how many commanders were in your wing. Hover over it to see their names.
+- how it ended (**Under way** for the session in progress)
 
 ![Sessions](images/combat-sessions.png)
+
+Click a session's start time to see only that session on the whole page: the tiles, charts, kills, and deaths are all narrowed to its commander and its exact time. The filter bar shows which session it is. Click its **×** to go back to the period you had chosen.
+
+![One session](images/combat-session.png)
+
+**Kills** lists every kill with its time, commander, kind (**Bounty**, **Combat Bond**, or **Capital Ship** bond), the victim, its faction, the reward, your ship, and where it was. The victim is the ship you destroyed, with the pilot's name and rank underneath when you'd scanned them. Filter the kills by kind, victim, and faction.
+
+Thargoid kills are named by variant, such as **Cyclops Interceptor** or **Hydra Interceptor**. The journal logs a Thargoid bond without the ship, but each variant pays a fixed amount, so EDJT works it out from the reward. A reward that doesn't match a known variant shows as **Thargoid (unidentified)**.
+
+![Kills](images/combat-kills.png)
 
 **Deaths** starts with a button for each cause of death, with how many deaths and the vouchers lost to them. Click a cause to list only those deaths, and click it again to list them all. The causes are:
 
@@ -870,15 +909,23 @@ Below the chart, filter the sessions by system and by ship. The table lists each
 - **Station defences:** shot down by a station, carrier, megaship, or settlement
 - **NPC ship**
 - **On foot:** killed by an NPC soldier
-- **Self-destruct**
+- **Self-destruct:** you self-destructed. The game also logs other commanders self-destructing nearby, but only yours ends in your death about 30 seconds later, so only that one counts.
 - **Overheated:** heat damage just before the death
 - **No killer logged:** a crash, the environment, or something else the journal doesn't name
 
 Filter the deaths by cause, killer, and system. The table lists each death with its time, commander, cause, killer (with their rank, and how many others took part), the killer's ship, your ship, the system, and the vouchers lost.
 
-**Victims** breaks your kills down three ways: bounty kills by the victim's **Ship**, by their **Pilot rank** (known only when you'd fully scanned the pilot first), and every kill by **Faction**, with the kills and credits for each. Hover over a bar to see its share of all kills.
-
 ![Deaths](images/combat-deaths.png)
+
+**Victims** breaks your kills down three ways, with the kills and credits for each:
+
+- **Victim:** what you destroyed, ships from bounties and Thargoids from their bonds together
+- **Pilot rank:** bounty kills by the pilot's rank, known only when you'd fully scanned the pilot first
+- **Faction:** every kill, by the victim's faction
+
+The menus beside **Victim** and **Faction** narrow each of those tables to **Bounties** or **Combat bonds**. Click a victim or faction to list its kills in **Kills** above. Hover over a bar to see its share of the kills.
+
+![Victims](images/combat-victims.png)
 
 ---
 
@@ -969,6 +1016,7 @@ Below them is the database's location (click it to copy it), and **Journal Detai
 - every stored journal entry. Journals that are no longer in your journal folder (deleted, or from another computer) can't be read again, and the reset says how many of those there are.
 - your notes and manual BGS adjustments
 - the BGS tick history, which can't be read from journals
+- what was left on your carriers' trade orders at each market visit, which can't be read from journals either
 - anything waiting to be sent to the reporting services
 
 Settings (such as the password and the reporting services) are kept. Reading the journals again can take several minutes, and the banners at the top show how far along it is.

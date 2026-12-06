@@ -8,7 +8,12 @@
  * to now and the journal isn't closed, so EDJT sees it as the game running right now; a Status.json
  * beside it gives the live ship state (shields, hardpoints, fuel), as the game writes.
  *
- * startSimulatedEdjt runs a separate EDJT from source on that journal alone, with its own data
+ * Two earlier, finished journals give him a fleet carrier with trade orders in every state the
+ * carrier card shows: sell orders sold out (which the game keeps open), buy orders partly filled, a
+ * filled buy order the game removed without saying so, and one set after the last market visit. A
+ * Market.json from that visit, as the game writes it, gives what's left on each.
+ *
+ * startSimulatedEdjt runs a separate EDJT from source on those journals alone, with its own data
  * folder in %TEMP%, so it goes through the real ingester and stats like a real session, and neither
  * your EDJT, its database nor the test copy is touched. Systems, stations and factions are made up.
  */
@@ -113,6 +118,84 @@ function buildSessionEvents() {
   return events.sort((first, second) => first.timestamp.localeCompare(second.timestamp));
 }
 
+const CARRIER = { id: 3_799_000_042, callsign: 'BND-22B', name: 'BENDING BARGAINS' };
+const daysAgo = (days) => minutesAgo(days * 24 * 60);
+const carrierEntry = (days, event, fields = {}) => ({ timestamp: daysAgo(days), event, ...fields });
+
+/** A finished game session (from LoadGame to Shutdown) docked at the carrier, starting the given days ago. */
+function carrierSession(days, events) {
+  const at = (minutesLater) => days - minutesLater / (24 * 60);
+  const dockedAtCarrier = {
+    Docked: true, StationName: CARRIER.callsign, StationType: 'FleetCarrier', MarketID: CARRIER.id,
+    StarSystem: ORIGIN.system, SystemAddress: ORIGIN.address, StarPos: ORIGIN.starPos,
+  };
+  return [
+    carrierEntry(at(0), 'Fileheader', { part: 1, language: 'English/UK', Odyssey: true, gameversion: '4.2.1.0', build: 'r310000/r0 ' }),
+    carrierEntry(at(0), 'Commander', { FID: COMMANDER.fid, Name: COMMANDER.name }),
+    carrierEntry(at(0), 'LoadGame', { FID: COMMANDER.fid, Commander: COMMANDER.name, Horizons: true, Odyssey: true, Ship: 'federation_corvette', ShipID: 7, ShipName: 'Bending Unit', ShipIdent: 'BR-22', GameMode: 'Solo', Credits: CREDITS, Loan: 0 }),
+    carrierEntry(at(1), 'Location', dockedAtCarrier),
+    carrierEntry(at(2), 'CarrierStats', {
+      CarrierID: CARRIER.id, CarrierType: 'FleetCarrier', Callsign: CARRIER.callsign, Name: CARRIER.name, DockingAccess: 'all', AllowNotorious: false,
+      FuelLevel: 820, JumpRangeCurr: 500, JumpRangeMax: 500, PendingDecommission: false,
+      SpaceUsage: { TotalCapacity: 25_000, Crew: 3_370, Cargo: 6_420, CargoSpaceReserved: 14_200, ShipPacks: 0, ModulePacks: 0, FreeSpace: 1_010 },
+      Finance: { CarrierBalance: 4_210_000_000, ReserveBalance: 0, AvailableBalance: 3_870_000_000, ReservePercent: 0, TaxRate_refuel: 0, TaxRate_repair: 0, TaxRate_rearm: 0 },
+      Crew: ['Refuel', 'Repair', 'Rearm', 'Commodities', 'CarrierFuel'].map((role) => ({ CrewRole: role, Activated: true, Enabled: true, CrewName: 'Crew' })),
+      ShipPacks: [], ModulePacks: [],
+    }),
+    carrierEntry(at(2), 'CarrierLocation', { CarrierType: 'FleetCarrier', CarrierID: CARRIER.id, StarSystem: ORIGIN.system, SystemAddress: ORIGIN.address, BodyID: 0 }),
+    ...events(at),
+    carrierEntry(at(90), 'Shutdown'),
+  ];
+}
+
+const tradeOrder = (days, commodity, fields) => carrierEntry(days, 'CarrierTradeOrder', {
+  CarrierID: CARRIER.id, CarrierType: 'FleetCarrier', BlackMarket: false, Commodity: commodity, ...fields,
+});
+
+/** The carrier's market when it was last opened: every open order, with what's left (sold-out sell orders at 0). */
+const MARKET_ITEMS = [
+  ['superconductors', 'Superconductors', 0, 0], ['robotics', 'Robotics', 0, 0], ['painite', 'Painite', 0, 0],
+  ['tritium', 'Tritium', 0, 12_450], ['gold', 'Gold', 0, 120],
+];
+
+/** The carrier's journals (two finished sessions), and the Market.json of its last market visit. */
+function buildCarrierJournals() {
+  let marketEntry = null;
+  const journals = [
+    // Sell orders set weeks ago and sold out since, and a buy order that filled up (the game removes those silently).
+    carrierSession(62, (at) => [
+      tradeOrder(at(10), 'superconductors', { SaleOrder: 1_320, Price: 328 }),
+      tradeOrder(at(11), 'robotics', { SaleOrder: 400, Price: 2_100 }),
+      tradeOrder(at(12), 'painite', { SaleOrder: 96, Price: 412_000, Commodity_Localised: 'Painite' }),
+      tradeOrder(at(14), 'palladium', { PurchaseOrder: 500, Price: 52_000 }),
+    ]),
+    // Buy orders, the market opened (what's left is read from it), then one more order set after.
+    carrierSession(2, (at) => {
+      marketEntry = carrierEntry(at(40), 'Market', { MarketID: CARRIER.id, StationName: CARRIER.callsign, StationType: 'FleetCarrier', StarSystem: ORIGIN.system });
+      return [
+        tradeOrder(at(10), 'tritium', { PurchaseOrder: 18_000, Price: 85_086 }),
+        tradeOrder(at(12), 'gold', { PurchaseOrder: 300, Price: 48_000 }),
+        marketEntry,
+        tradeOrder(at(60), 'bauxite', { PurchaseOrder: 2_000, Price: 9_800 }),
+      ];
+    }),
+  ];
+  const marketFile = {
+    timestamp: marketEntry.timestamp, event: 'Market', MarketID: CARRIER.id, StationName: CARRIER.callsign, StationType: 'FleetCarrier', StarSystem: ORIGIN.system,
+    Items: MARKET_ITEMS.map(([commodity, name, stock, demand], index) => ({
+      id: 128_049_000 + index, Name: `$${commodity}_name;`, Name_Localised: name, Category: '$MARKET_category_metals;', Category_Localised: 'Metals',
+      BuyPrice: stock > 0 ? 1 : 0, SellPrice: demand > 0 ? 1 : 0, MeanPrice: 0, StockBracket: 0, DemandBracket: 0, Stock: stock, Demand: demand,
+      Consumer: demand > 0, Producer: stock > 0, Rare: false,
+    })),
+  };
+  return { journals, marketFile };
+}
+
+/** The game names a journal by when it was started, in UTC. */
+function journalFileName(events) {
+  return `Journal.${events[0].timestamp.replace(/[-:]/g, '').replace('Z', '').replace(/^(\d{4})(\d{2})(\d{2})/, '$1-$2-$3')}.01.log`;
+}
+
 /** The game's Status.json while the session is under way: in the ship, shields up, hardpoints out. */
 function buildStatusFile() {
   const SHIELDS_UP = 1 << 3;
@@ -126,10 +209,12 @@ function buildStatusFile() {
 
 function writeSimulatedJournals(journalDirectory) {
   mkdirSync(journalDirectory, { recursive: true });
-  const events = buildSessionEvents();
-  // The game names a journal by when it was started, in UTC.
-  const fileName = `Journal.${events[0].timestamp.replace(/[-:]/g, '').replace('Z', '').replace(/^(\d{4})(\d{2})(\d{2})/, '$1-$2-$3')}.01.log`;
-  writeFileSync(path.join(journalDirectory, fileName), events.map((event) => JSON.stringify(event)).join('\r\n') + '\r\n');
+  const writeJournal = (events) => writeFileSync(path.join(journalDirectory, journalFileName(events)), events.map((event) => JSON.stringify(event)).join('\r\n') + '\r\n');
+  const { journals: carrierJournals, marketFile } = buildCarrierJournals();
+  for (const events of carrierJournals) writeJournal(events);
+  writeJournal(buildSessionEvents());
+  // The session under way opened no market, so Market.json is still the carrier's.
+  writeFileSync(path.join(journalDirectory, 'Market.json'), JSON.stringify(marketFile));
   writeFileSync(path.join(journalDirectory, 'Status.json'), JSON.stringify(buildStatusFile()));
 }
 

@@ -108,7 +108,7 @@ function SummaryCards({ rangeParams }) {
               detail={`Bounties ${formatCredits(kills.bountyCredits)} · bonds ${formatCredits(kills.bondCredits)}`}
               title="Face value of the bounties and bonds; hand-ins often pay a bonus on top"
             />
-            <StatCard label="Time in combat" value={formatDuration(sessions.seconds)} detail={`${formatNumber(sessions.sessions)} sessions`} />
+            <StatCard label="Time in combat" value={formatDuration(sessions.seconds)} detail={`${formatNumber(sessions.sessions)} session${sessions.sessions === 1 ? '' : 's'}`} />
             <StatCard
               label="Kills per hour"
               value={hours > 0 ? formatNumber(Math.round((kills.kills / hours) * 10) / 10) : '—'}
