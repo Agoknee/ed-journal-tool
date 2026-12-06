@@ -18,7 +18,11 @@ export function CarrierCard({ carrier }) {
   // Only installed services; the journal can't tell removed ones from ones that were never installed.
   const crewServices = Object.entries(carrier.crew_services ?? {})
     .filter(([role, crewService]) => !HIDDEN_CREW_ROLES.has(role) && crewService.activated);
-  const tradeOrders = Object.values(carrier.trade_orders ?? {});
+  // Newest first; done orders (nothing left: the game keeps sold-out sell orders open) go last.
+  const isDone = (order) => order.left === 0;
+  const tradeOrders = Object.values(carrier.trade_orders ?? {}).sort((first, second) => Number(isDone(first)) - Number(isDone(second))
+    || String(second.updatedAt ?? '').localeCompare(String(first.updatedAt ?? '')));
+  const doneCount = tradeOrders.filter(isDone).length;
 
   return (
     <article className="card carrier-card">
@@ -92,19 +96,29 @@ export function CarrierCard({ carrier }) {
 
       {tradeOrders.length > 0 && (
         <details className="details">
-          <summary>{tradeOrders.length} Trade Order{tradeOrders.length === 1 ? '' : 's'}</summary>
+          <summary>
+            {tradeOrders.length} Trade Order{tradeOrders.length === 1 ? '' : 's'}
+            {doneCount > 0 && <span className="muted"> · {doneCount} done</span>}
+          </summary>
           <DataTable
             tableId="carriers.tradeOrders"
             rowKey="commodity"
             rows={tradeOrders}
+            rowClassName={(order) => (isDone(order) ? 'carrier-order-done' : undefined)}
             columns={[
               { key: 'orderType', label: 'Order', render: (order) => <Badge tone={order.orderType === 'buy' ? 'info' : 'accent'}>{toTitleCase(order.orderType)}</Badge> },
               { key: 'commodity', label: 'Commodity' },
-              { key: 'quantity', label: 'Quantity', align: 'right' },
+              { key: 'quantity', label: 'Quantity', align: 'right', render: (order) => <span title="What the order was set to">{formatNumber(order.quantity)}</span> },
+              { key: 'left', label: 'Left', align: 'right', render: renderOrderLeft },
               { key: 'price', label: 'Price', align: 'right', render: (order) => formatFullCredits(order.price) },
               { key: 'updatedAt', label: 'Set', render: (order) => formatRelativeTime(order.updatedAt) },
             ]}
           />
+          <p className="muted small">
+            {carrier.market_seen_at
+              ? `Left: as of the last time this carrier’s commodity market was opened, ${formatRelativeTime(carrier.market_seen_at)}. The journal doesn’t log other players trading on your orders.`
+              : 'Left: shown once this carrier’s commodity market is opened while docked there. The journal doesn’t log other players trading on your orders.'}
+          </p>
         </details>
       )}
     </article>
@@ -162,6 +176,16 @@ function CarrierRouteButton({ carrier }) {
       <SpanshRouteDialog request={dialogRequest} onClose={() => setDialogRequest(null)} />
     </>
   );
+}
+
+/** What's left on an order at the last market visit: a dash before one, and "sold out" or "filled" when nothing is. */
+function renderOrderLeft(order) {
+  if (order.left === null) return <span className="muted" title="Set after the last market visit">—</span>;
+  if (order.left === 0) {
+    const note = order.orderType === 'sell' ? ' The game keeps a sold-out sell order open until it’s cancelled.' : '';
+    return <span title={`As of ${formatDateTime(order.leftAt)}.${note}`}>{order.orderType === 'sell' ? 'Sold out' : 'Filled'}</span>;
+  }
+  return <span title={`As of ${formatDateTime(order.leftAt)}`}>{formatNumber(order.left)}</span>;
 }
 
 function PauseIcon() {

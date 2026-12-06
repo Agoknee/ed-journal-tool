@@ -43,6 +43,7 @@ const PAGES = [
       { label: 'Details', targetId: 'carrier-details' },
       { label: 'Jump History', targetId: 'carrier-jump-history' },
       { label: 'Bank History', targetId: 'carrier-bank-history' },
+      { label: 'Order History', targetId: 'carrier-order-history' },
     ],
   },
   {
@@ -106,6 +107,7 @@ const PAGES = [
       { label: 'Kills Over Time', targetId: 'combat-timeline' },
       { label: 'When You Fight', targetId: 'combat-heatmap' },
       { label: 'Sessions', targetId: 'combat-sessions' },
+      { label: 'Kills', targetId: 'combat-kills' },
       { label: 'Deaths', targetId: 'combat-deaths' },
       { label: 'Victims', targetId: 'combat-victims' },
     ],

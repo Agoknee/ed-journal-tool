@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { appVersion } from '../cli.mjs';
 import { categoryOfEvent } from './categories.mjs';
-import { readCompanionFile } from './companion-files.mjs';
+import { readCompanionFile } from '../journals/companion-files.mjs';
 
 /**
  * EDDN: turning journal entries into EDDN messages, and sending them. The rules are EDDN's

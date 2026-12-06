@@ -198,7 +198,10 @@ function CommanderCard({ profile, location, onShowShip, onShowCredits }) {
         location?.is_docked
           ? {
             label: 'Docked at',
-            value: `${location.station_name ?? '—'}${location.station_type ? ` (${location.station_type})` : ''}`,
+            // A carrier with a known name reads "Name (CALLSIGN)"; anything else "Name (StationType)".
+            value: location.carrier_name
+              ? `${location.carrier_name} (${location.station_name})`
+              : `${location.station_name ?? '—'}${location.station_type ? ` (${location.station_type})` : ''}`,
             copyText: location.station_name,
           }
           : location?.body && { label: 'Near', value: location.body, copyText: location.body },

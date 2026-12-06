@@ -202,6 +202,9 @@ function ResetDatabase({ database, needsPassword, onClose }) {
           <li>All {formatNumber(database.entryCount)} stored journal entries. Journals that are no longer in your journal folder (deleted, or from another computer) can’t be read again{database.journalFiles.missing > 0 ? `: ${formatNumber(database.journalFiles.missing)} of them right now` : ''}.</li>
           <li>Your notes ({formatNumber(database.noteCount)}) and manual BGS adjustments ({formatNumber(database.bgsAdjustmentCount)}).</li>
           <li>The BGS tick history ({formatNumber(database.tickCount)} ticks), which can’t be read from journals.</li>
+          {database.carrierSnapshotCount > 0 && (
+            <li>What was left on your carriers’ trade orders at each market visit ({formatNumber(database.carrierSnapshotCount)}), which can’t be read from journals.</li>
+          )}
         </ul>
         Afterwards, the journals still in your journal folder are read again from scratch, which can take several minutes. Settings
         (like the password) are kept.

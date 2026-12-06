@@ -175,6 +175,20 @@ export const coreSchemaSql = `
   CREATE INDEX IF NOT EXISTS idx_report_outbox_queue ON report_outbox(service, commander_id, state, id);
   CREATE INDEX IF NOT EXISTS idx_report_outbox_updated ON report_outbox(state, updated_at);
 
+  -- What a carrier's market or hold held at a moment (src/journals/carrier-snapshots.mjs). Saved as
+  -- the game writes them, since it overwrites Market.json with the next market opened: they can't be
+  -- read from the journals again, so they're kept outside the stat modules' tables, through rebuilds.
+  CREATE TABLE IF NOT EXISTS carrier_snapshots (
+    id                INTEGER PRIMARY KEY,
+    carrier_id        INTEGER NOT NULL,      -- the carrier's market id
+    source            TEXT NOT NULL,         -- market: Market.json, docked at the carrier | capi: Frontier's API (planned)
+    taken_at          TEXT NOT NULL,
+    covers_all_cargo  INTEGER NOT NULL DEFAULT 0,  -- 0: only the commodities listed (a market lists those with orders)
+    commodities       TEXT NOT NULL,         -- JSON: [{ commodity, name, stock, demand, buyPrice, sellPrice }]
+    entry_id          INTEGER,               -- the journal entry it came with
+    UNIQUE (carrier_id, source, taken_at)
+  );
+
   -- Small key/value store for stat modules that need to remember state between entries.
   CREATE TABLE IF NOT EXISTS stat_state (
     module_name    TEXT NOT NULL,

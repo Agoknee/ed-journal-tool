@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState } from 'react';
 import ChoiceSelect from '../components/ChoiceSelect.jsx';
+import CopyableText from '../components/CopyableText.jsx';
 import DataTable from '../components/DataTable.jsx';
 import FilterBar from '../components/FilterBar.jsx';
 import { Badge, LoadingState, Section, StatCard, StatGrid } from '../components/ui.jsx';
@@ -143,14 +144,14 @@ export default function TravelPage({ commanderFilter }) {
           { key: 'timestamp', label: 'Time', sortKey: 'timestamp', render: (row) => formatDateTime(row.timestamp) },
           ...(commanderFilter === 'all' ? [{ key: 'commander_name', label: 'Commander', render: (row) => `CMDR ${row.commander_name}` }] : []),
           { key: 'jump_type', label: 'Type', render: renderJumpType },
-          { key: 'from_system', label: 'From', render: (row) => formatSystemName(row.from_system) ?? '—' },
+          { key: 'from_system', label: 'From', render: (row) => renderSystem(row.from_system) },
           {
             key: 'star_system',
             label: 'To',
             sortKey: 'system',
             render: (row) => (
               <>
-                {formatSystemName(row.star_system) ?? '—'}
+                {renderSystem(row.star_system)}
                 {Boolean(row.is_first_visit) && <span className="travel-first-visit" title="The commander’s first jump into this system">● new</span>}
               </>
             ),
@@ -164,6 +165,12 @@ export default function TravelPage({ commanderFilter }) {
       />
     </Section>
   );
+}
+
+/** A system name that copies its full name when clicked (for the galaxy map or route planner). */
+function renderSystem(systemName) {
+  if (!systemName) return '—';
+  return <CopyableText copyText={systemName}>{formatSystemName(systemName)}</CopyableText>;
 }
 
 function renderJumpType(jump) {
