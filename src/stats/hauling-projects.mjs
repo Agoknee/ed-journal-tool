@@ -310,22 +310,12 @@ function nameFoundProjects(projects, { depots, cruiseArrivalTimes, ownCarrierIds
       }
     }
 
-    if (isBoozeCruisePrep(project, loadingSystems, ownCarrierIds)) {
+    // Possibly prep: whether it is depends on the other carriers loaded around then (below).
+    if (isPrepCandidate(project, loadingSystems)) {
       project.kind = 'booze_cruise_prep';
       continue;
     }
-
-    const commodities = describeCommodities(project);
-    if (project.hub.isCarrier) {
-      const isTradeOrders = project.trips.every((trip) => (project.hubIsLoad ? trip.source : trip.destination)?.kinds.has(project.hubIsLoad ? 'buy' : 'sell'));
-      project.kind = 'carrier';
-      project.autoTitle = project.hubIsLoad
-        ? `${isTradeOrders ? 'Buying' : 'Unloading'} ${commodities} from ${project.hub.name}`
-        : `${isTradeOrders ? 'Trade Orders' : 'Loading'}: ${commodities} to ${project.hub.name}`;
-    } else {
-      project.kind = 'station';
-      project.autoTitle = `${commodities} ${project.hubIsLoad ? 'from' : 'to'} ${project.hub.name} - ${project.hub.starSystem ?? 'Unknown System'}`;
-    }
+    nameOrdinaryProject(project);
   }
 
   // A prep's parts (wine bought at a station, tritium and wine carried between carriers) are found
@@ -334,7 +324,7 @@ function nameFoundProjects(projects, { depots, cruiseArrivalTimes, ownCarrierIds
   // belong to the next one); trips with no cruise after them yet are one prep while they're within
   // UNANCHORED_PREP_GAP_MS of each other.
   const prepParts = projects.filter((project) => project.kind === 'booze_cruise_prep');
-  const prepTrips = prepParts.flatMap((part) => part.trips.map((trip) => ({ trip, hub: part.hub, hubIsLoad: part.hubIsLoad })))
+  const prepTrips = prepParts.flatMap((part) => part.trips.map((trip) => ({ trip, part, hub: part.hub, hubIsLoad: part.hubIsLoad })))
     .sort((first, second) => first.trip.startMs - second.trip.startMs);
   const preps = [];
   let openPrep = null;
@@ -344,10 +334,11 @@ function nameFoundProjects(projects, { depots, cruiseArrivalTimes, ownCarrierIds
       && candidate.startMs - prepTrip.trip.startMs <= BOOZE_CRUISE_PREP_LEAD_MS) ?? null;
     const isSamePrep = openPrep && (cruise ? openPrep.cruise === cruise : !openPrep.cruise && prepTrip.trip.startMs - openPrep.lastActivityMs <= UNANCHORED_PREP_GAP_MS);
     if (!isSamePrep) {
-      openPrep = { hub: prepTrip.hub, hubIsLoad: prepTrip.hubIsLoad, extraHubs: new Map(), trips: [], cruise, lastActivityMs: 0 };
+      openPrep = { hub: prepTrip.hub, hubIsLoad: prepTrip.hubIsLoad, extraHubs: new Map(), trips: [], partOfTrip: new Map(), cruise, lastActivityMs: 0 };
       preps.push(openPrep);
     }
     openPrep.trips.push(prepTrip.trip);
+    openPrep.partOfTrip.set(prepTrip.trip, prepTrip.part);
     openPrep.lastActivityMs = Math.max(openPrep.lastActivityMs, prepTrip.trip.endMs);
     if (prepTrip.hub.marketId !== openPrep.hub.marketId) openPrep.extraHubs.set(prepTrip.hub.marketId, prepTrip.hub);
   }
@@ -357,6 +348,7 @@ function nameFoundProjects(projects, { depots, cruiseArrivalTimes, ownCarrierIds
     const earlier = preps[index - 1];
     if (prep.trips.length >= MINIMUM_TRIPS || prep.trips[0].startMs - earlier.lastActivityMs > PROJECT_GAP_MS) continue;
     earlier.trips.push(...prep.trips);
+    for (const [trip, part] of prep.partOfTrip) earlier.partOfTrip.set(trip, part);
     earlier.lastActivityMs = Math.max(earlier.lastActivityMs, prep.lastActivityMs);
     for (const [marketId, hub] of prep.extraHubs) earlier.extraHubs.set(marketId, hub);
     if (prep.hub.marketId !== earlier.hub.marketId) earlier.extraHubs.set(prep.hub.marketId, prep.hub);
@@ -364,6 +356,12 @@ function nameFoundProjects(projects, { depots, cruiseArrivalTimes, ownCarrierIds
   }
   for (let index = projects.length - 1; index >= 0; index -= 1) if (projects[index].kind === 'booze_cruise_prep') projects.splice(index, 1);
   for (const prep of preps) {
+    // Prep loads the fleet: other carriers than the commanders' own. The commanders' own carriers
+    // are part of it when others are being loaded too; without them, it's their own business.
+    if (countFleetCarriers(prep.trips, loadingSystems, ownCarrierIds) < MINIMUM_PREP_CARRIERS) {
+      projects.push(...unmakePrep(prep));
+      continue;
+    }
     const startMs = prep.trips[0].startMs;
     const project = {
       ...prep,
@@ -429,19 +427,75 @@ function findLoadingSystems(projects) {
 }
 
 /**
- * Booze Cruise prep: loading wine, or wine and tritium carried to or from the fleet: carriers in a
- * system the fleet is loaded in (the carriers need the tritium to get to N0), for most of its trips,
- * and several of them. A PTN tag doesn't say it (the fleet is PTN's own and many others, and
- * tritium taken to one carrier's depot elsewhere is just a depot fill), and the commanders' own
- * carriers don't count: filling them is their own business, and so is a trade order for one carrier.
+ * Possibly Booze Cruise prep: loading wine, or wine and tritium carried to or from carriers in a
+ * system the fleet is loaded in (the carriers need the tritium to get to N0), for most of its
+ * trips. A PTN tag doesn't say it (the fleet is PTN's own and many others), and tritium taken to a
+ * carrier's depot elsewhere is just a depot fill. Whether it is prep depends on the other carriers
+ * loaded around then (countFleetCarriers).
  */
-function isBoozeCruisePrep(project, loadingSystems, ownCarrierIds) {
+function isPrepCandidate(project, loadingSystems) {
   if (isWineLoading(project)) return true;
   if (!isOnlyCommodities(project, [BOOZE_CRUISE_COMMODITY, BOOZE_CRUISE_FUEL_COMMODITY])) return false;
-  const fleetStops = (trip) => [trip.source, trip.destination]
-    .filter((stop) => stop?.market.isCarrier && loadingSystems.has(stop.starSystem) && !ownCarrierIds.has(stop.marketId));
-  const fleetCarriers = new Set(project.trips.flatMap((trip) => fleetStops(trip).map((stop) => stop.marketId)));
-  return fleetCarriers.size >= MINIMUM_PREP_CARRIERS && project.trips.filter((trip) => fleetStops(trip).length > 0).length * 2 > project.trips.length;
+  const isAtLoadingSystem = (trip) => [trip.source, trip.destination].some((stop) => stop?.market.isCarrier && loadingSystems.has(stop.starSystem));
+  return project.trips.filter(isAtLoadingSystem).length * 2 > project.trips.length;
+}
+
+/**
+ * The carriers a prep loaded or unloaded in a loading system, besides the commanders' own: the
+ * fleet. Prep is always for several (a trade order for one carrier, or filling their own, isn't).
+ */
+function countFleetCarriers(trips, loadingSystems, ownCarrierIds) {
+  const carriers = new Set();
+  for (const trip of trips) {
+    for (const stop of [trip.source, trip.destination]) {
+      if (stop?.market.isCarrier && loadingSystems.has(stop.starSystem) && !ownCarrierIds.has(stop.marketId)) carriers.add(stop.marketId);
+    }
+  }
+  return carriers.size;
+}
+
+/**
+ * A would-be prep that loaded no fleet: its trips go back to the projects they were found in
+ * (as much of each as was in it), named as ordinary projects; a piece too small to be a project
+ * is no project.
+ */
+function unmakePrep(prep) {
+  const tripsByPart = new Map();
+  for (const trip of prep.trips) {
+    const part = prep.partOfTrip.get(trip);
+    tripsByPart.set(part, [...(tripsByPart.get(part) ?? []), trip]);
+  }
+  const projects = [];
+  for (const [part, trips] of tripsByPart) {
+    if (trips.length < MINIMUM_TRIPS) continue;
+    trips.sort((first, second) => first.startMs - second.startMs);
+    const project = {
+      hub: part.hub,
+      hubIsLoad: part.hubIsLoad,
+      trips,
+      key: `${part.hub.marketId}:${part.hubIsLoad ? 'load' : 'unload'}:${toTimestamp(trips[0].startMs)}`,
+      startMs: trips[0].startMs,
+      lastActivityMs: Math.max(...trips.map((trip) => trip.endMs)),
+    };
+    nameOrdinaryProject(project);
+    projects.push(project);
+  }
+  return projects;
+}
+
+/** Names a project that's nothing in particular by what was carried, and where. */
+function nameOrdinaryProject(project) {
+  const commodities = describeCommodities(project);
+  if (project.hub.isCarrier) {
+    const isTradeOrders = project.trips.every((trip) => (project.hubIsLoad ? trip.source : trip.destination)?.kinds.has(project.hubIsLoad ? 'buy' : 'sell'));
+    project.kind = 'carrier';
+    project.autoTitle = project.hubIsLoad
+      ? `${isTradeOrders ? 'Buying' : 'Unloading'} ${commodities} from ${project.hub.name}`
+      : `${isTradeOrders ? 'Trade Orders' : 'Loading'}: ${commodities} to ${project.hub.name}`;
+  } else {
+    project.kind = 'station';
+    project.autoTitle = `${commodities} ${project.hubIsLoad ? 'from' : 'to'} ${project.hub.name} - ${project.hub.starSystem ?? 'Unknown System'}`;
+  }
 }
 
 /** Whether nearly everything carried (all but a tenth) is these commodities. */
