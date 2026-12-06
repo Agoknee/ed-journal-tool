@@ -267,7 +267,9 @@ export async function startSimulatedEdjt() {
   const logFile = openSync(logPath, 'w');
   const child = spawn(process.execPath, [
     'src/index.mjs', '--port', String(SIMULATION_PORT), '--bind', '127.0.0.1', '--journaldir', journalDirectory,
-    '--dev-client', '--no-tray', '--no-download-images',
+    // --mock-reporting: whatever its settings say, nothing from the made-up session can reach the
+    // real EDDN, Inara or EDSM (a fresh data folder has every service off anyway).
+    '--dev-client', '--no-tray', '--no-download-images', '--mock-reporting',
   ], {
     cwd: repositoryRoot,
     // Its own data folder (database and settings), as the test copy does: data-paths.mjs reads LOCALAPPDATA.
