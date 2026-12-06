@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import ChoiceSearch from '../components/ChoiceSearch.jsx';
 import DataTable from '../components/DataTable.jsx';
 import FilterBar from '../components/FilterBar.jsx';
 import { useListFilters, useTableState } from '../hooks/use-list-filters.js';
@@ -28,12 +29,14 @@ export default function TradePage({ commanderFilter }) {
             <option value="buy">Purchases Only</option>
             <option value="sell">Sales Only</option>
           </select>
-          <select value={commodity} onChange={(changeEvent) => setCommodity(changeEvent.target.value)}>
-            <option value="">All Commodities</option>
-            {(commodityListRequest.data?.commodities ?? []).map((commodityOption) => (
-              <option key={commodityOption.commodity} value={commodityOption.commodity}>{commodityOption.commodity_name}</option>
-            ))}
-          </select>
+          <ChoiceSearch
+            label="All Commodities"
+            value={commodity}
+            choices={(commodityListRequest.data?.commodities ?? []).map((commodityOption) => ({
+              value: commodityOption.commodity, label: commodityOption.commodity_name, count: commodityOption.trade_count,
+            }))}
+            onChange={setCommodity}
+          />
           <label className="checkbox">
             <input type="checkbox" checked={isCarriersOnly} onChange={(changeEvent) => setIsCarriersOnly(changeEvent.target.checked)} />
             Carriers Only
