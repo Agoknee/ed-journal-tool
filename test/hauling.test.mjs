@@ -62,6 +62,8 @@ test('hauling: loads delivered to a construction depot are a colonisation build,
     assert.equal(build.title, 'Colonization Build Burbank Landing - Ceti Sector DL-Y d62');
     assert.deepEqual([build.totals.trips, build.totals.tonnes, build.totals.spent], [4, 2800, 280_000]);
     assert.deepEqual([build.depot.progress, build.depot.remaining], [0.5, 2800]);
+    assert.deepEqual(build.places.map((place) => [place.name, place.trips, place.tonnes]).sort(), [['Burbank Landing', 4, 2800], ['W5V-50W', 4, 2800]],
+      'each place with the tonnes picked up or dropped off there');
     assert.deepEqual(build.commanderIds, [fixture.commanderId()]);
 
     const detail = (await fixture.get(`/api/stats/hauling/projects/${encodeURIComponent(build.key)}`)).body.project;
@@ -184,16 +186,19 @@ test('hauling: cargo taken to a community goal’s station while it runs is the 
     assert.equal(goalProject.title, 'Community Goal: Brewer Corporation Jump Satellite Initiative');
     assert.equal(goalProject.totals.trips, 4);
     assert.deepEqual([goalProject.communityGoal.tierReached, goalProject.communityGoal.commanders[0].contribution], ['Tier 3', 2000]);
+    assert.deepEqual([goalProject.isComplete, goalProject.isCurrent], [true, false], 'the goal is over: complete, not current');
     assert.equal(projects.filter((project) => project.kind !== 'community_goal').length, 1, 'the trips after it are a project of their own');
   });
 });
 
-test('hauling: small top-ups, too few trips and refuelling a carrier make no project', async () => {
+test('hauling: small top-ups, too few trips, limpets and refuelling a carrier make no project', async () => {
   await withJournal([
     // Two loads only.
     ...trips({ from: CHADWICK, to: RACKHAMS, type: 'gold', count: 500, tripCount: 2 }),
     // Below a load (16 t).
     ...trips({ from: CHADWICK, to: RACKHAMS, type: 'gold', count: 4, tripCount: 5, startMinute: 100 }),
+    // Limpets: the ship's own kit, never hauling.
+    ...trips({ from: CHADWICK, to: RACKHAMS, type: 'drones', count: 200, tripCount: 4, startMinute: 200 }),
     // Tritium from a carrier's hold into its own tank, again and again.
     ...[0, 1, 2, 3].flatMap((index) => [
       ...dock(SUPPLY_CARRIER, 300 + index * 10),

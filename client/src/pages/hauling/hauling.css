@@ -12,7 +12,10 @@
 .hauling-goal { display: grid; gap: 4px; margin-top: 12px; font-variant-numeric: tabular-nums; }
 .hauling-goal strong { font-size: 1.2rem; color: var(--color-accent); }
 .hauling-goal-commander + .hauling-goal-commander::before { content: ' · '; }
-.hauling-project-tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 0 18px; }
+/* Side by side where there's room, Places taking twice the width (it has the most columns). */
+.hauling-project-tables { display: flex; flex-wrap: wrap; gap: 0 18px; }
+.hauling-project-tables > div { flex: 1 1 280px; min-width: 0; }
+.hauling-project-tables > .hauling-places { flex: 2 1 460px; }
 .hauling-title-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 220px; }
 .hauling-row-done td { opacity: 0.55; }
 .hauling-row-selected td { background: var(--color-accent-soft); }

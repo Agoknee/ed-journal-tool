@@ -894,7 +894,7 @@ Projects are named by what they are:
 - **Trade Orders: *Cargo* to *Carrier*** (selling to a carrier's buy orders), **Loading: *Cargo* to *Carrier*** (moving cargo onto a carrier), and **Buying** or **Unloading *Cargo* from *Carrier***.
 - ***Cargo* from** or **to *Station* - *System*** for everything else.
 
-Filling a carrier's fuel tank with tritium is never a trip (the [Depots](#depots) page has it), and neither is cargo handed in for a mission (the [Missions](#missions) page has it) or taking cargo off a carrier and putting it back on the same carrier.
+Limpets are never hauling. Filling a carrier's fuel tank with tritium is never a trip (the [Depots](#depots) page has it), and neither is cargo handed in for a mission (the [Missions](#missions) page has it) or taking cargo off a carrier and putting it back on the same carrier.
 
 ### Current Projects
 
@@ -904,7 +904,7 @@ Projects going on now, each as a card:
 - **Build progress** for a colonisation build: how complete it is and the tonnes still needed, with the materials (open while the build is current)
 - **Trips,** **Hauled** (tonnes, and per trip), **Time Hauling** (trips less than an hour apart count as one stretch), and **Rate** (tonnes per hour)
 - **Spent,** **Earned,** and **Profit,** where cargo was bought or sold
-- **Carried** (by commodity), **Places** (every station and carrier picked up from or dropped off at), and **Commanders**
+- **Carried** (by commodity), **Places** (every station and carrier picked up from or dropped off at, with its trips and tonnes), and **Commanders**
 - **Show trips:** every trip, with when it was picked up, from where, to where, and what was carried
 
 A project EDJT found stays here while it could still go on: until two days after its last trip, or until it's finished (a colonisation build once it's complete).
@@ -912,7 +912,7 @@ A project EDJT found stays here while it could still go on: until two days after
 Each card has buttons:
 
 - **Edit:** give the project your own title (leave it empty to go back to EDJT's). Changing its start, end, or commander makes it one of your own projects, with everything hauled in those times, and hides the one EDJT found. That's how to fix a project EDJT got wrong: shorten it to split it (and make another for the rest), or stretch it to join two.
-- **Mark Finished:** takes it off Current Projects. **Reopen** puts it back.
+- **Mark Finished** (on a current project): takes it off Current Projects. **Reopen** puts it back. That's yours to say; a project the game says is done (a complete build, an ended community goal) leaves Current Projects by itself.
 - **Hide:** for something that isn't a project. **Show Hidden** in the Projects list shows hidden projects again, with **Unhide**.
 
 **New Project** makes a project of your own. Give it a title, a commander (or **All Commanders**), a start, and an end (leave the end empty while it's still going). Everything hauled in that time belongs to your project, and isn't part of any project EDJT finds by itself. Your projects have **Edit** and **Delete** buttons.
@@ -920,6 +920,12 @@ Each card has buttons:
 ### Projects
 
 Every project, newest first, with its kind, commanders, when it started, its last trip, trips, tonnes hauled, and profit. Click a project to show its card below the list. Click it again to close it.
+
+Narrow the list with:
+
+- **Search:** the project's title (yours or EDJT's), the stations and carriers in it, their systems, what was carried, or its community goal
+- **Period:** projects hauled in at any point during it
+- **Kind:** Colonization, Booze Cruise, Community Goal, and so on
 
 EDJT's titles change as a project grows (what's carried, or which end the trips have in common), but a title you gave it never does. Your title, and marking it finished or hidden, stay with the project even when more hauling changes how EDJT sees it: EDJT finds it again by the trips it had when you changed it.
 

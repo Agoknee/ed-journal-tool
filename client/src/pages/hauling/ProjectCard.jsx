@@ -60,7 +60,8 @@ export default function ProjectCard({ project, showCommander, onEdit, onShowProj
         </div>
         <div className="hauling-project-actions">
           <button type="button" onClick={() => onEdit(project)}>Edit</button>
-          {!project.isManual && (
+          {/* Finishing only takes a project off Current Projects, so it's offered while it's there. */}
+          {!project.isManual && (project.isCurrent || project.isEnded) && (
             <button type="button" onClick={() => setOverride({ isEnded: !project.isEnded })}
               title={project.isEnded ? 'Show it under Current Projects again while it’s being hauled for' : 'Take it off Current Projects'}>
               {project.isEnded ? 'Reopen' : 'Mark Finished'}
@@ -145,7 +146,7 @@ export default function ProjectCard({ project, showCommander, onEdit, onShowProj
             ]}
           />
         </div>
-        <div>
+        <div className="hauling-places">
           <h4 className="subheading">Places</h4>
           <DataTable
             tableId="hauling.places"
@@ -155,6 +156,7 @@ export default function ProjectCard({ project, showCommander, onEdit, onShowProj
               { key: 'name', label: 'Place', wrap: true, render: renderMarket },
               { key: 'isLoad', label: 'Direction', render: (row) => (row.isLoad ? 'Picked Up' : 'Dropped Off') },
               { key: 'trips', label: 'Trips', align: 'right' },
+              { key: 'tonnes', label: 'Tonnes', align: 'right', render: (row) => formatTonnes(row.tonnes) },
             ]}
           />
         </div>

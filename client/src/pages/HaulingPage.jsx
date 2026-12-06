@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import DataTable from '../components/DataTable.jsx';
+import FilterBar from '../components/FilterBar.jsx';
 import { LoadingState, Section } from '../components/ui.jsx';
 import { formatCredits, formatDateTime, formatFullCredits, formatNumber } from '../format.js';
 import { useApi } from '../hooks/use-api.js';
-import { formatTonnes, renderKind } from './hauling/hauling-display.jsx';
+import { useListFilters } from '../hooks/use-list-filters.js';
+import { filterProjects, formatTonnes, KIND_OPTIONS, renderKind } from './hauling/hauling-display.jsx';
 import ProjectCard from './hauling/ProjectCard.jsx';
 import ProjectDialog from './hauling/ProjectDialog.jsx';
 import './hauling/hauling.css';
@@ -14,6 +16,8 @@ import './hauling/hauling.css';
  */
 export default function HaulingPage({ commanderFilter, commanders }) {
   const [showHidden, setShowHidden] = useState(false);
+  const { filters, updateFilter, queryParams } = useListFilters();
+  const [kindFilter, setKindFilter] = useState('');
   const [selectedKey, setSelectedKey] = useState(null);
   // null: closed; { project: null }: a new project; { project }: that one.
   const [dialog, setDialog] = useState(null);
@@ -32,7 +36,7 @@ export default function HaulingPage({ commanderFilter, commanders }) {
       <Section
         id="hauling-current"
         title="Current Projects"
-        description="Hauling going on now: found by EDJT when loads keep going to or from one place (a construction site, a carrier, a station), or a project of your own. A found project stays here until two days after its last trip (a build until it’s finished), or until it’s marked finished."
+        description="Hauling going on now: found by EDJT when loads keep going to or from one place (a construction site, a carrier, a station), or a project of your own. A found project stays here until two days after its last trip (a community goal until it ends), or until it’s complete or you mark it finished."
         actions={<button type="button" className="button-primary" onClick={() => setDialog({ project: null })}>New Project</button>}
       >
         <LoadingState requestState={projectsRequest}>
@@ -57,15 +61,23 @@ export default function HaulingPage({ commanderFilter, commanders }) {
           </label>
         )}
       >
+        <FilterBar filters={filters} updateFilter={updateFilter} searchPlaceholder="Search project, place, system or commodity…">
+          <select value={kindFilter} onChange={(changeEvent) => setKindFilter(changeEvent.target.value)}>
+            <option value="">All Kinds</option>
+            {KIND_OPTIONS.map((kind) => <option key={kind.value} value={kind.value}>{kind.label}</option>)}
+          </select>
+        </FilterBar>
         <LoadingState requestState={projectsRequest}>
-          {({ projects }) => {
-            const selected = projects.find((project) => project.key === selectedKey) ?? null;
+          {({ projects: allProjects }) => {
+            const projects = filterProjects(allProjects, { ...queryParams, kind: kindFilter });
+            const selected = allProjects.find((project) => project.key === selectedKey) ?? null;
             return (
               <>
                 <DataTable
                   tableId="hauling.projects"
                   rowKey="key"
                   rows={projects}
+                  pageResetKey={JSON.stringify([queryParams, kindFilter])}
                   pageSize={25}
                   onRowClick={(row) => showProject(row.key === selectedKey ? null : row.key)}
                   rowClassName={(row) => [row.key === selectedKey && 'hauling-row-selected', row.isHidden && 'hauling-row-done'].filter(Boolean).join(' ') || undefined}

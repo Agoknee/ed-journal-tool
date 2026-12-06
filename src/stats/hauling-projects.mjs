@@ -42,6 +42,8 @@ const TRIP_WINDOW_MS = 6 * HOUR_MS;
  */
 const PROJECT_GAP_MS = 2 * DAY_MS;
 const MINIMUM_TRIPS = 3;
+/** Never hauled: limpets are the ship's own kit, moved to and from carriers along with the cargo. */
+const IGNORED_COMMODITIES = new Set(['drones']);
 /** Moves that use cargo up without taking it anywhere: a carrier's tank filled, a mission handed in. */
 const USED_UP_KINDS = new Set(['fuel', 'mission']);
 /** Loading a carrier counts toward a build if it ended at most this long before the build started. */
@@ -215,6 +217,7 @@ function buildStops(moves, describeMarket) {
   const stops = [];
   const openStops = new Map();
   for (const move of moves) {
+    if (IGNORED_COMMODITIES.has(move.commodity)) continue;
     // Tritium put in a carrier's tank, and cargo handed in for a mission, are stops of their own: they
     // use loads up but make no trip (buildTrips).
     const isUsedUp = USED_UP_KINDS.has(move.kind);
@@ -629,10 +632,11 @@ function isOnlyCommodities(project, commodityKeys) {
 function finishFoundProject(project, override, depots, now) {
   const isEnded = Boolean(override?.isEnded);
   const depot = project.depot ?? null;
-  const isBuildDone = Boolean(depot?.isComplete || depot?.isFailed);
-  // A community goal can be hauled for until it ends, however long the gap.
+  // A community goal can be hauled for until it ends, however long the gap; a complete build or
+  // goal is done.
   const goal = project.communityGoal;
   const isGoalRunning = Boolean(goal && !goal.isComplete && now < goal.endMs);
+  const isComplete = Boolean(depot?.isComplete || depot?.isFailed || (goal && !isGoalRunning));
   return {
     ...project,
     isManual: false,
@@ -643,7 +647,8 @@ function finishFoundProject(project, override, depots, now) {
     isEnded,
     // While it could still go on: not finished, and no longer than the project gap since its last
     // trip (or its community goal still running).
-    isCurrent: !isEnded && !isBuildDone && (now - project.lastActivityMs <= PROJECT_GAP_MS || isGoalRunning),
+    isComplete,
+    isCurrent: !isEnded && !isComplete && (now - project.lastActivityMs <= PROJECT_GAP_MS || isGoalRunning),
     depot: depot ?? (project.hub.isDepot ? depots.get(project.hub.marketId) ?? null : null),
   };
 }
@@ -694,7 +699,8 @@ export function summarizeProject(project, { includeTrips }) {
       (stop.isLoad ? sources : destinations).add(stop);
       const placeKey = `${stop.marketId}|${stop.isLoad}`;
       const place = places.get(placeKey) ?? { ...stop.market, isLoad: stop.isLoad, tonnes: 0, trips: 0 };
-      place.tonnes += stop === (trip.destination ?? trip.source) ? trip.tonnes : 0;
+      // The trip's cargo, picked up or dropped off here.
+      place.tonnes += trip.tonnes;
       place.trips += 1;
       places.set(placeKey, place);
     }
@@ -734,6 +740,8 @@ export function summarizeProject(project, { includeTrips }) {
     endAt: project.isManual ? project.endAt : null,
     lastActivityAt: project.trips.length ? toTimestamp(project.lastActivityMs) : null,
     isCurrent: project.isCurrent,
+    // The game says it's done (a build complete, a community goal over); finished (isEnded) is the user's.
+    isComplete: Boolean(project.isComplete),
     isEnded: project.isEnded,
     isHidden: project.isHidden,
     totals: {
