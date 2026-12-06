@@ -904,7 +904,7 @@ Projects going on now, each as a card:
 - **Build progress** for a colonisation build: how complete it is and the tonnes still needed, with the materials (open while the build is current)
 - **Trips,** **Hauled** (tonnes, and per trip), **Time Hauling** (trips less than an hour apart count as one stretch), and **Rate** (tonnes per hour)
 - **Spent,** **Earned,** and **Profit,** where cargo was bought or sold
-- **Carried** (by commodity), **Places** (every station and carrier picked up from or dropped off at, with its trips and tonnes), and **Commanders**
+- **Carried** (by commodity), **Places** (every station and carrier picked up from or dropped off at, with its trips and tonnes, and how many stations and carriers there were), and **Commanders**
 - **Show trips:** every trip, with when it was picked up, from where, to where, and what was carried
 
 A project EDJT found stays here while it could still go on: until two days after its last trip, or until it's finished (a colonisation build once it's complete).

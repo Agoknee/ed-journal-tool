@@ -147,7 +147,7 @@ export default function ProjectCard({ project, showCommander, onEdit, onShowProj
           />
         </div>
         <div className="hauling-places">
-          <h4 className="subheading">Places</h4>
+          <h4 className="subheading">Places{describePlaceCounts(project.places)}</h4>
           <DataTable
             tableId="hauling.places"
             rowKey="key"
@@ -180,6 +180,20 @@ export default function ProjectCard({ project, showCommander, onEdit, onShowProj
       <TripList project={project} showCommander={showCommander} />
     </div>
   );
+}
+
+/**
+ * " (2 Stations / 16 Carriers)": how many different stations and carriers (a place picked up from
+ * and dropped off at is listed twice, but counted once).
+ */
+function describePlaceCounts(places) {
+  const counts = { station: new Set(), carrier: new Set() };
+  for (const place of places) counts[place.isCarrier ? 'carrier' : 'station'].add(place.marketId);
+  const parts = [
+    counts.station.size && `${formatNumber(counts.station.size)} ${counts.station.size === 1 ? 'Station' : 'Stations'}`,
+    counts.carrier.size && `${formatNumber(counts.carrier.size)} ${counts.carrier.size === 1 ? 'Carrier' : 'Carriers'}`,
+  ].filter(Boolean);
+  return parts.length ? ` (${parts.join(' / ')})` : '';
 }
 
 /** A community goal's tier, when it ends, and each commander's part, as of the journal's last report. */
