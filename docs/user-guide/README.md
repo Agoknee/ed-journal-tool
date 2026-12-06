@@ -880,14 +880,14 @@ The Hauling page tracks hauling projects: loads carried again and again to or fr
 Every time cargo goes onto or off your ship at a market, EDJT records it. That covers buying and selling, delivering to a construction site, moving cargo between your ship and a carrier, and filling a carrier's fuel tank. Then:
 
 - **A load** is what you picked up or dropped off at one stop: at least a quarter of your ship's cargo space, and at least 16 t. Smaller trades (gifts, top-ups) don't count.
-- **A trip** joins a load you picked up to where you dropped it off, within a few hours.
+- **A trip** joins a load you picked up to where you dropped it off, within a few hours. Cargo that's never dropped off anywhere (tritium kept in the hold for a carrier's tank, say) isn't a trip. In the 2025 colonisation beta the journal didn't record deliveries to construction sites, so the hold emptying there counts as one.
 - **A project** is three or more trips with one end in common: wine bought at one station and sold to many carriers, or a construction site filled from several carriers. A project ends once nothing has happened at that place for 2 days, so it carries on across sessions on the next day or the one after. Each trip belongs to one project only. If EDJT gets one wrong, change its times (below).
 - **Commanders share projects.** Two commanders hauling to the same construction site at the same time are one project, with each commander's share shown.
 
 Projects are named by what they are:
 
 - **Colonization Build *Station* - *System*:** deliveries to a construction site, with how far along the build is and the materials still needed (as of the last time a commander docked there).
-- **Colonization Build *Station* - *System* (Loading):** a carrier filled shortly before it supplied a build. The build and its loading link to each other.
+- **Colonization Build *Station* - *System* (Loading):** a carrier filled shortly before it supplied a build. Filled in stretches days apart, it's a project for each stretch; the build links to each of them, and each to the build.
 - **Booze Cruise - *Month Year*:** wine bought from carriers and sold at a station (Rackham's Peak). If you rode a cruise without unloading wine, there's no project for it, but EDJT still knows when it was: your commanders arriving in N0, N1, or N2 aboard the cruise's carriers.
 - **Booze Cruise Prep - *Month Year*:** wine bought at a station and sold to carriers, and wine or tritium carried to or from carriers in a system where the fleet is loaded with wine (Gali, or Col 285 Sector YF-D c13-18 since 2026). Your own carriers are part of the prep when at least two other carriers are being loaded before the same cruise; filling only your own carriers isn't prep, and neither is tritium taken to a carrier anywhere else. It's named for the cruise it came before (or during), and its card says when that cruise began. It links to the cruise's project, if there is one. Prep with no cruise after it yet is named for the month it started.
 - **Community Goal: *Title*:** cargo taken to a community goal's station while the goal ran, however spread out, if one of your commanders contributed to it. Its card shows the tier reached, when the goal ends, and each commander's contribution and top percentage (as of the journal's last report). It's current until the goal ends.

@@ -50,12 +50,16 @@ export default function ProjectCard({ project, showCommander, onEdit, onShowProj
           {project.cruiseAt && (
             <div className="muted small" title="When the cruise’s carriers arrived in N0–N2">For the cruise of {formatDateTime(project.cruiseAt)}</div>
           )}
-          {project.relatedKey && (
-            <button type="button" className="link-button small" onClick={() => onShowProject?.(project.relatedKey)}>
-              {project.kind === 'colonisation' ? 'Show Carrier Loading'
-                : project.kind === 'colonisation_loading' ? 'Show Build'
-                  : project.kind === 'booze_cruise' ? 'Show Prep' : 'Show Cruise'}
-            </button>
+          {project.related.length > 0 && (
+            <div className="hauling-related small">
+              {project.related.map((other) => (
+                <button key={other.key} type="button" className="link-button" onClick={() => onShowProject?.(other.key)}>
+                  {RELATED_LABELS[other.kind] ?? 'Show Project'}
+                  {/* Several of one kind (a build loaded for in stretches): told apart by when. */}
+                  {project.related.filter((candidate) => candidate.kind === other.kind).length > 1 && ` (${formatDateTime(other.startAt)})`}
+                </button>
+              ))}
+            </div>
           )}
         </div>
         <div className="hauling-project-actions">
@@ -181,6 +185,14 @@ export default function ProjectCard({ project, showCommander, onEdit, onShowProj
     </div>
   );
 }
+
+/** The link to a related project, by its kind. */
+const RELATED_LABELS = {
+  colonisation: 'Show Build',
+  colonisation_loading: 'Show Carrier Loading',
+  booze_cruise: 'Show Cruise',
+  booze_cruise_prep: 'Show Prep',
+};
 
 /**
  * " (2 Stations / 16 Carriers)": how many different stations and carriers (a place picked up from

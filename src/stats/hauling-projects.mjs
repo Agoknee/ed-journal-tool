@@ -8,7 +8,8 @@
  *    smaller than a load (a quarter of the ship's cargo space, at least 16 t) is left out, so gifts
  *    and top-ups don't make projects.
  * 2. Trips: a stop unloading is joined to the commander's last load before it (within a few hours)
- *    that had one of its commodities. A load nothing was unloaded from is a trip of its own.
+ *    that had one of its commodities. A load nothing was unloaded from is no trip: hauling is
+ *    taking cargo somewhere.
  *    Tritium put in a carrier's tank, and cargo handed in for a mission, use their loads up but are
  *    no trips: filling a depot and doing missions aren't hauling projects (the Depots and Missions
  *    pages have them), and neither is cargo taken off and put back at the same place.
@@ -42,6 +43,11 @@ const TRIP_WINDOW_MS = 6 * HOUR_MS;
  */
 const PROJECT_GAP_MS = 2 * DAY_MS;
 const MINIMUM_TRIPS = 3;
+/**
+ * A delivery the journal doesn't say the cargo of (the 2025 colonisation beta: the hold just emptied
+ * at the construction site); its trip carries what was loaded for it.
+ */
+export const UNKNOWN_CARGO = 'unknown';
 /** Never hauled: limpets are the ship's own kit, moved to and from carriers along with the cargo. */
 const IGNORED_COMMODITIES = new Set(['drones']);
 /** Moves that use cargo up without taking it anywhere: a carrier's tank filled, a mission handed in. */
@@ -259,12 +265,13 @@ function buildStops(moves, describeMarket) {
 
 /**
  * Stops joined into trips: each unload with the commander's latest load before it that carried
- * one of its commodities; loads never unloaded from are trips without a drop-off, and unloads
- * without a load trips without a pickup (mined cargo, or bought too long before).
+ * one of its commodities (any, for a delivery of unknown cargo). An unload without a load is a trip
+ * without a pickup (mined cargo, or bought too long before); a load nothing was unloaded from is no
+ * trip: hauling is taking cargo somewhere (an alt keeping tritium in its hold for its carrier's
+ * tank, say, never delivers it).
  */
 function buildTrips(stops) {
   const trips = [];
-  const usedLoads = new Set();
   const loadsByCommander = new Map();
   for (const stop of [...stops].sort((first, second) => first.startMs - second.startMs)) {
     const loads = loadsByCommander.get(stop.commanderId) ?? [];
@@ -277,34 +284,32 @@ function buildTrips(stops) {
     for (let index = loads.length - 1; index >= 0; index -= 1) {
       const load = loads[index];
       if (stop.startMs - load.endMs > TRIP_WINDOW_MS) break;
-      if ([...stop.commodities.keys()].some((commodity) => load.commodities.has(commodity))) {
+      if ([...stop.commodities.keys()].some((commodity) => commodity === UNKNOWN_CARGO || load.commodities.has(commodity))) {
         source = load;
         break;
       }
     }
-    if (source) usedLoads.add(source);
     // Filling a carrier's tank and handing in a mission aren't hauling projects (the Depots and
     // Missions pages have them), and cargo taken off and put back at the same place went nowhere.
     if (stop.isUsedUp || source?.marketId === stop.marketId) continue;
     trips.push(createTrip(source, stop));
   }
-  for (const stop of stops) {
-    if (stop.isLoad && !usedLoads.has(stop)) trips.push(createTrip(stop, null));
-  }
   return trips.sort((first, second) => first.startMs - second.startMs);
 }
 
+/** A trip to a drop-off, from its pickup if known. */
 function createTrip(source, destination) {
-  const carried = destination ?? source;
+  // Unknown cargo delivered: it was what had been loaded.
+  const isCargoUnknown = destination.commodities.has(UNKNOWN_CARGO);
   return {
-    commanderId: carried.commanderId,
-    commanderName: carried.commanderName,
+    commanderId: destination.commanderId,
+    commanderName: destination.commanderName,
     source,
     destination,
     startMs: (source ?? destination).startMs,
-    endMs: carried.endMs,
-    tonnes: carried.tonnes,
-    commodities: carried.commodities,
+    endMs: destination.endMs,
+    tonnes: destination.tonnes,
+    commodities: isCargoUnknown && source ? source.commodities : destination.commodities,
     // The run of trips each end is in (findProjects).
     runs: new Map(),
   };
@@ -422,8 +427,8 @@ function nameFoundProjects(projects, { depots, cruiseArrivalTimes, ownCarrierIds
       if (build) {
         project.kind = 'colonisation_loading';
         project.autoTitle = `${build.autoTitle} (Loading)`;
-        project.relatedKey = build.key;
-        build.relatedKey = project.key;
+        // A build can be loaded for in several stretches, days apart: each links to it, and it to each.
+        linkProjects(project, build);
         continue;
       }
     }
@@ -490,12 +495,15 @@ function nameFoundProjects(projects, { depots, cruiseArrivalTimes, ownCarrierIds
       startMs,
       cruiseAtMs: prep.cruise?.startMs ?? null,
     };
-    if (prep.cruise?.project) {
-      project.relatedKey = prep.cruise.project.key;
-      prep.cruise.project.relatedKey = project.key;
-    }
+    if (prep.cruise?.project) linkProjects(project, prep.cruise.project);
     projects.push(project);
   }
+}
+
+/** Links two projects both ways (a build and its loading, a cruise and its prep). */
+function linkProjects(first, second) {
+  first.related = [...(first.related ?? []), second];
+  second.related = [...(second.related ?? []), first];
 }
 
 /**
@@ -720,7 +728,10 @@ export function summarizeProject(project, { includeTrips }) {
     kind: project.kind,
     title: project.title,
     autoTitle: project.autoTitle,
-    relatedKey: project.relatedKey ?? null,
+    // Projects linked to this one (a build and each stretch of its loading, a cruise and its prep), oldest first.
+    related: (project.related ?? [])
+      .map((other) => ({ key: other.key, kind: other.kind, startAt: toTimestamp(other.startMs) }))
+      .sort((first, second) => first.startAt.localeCompare(second.startAt)),
     // Booze Cruise prep: when the cruise it was for began (its carriers arriving in N0-N2).
     cruiseAt: project.cruiseAtMs ? toTimestamp(project.cruiseAtMs) : null,
     communityGoal: project.communityGoal ? {
@@ -832,19 +843,22 @@ function describeCommodities(project) {
   return `${names.slice(0, 2).join(', ')} +${names.length - 2} more`;
 }
 
-/** A market's name, system and kind, from the directory or else what the move recorded. */
+/**
+ * A market's name, system and kind, from the directory or else what the move recorded. A finished
+ * construction site keeps its market and becomes the new station, so the directory knows it only
+ * as that: any move that saw it as a construction site makes it a depot.
+ */
 function createMarketDescriber(markets, depots) {
   const described = new Map();
   return (move) => {
     const cached = described.get(move.marketId);
+    if (cached && !cached.isDepot && isConstructionDepot(move)) cached.isDepot = true;
     if (cached && (cached.name || !move.stationName)) return cached;
     const directory = markets.get(move.marketId) ?? {};
     const stationName = directory.stationName ?? move.stationName ?? null;
     const stationType = directory.stationType ?? move.stationType ?? null;
     const isCarrier = Boolean(directory.isCarrier) || stationType === 'FleetCarrier' || stationType === 'SquadronCarrier';
-    // Before ColonisationContribution existed (the 2025 beta), cargo was sold to the "System
-    // Colonisation Ship"; since then it's delivered, to a depot named like either.
-    const isDepot = depots.has(move.marketId) || /ConstructionDepot/i.test(stationType ?? '') || /Colonisation ?Ship|Construction Site:/i.test(stationName ?? '');
+    const isDepot = depots.has(move.marketId) || isConstructionDepot({ stationType, stationName }) || isConstructionDepot(move);
     const market = {
       marketId: move.marketId,
       name: isCarrier ? (directory.displayName ?? stationName ?? 'Unknown carrier') : cleanStationName(stationName) ?? 'Unknown station',
@@ -857,6 +871,15 @@ function createMarketDescriber(markets, depots) {
     described.set(move.marketId, market);
     return market;
   };
+}
+
+/**
+ * Whether a station is where colonisation cargo is delivered: a construction site, or the "System
+ * Colonisation Ship" (in the 2025 beta, cargo was sold to it).
+ * @param {{ stationType?: string | null, stationName?: string | null }} station
+ */
+export function isConstructionDepot({ stationType, stationName }) {
+  return /ConstructionDepot/i.test(stationType ?? '') || /Colonisation ?Ship|Construction Site:/i.test(stationName ?? '');
 }
 
 /**

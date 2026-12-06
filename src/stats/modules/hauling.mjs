@@ -3,7 +3,7 @@ import { defineStatModule } from '../define-stat-module.mjs';
 import { getCommodityDisplayName, getCommodityKey } from '../commodity-names.mjs';
 import { getDockedLocation, trackDockingState } from '../docking-state.mjs';
 import { getCommanderIdFilter } from '../query-helpers.mjs';
-import { detectHaulingProjects, summarizeProject } from '../hauling-projects.mjs';
+import { UNKNOWN_CARGO, detectHaulingProjects, isConstructionDepot, summarizeProject } from '../hauling-projects.mjs';
 
 /**
  * Cargo moved on and off ships at markets, which hauling projects are worked out from (see
@@ -19,6 +19,9 @@ import { detectHaulingProjects, summarizeProject } from '../hauling-projects.mjs
  */
 const VISIT_STATE_KEY = 'visit';
 const CARGO_CAPACITY_STATE_KEY = 'cargoCapacity';
+const CARGO_COUNT_STATE_KEY = 'cargoCount';
+const HAS_CONTRIBUTED_STATE_KEY = 'hasContributed';
+const UNLOAD_VISIT_STATE_KEY = 'unloadVisit';
 const CARRIER_STATION_TYPES = new Set(['FleetCarrier', 'SquadronCarrier']);
 /** N0, N1 and N2 (as the dashboard calls them, client/src/format.js): where the Booze Cruise goes. */
 const BOOZE_CRUISE_SYSTEMS = new Set(['HIP 58832', 'HD 105341', 'HD 104495']);
@@ -32,7 +35,7 @@ export default defineStatModule({
   events: [
     'Docked', 'Undocked', 'Location', 'CarrierJump', 'FSDJump', 'Loadout',
     'MarketBuy', 'MarketSell', 'CargoTransfer', 'CarrierDepositFuel', 'CargoDepot', 'ColonisationContribution', 'ColonisationConstructionDepot',
-    'CommunityGoal',
+    'CommunityGoal', 'Cargo',
   ],
   ownedObjects: [
     { type: 'table', name: 'hauling_moves' },
@@ -52,7 +55,7 @@ export default defineStatModule({
       station_name    TEXT,
       station_type    TEXT,
       star_system     TEXT,
-      kind            TEXT NOT NULL,      -- buy | sell | deliver (construction depot) | to_carrier | from_carrier | fuel (carrier's tank) | mission (handed in)
+      kind            TEXT NOT NULL,      -- buy | sell | deliver (construction depot) | to_carrier | from_carrier | fuel (carrier's tank) | mission (handed in); a delivery in the 2025 colonisation beta has commodity "unknown"
       is_load         INTEGER NOT NULL,   -- 1: onto the ship, 0: off it
       commodity       TEXT NOT NULL,      -- internal key, e.g. ceramiccomposites
       commodity_name  TEXT NOT NULL,
@@ -154,6 +157,8 @@ export default defineStatModule({
 
       const addMove = ({ marketId, kind, isLoad, commodity, commodityName, quantity, value = null }) => {
         if (!(quantity > 0) || !commodity) return;
+        // An unload the journal says (not one worked out from the hold emptying, which can come in parts).
+        if (!isLoad && commodity !== UNKNOWN_CARGO) moduleState.set(UNLOAD_VISIT_STATE_KEY, moduleState.get(VISIT_STATE_KEY) ?? 0);
         const docked = getDockedLocation(moduleState);
         // The docking's station, when it's the market the move was at.
         const station = docked && (marketId === undefined || marketId === null || docked.marketId === marketId) ? docked : null;
@@ -168,6 +173,25 @@ export default defineStatModule({
         case 'Loadout':
           if (Number.isFinite(data.CargoCapacity)) moduleState.set(CARGO_CAPACITY_STATE_KEY, data.CargoCapacity);
           return;
+
+        // The 2025 colonisation beta wrote nothing when cargo was delivered to a construction site:
+        // the hold just emptied while docked there. So until a commander's journals have shown a
+        // ColonisationContribution, cargo leaving the ship at a depot is a delivery of "unknown
+        // cargo" (the trip takes its commodities from where it was loaded). Once they have, the
+        // event says it, and Cargo (sometimes written before it) is left alone.
+        case 'Cargo': {
+          if (data.Vessel !== 'Ship' || !Number.isFinite(data.Count)) return;
+          const previousCount = moduleState.get(CARGO_COUNT_STATE_KEY);
+          moduleState.set(CARGO_COUNT_STATE_KEY, data.Count);
+          const docked = getDockedLocation(moduleState);
+          if (moduleState.get(HAS_CONTRIBUTED_STATE_KEY) || !docked || !isConstructionDepot(docked)) return;
+          // Already unloaded in this docking (sold to the colonisation ship's market, say): the drop is that.
+          if (moduleState.get(UNLOAD_VISIT_STATE_KEY) === moduleState.get(VISIT_STATE_KEY)) return;
+          if (Number.isFinite(previousCount) && data.Count < previousCount) {
+            addMove({ marketId: docked.marketId, kind: 'deliver', isLoad: false, commodity: UNKNOWN_CARGO, commodityName: 'Cargo', quantity: previousCount - data.Count });
+          }
+          return;
+        }
 
         case 'MarketBuy':
         case 'MarketSell': {
@@ -235,6 +259,7 @@ export default defineStatModule({
         }
 
         case 'ColonisationContribution':
+          moduleState.set(HAS_CONTRIBUTED_STATE_KEY, true);
           for (const contribution of data.Contributions ?? []) {
             const commodity = getCommodityKey(contribution.Name);
             addMove({

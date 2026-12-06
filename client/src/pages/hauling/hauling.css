@@ -5,6 +5,7 @@
 .hauling-project-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px 24px; flex-wrap: wrap; }
 .hauling-project-header h3 { margin: 0 0 4px; font-size: 1.1rem; }
 .hauling-project-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 4px; }
+.hauling-related { display: flex; flex-wrap: wrap; gap: 2px 14px; }
 .hauling-project-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .hauling-project-actions button { padding: 3px 10px; font-size: 0.85rem; }
 .hauling-build-progress { display: grid; gap: 4px; max-width: 420px; margin-top: 12px; font-variant-numeric: tabular-nums; }

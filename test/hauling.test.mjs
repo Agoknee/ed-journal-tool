@@ -73,6 +73,59 @@ test('hauling: loads delivered to a construction depot are a colonisation build,
   });
 });
 
+test('hauling: in the 2025 colonisation beta, the hold emptying at a construction site is a delivery', async () => {
+  const betaSite = { MarketID: 4208712195, StationName: 'Planetary Construction Site: Chacornac Gateway', StationType: 'PlanetaryConstructionDepot', StarSystem: 'HIP 89752' };
+  const carrier = { ...SUPPLY_CARRIER, StarSystem: 'HIP 89752' };
+  const betaTrip = (index) => {
+    const minute = 10 + index * 10;
+    return [
+      ...dock(carrier, minute),
+      event('CargoTransfer', { Transfers: [{ Type: 'steel', Count: 788, Direction: 'toship' }] }, at(minute + 1)),
+      event('Cargo', { Vessel: 'Ship', Count: 788 }, at(minute + 1)),
+      undock(carrier, minute + 2),
+      ...dock(betaSite, minute + 5),
+      // No event says what was delivered: the hold just empties.
+      event('Cargo', { Vessel: 'Ship', Count: 0 }, at(minute + 6)),
+      undock(betaSite, minute + 7),
+    ];
+  };
+  await withJournal([0, 1, 2].flatMap(betaTrip), async (getProjects) => {
+    const [build] = await getProjects();
+    assert.equal(build.title, 'Colonization Build Chacornac Gateway - HIP 89752');
+    assert.deepEqual([build.totals.trips, build.totals.tonnes, build.commodities.map((commodity) => commodity.name)], [3, 2364, ['Steel']],
+      'what was delivered is what was loaded');
+  });
+});
+
+test('hauling: loads never delivered anywhere are no trips', async () => {
+  // An alt taking tritium from its carrier, topping up the tank, and keeping the rest in the hold.
+  await withJournal([0, 1, 2, 3].flatMap((index) => [
+    ...dock(SUPPLY_CARRIER, 10 + index * 60),
+    event('CargoTransfer', { Transfers: [{ Type: 'tritium', Count: 784, Direction: 'toship' }] }, at(11 + index * 60)),
+    event('CarrierDepositFuel', { CarrierID: SUPPLY_CARRIER.MarketID, Amount: 179, Total: 1000 }, at(12 + index * 60)),
+    undock(SUPPLY_CARRIER, 13 + index * 60),
+  ]), async (getProjects) => {
+    assert.deepEqual(await getProjects(), []);
+  });
+});
+
+test('hauling: a build loaded for in stretches days apart links to each of them', async () => {
+  const stations = [CHADWICK, RACKHAMS];
+  await withJournal([
+    // The carrier filled twice, five days apart (two projects), then the build hauled from it.
+    ...trips({ from: stations[0], to: SUPPLY_CARRIER, type: 'steel', count: 700, tripCount: 3, day: 1 }),
+    ...trips({ from: stations[1], to: SUPPLY_CARRIER, type: 'steel', count: 700, tripCount: 3, day: 6 }),
+    ...trips({ from: SUPPLY_CARRIER, to: DEPOT, type: 'steel', count: 700, tripCount: 6, day: 8, deliver: true }),
+  ], async (getProjects) => {
+    const projects = await getProjects();
+    const build = projects.find((project) => project.kind === 'colonisation');
+    const loading = projects.filter((project) => project.kind === 'colonisation_loading');
+    assert.equal(loading.length, 2);
+    assert.deepEqual(build.related.map((other) => other.key).sort(), loading.map((project) => project.key).sort());
+    assert.equal(loading.every((project) => project.related[0].key === build.key), true);
+  });
+});
+
 test('hauling: Booze Cruise prep is named for the cruise it came before, and linked to it', async () => {
   const gali = (index) => ptnCarrier(index % 3, 'Gali');
   const atRackhams = (index) => ptnCarrier(10 + (index % 3), 'HIP 58832');
@@ -88,7 +141,7 @@ test('hauling: Booze Cruise prep is named for the cruise it came before, and lin
     assert.equal(cruise.title, 'Booze Cruise - Feb 2026');
     assert.equal(prep.title, 'Booze Cruise Prep - Feb 2026', 'named for the cruise, not the month it started');
     assert.equal(prep.hub.name, 'Chadwick Dock');
-    assert.deepEqual([prep.relatedKey, cruise.relatedKey], [cruise.key, prep.key]);
+    assert.deepEqual([prep.related.map((other) => other.key), cruise.related.map((other) => other.key)], [[cruise.key], [prep.key]]);
     assert.equal(projects.length, 2, 'the carriers sold to make no projects of their own');
   });
 });
@@ -129,7 +182,7 @@ test('hauling: a cruise is its carriers arriving in N0-N2, and tritium to carrie
     assert.equal(prep.cruiseAt, at(0, 10));
     const others = projects.filter((project) => project.kind !== 'booze_cruise_prep').map((project) => project.title).sort();
     assert.deepEqual(others, ['Trade Orders: Tritium to BHT-G5Q', 'Trade Orders: Tritium to Own Carrier (OWN-001)'], 'a PTN carrier filled elsewhere, and their own carrier on its own, aren’t prep');
-    assert.equal(prep.relatedKey, null, 'no wine was unloaded, so the cruise has no project');
+    assert.deepEqual(prep.related, [], 'no wine was unloaded, so the cruise has no project');
   });
 });
 
