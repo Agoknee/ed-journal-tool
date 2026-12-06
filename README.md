@@ -157,6 +157,8 @@ The dashboard hot-reloads; server changes need `npm run restart`. Alternatively,
 
 ### Releases
 
+Work happens on branches made from `develop`, and their pull requests go into `develop`. A release is a pull request from `develop` into `main`.
+
 `main` only changes through pull requests, which have to pass two required checks:
 
 - **Version raised** (`.github/workflows/version.yml`): the version in `package.json` is higher than the last release's (raise it with `npm version patch`, `minor` or `major`), unless the pull request is labelled `no-release`. It's the only check that runs again when labels change.
