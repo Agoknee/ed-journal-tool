@@ -54,3 +54,5 @@
   .combat-metric:nth-child(odd) { padding-left: 0; border-left: none; }
 }
 .combat-panel-badges { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+/* A commodity with every mission filled: the whole row faded, as done carrier orders are. */
+.mission-commodity-filled td { opacity: 0.55; }

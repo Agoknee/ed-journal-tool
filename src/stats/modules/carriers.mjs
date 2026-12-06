@@ -705,7 +705,7 @@ function applyCrewOperation(crewService, { Operation: operation, CrewName: crewN
 }
 
 /** If a requested jump's departure time has passed, the carrier is most likely at the destination. */
-function getEffectiveLocation(carrier) {
+export function getEffectiveLocation(carrier) {
   const pendingJump = carrier.pending_jump;
   const hasDeparted = pendingJump?.departureTime && Date.parse(pendingJump.departureTime) <= Date.now();
   if (hasDeparted) {

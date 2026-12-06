@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ColumnChart, HeatmapChart, ScatterChart } from '../components/charts.jsx';
 import ChoiceSearch from '../components/ChoiceSearch.jsx';
 import ChoiceSelect from '../components/ChoiceSelect.jsx';
+import CopyableSystem from '../components/CopyableSystem.jsx';
 import DataTable from '../components/DataTable.jsx';
 import FilterBar from '../components/FilterBar.jsx';
 import { Badge, LoadingState, Section, StatCard, StatGrid } from '../components/ui.jsx';
@@ -409,7 +410,7 @@ function DeathsSection({ listParams, commanderFilter }) {
           { key: 'killer_name', label: 'Killer', sortKey: 'killer', wrap: true, render: renderKiller },
           { key: 'killer_ship_name', label: 'Killer’s ship', render: (death) => death.killer_ship_name ?? '—' },
           { key: 'ship', label: 'Your ship', render: renderShip },
-          { key: 'star_system', label: 'System', sortKey: 'system', render: (death) => formatSystemName(death.star_system) ?? '—' },
+          { key: 'star_system', label: 'System', sortKey: 'system', render: (death) => <CopyableSystem starSystem={death.star_system} /> },
           { key: 'vouchers_lost', label: 'Vouchers lost', align: 'right', sortKey: 'vouchers_lost', render: (death) => (death.vouchers_lost > 0 ? <span title={formatFullCredits(death.vouchers_lost)}>{formatCredits(death.vouchers_lost)}</span> : '—') },
         ]}
       />
@@ -521,7 +522,7 @@ function ShareTable({ tableId, title, titleControl = null, rows, total, isOrdere
 
 function SessionPlace({ session }) {
   // The body names the system too ("HIP 23402 A 3"), so it's shown in place of it when known.
-  const system = session.body ?? formatSystemName(session.star_system);
+  const system = (session.body || session.star_system) ? <CopyableSystem starSystem={session.star_system}>{session.body ?? undefined}</CopyableSystem> : null;
   if (!session.location) return system ?? '—';
   return (
     <>

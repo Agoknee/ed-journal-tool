@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import CopyableSystem from '../../components/CopyableSystem.jsx';
 import DataTable from '../../components/DataTable.jsx';
 import RankIcon from '../../components/RankIcon.jsx';
 import { getPowerImageUrl, getRankImageUrl, getSuperpowerImageUrl } from '../../components/inara-images.js';
@@ -6,7 +7,7 @@ import { Badge, LoadingState, Section, StatCard, StatGrid } from '../../componen
 import { useApi, useDebouncedValue } from '../../hooks/use-api.js';
 import { useTableState } from '../../hooks/use-list-filters.js';
 import { useElementSize } from '../../hooks/use-element-size.js';
-import { formatDateTime, formatNumber, formatRankTitle, formatSystemName } from '../../format.js';
+import { formatDateTime, formatNumber, formatRankTitle } from '../../format.js';
 
 const PILOT_RANKS = [
   { key: 'Combat', label: 'Combat' },
@@ -185,7 +186,7 @@ function MinorFactions({ commanderId, counts }) {
           { key: 'reputation', label: 'Reputation', align: 'right', sortKey: 'reputation', render: (faction) => `${faction.reputation.toFixed(1)}%` },
           { key: 'allegiance', label: 'Allegiance', sortKey: 'allegiance', render: (faction) => faction.allegiance ?? '—' },
           { key: 'government', label: 'Government', sortKey: 'government', render: (faction) => faction.government ?? '—' },
-          { key: 'starSystem', label: 'Seen in', sortKey: 'starSystem', render: (faction) => formatSystemName(faction.starSystem) ?? '—' },
+          { key: 'starSystem', label: 'Seen in', sortKey: 'starSystem', render: (faction) => <CopyableSystem starSystem={faction.starSystem} /> },
           { key: 'updatedAt', label: 'As of', sortKey: 'updatedAt', render: (faction) => formatDateTime(faction.updatedAt) },
         ]}
       />
