@@ -1,13 +1,17 @@
 import { Router } from 'express';
+import { runInTransaction } from '../../database/database.mjs';
 import { toJournalTimestamp } from '../../journals/journal-timestamp.mjs';
 
 export const MAX_PROJECT_TITLE_LENGTH = 120;
+/** A found project's key: its hub market, direction and first trip. */
+const FOUND_PROJECT_KEY_PATTERN = /^\d+:(load|unload):\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 
 /**
  * What the user decides about hauling projects (src/stats/hauling-projects.mjs), kept apart from the
  * hauling stats so rebuilds keep it. Changes are announced on the "hauling" topic.
  *
- * POST   /api/hauling-projects { title, commanderId (null: every commander), startAt, endAt (null: still going) }
+ * POST   /api/hauling-projects { title, commanderId (null: every commander), startAt, endAt (null: still going), replacesKey? }
+ *        replacesKey: a found project whose times the user changed; it's hidden, as this replaces it
  * PUT    /api/hauling-projects/:id { the same }
  * DELETE /api/hauling-projects/:id
  * PUT    /api/hauling-project-overrides/:key { title?, isHidden?, isEnded? }
@@ -48,8 +52,18 @@ export function createHaulingProjectRoutes(database, eventHub) {
   router.post('/hauling-projects', (request, response) => {
     const project = readProject(request.body);
     if (project.error) return response.status(400).json({ error: project.error });
+    const replacesKey = request.body.replacesKey ?? null;
+    if (replacesKey !== null && !FOUND_PROJECT_KEY_PATTERN.test(replacesKey)) return response.status(400).json({ error: 'Not a found project’s key.' });
     const now = new Date().toISOString();
-    const { lastInsertRowid } = insertProject.run(project.title, project.commanderId, project.startAt, project.endAt, now, now);
+    let lastInsertRowid;
+    runInTransaction(database, () => {
+      ({ lastInsertRowid } = insertProject.run(project.title, project.commanderId, project.startAt, project.endAt, now, now));
+      // A found project whose times were changed: this replaces it, so it's hidden (keeping its title).
+      if (replacesKey) {
+        const current = selectOverride.get(replacesKey);
+        upsertOverride.run(replacesKey, current?.title ?? null, 1, current?.isEnded ?? 0, now);
+      }
+    });
     eventHub.publish('hauling', {});
     response.status(201).json({ id: Number(lastInsertRowid), key: `manual:${lastInsertRowid}` });
   });
@@ -73,7 +87,7 @@ export function createHaulingProjectRoutes(database, eventHub) {
 
   router.put('/hauling-project-overrides/:key', (request, response) => {
     const key = request.params.key;
-    if (!/^\d+:(load|unload):\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(key)) return response.status(400).json({ error: 'Not a found project’s key.' });
+    if (!FOUND_PROJECT_KEY_PATTERN.test(key)) return response.status(400).json({ error: 'Not a found project’s key.' });
     const current = selectOverride.get(key) ?? { title: null, isHidden: 0, isEnded: 0 };
     const body = request.body ?? {};
     const title = body.title === undefined ? current.title : (typeof body.title === 'string' ? body.title.trim() : '') || null;

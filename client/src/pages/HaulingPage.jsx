@@ -105,7 +105,8 @@ export default function HaulingPage({ commanderFilter, commanders }) {
           commanders={commanders}
           commanderFilter={commanderFilter}
           onClose={() => setDialog(null)}
-          onSaved={(key) => dialog.project === null && showProject(key)}
+          // A new project, or a found one made the user's own, is shown under the list.
+          onSaved={(key) => key !== dialog.project?.key && showProject(key)}
         />
       )}
     </>

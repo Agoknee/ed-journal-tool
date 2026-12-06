@@ -9,16 +9,19 @@
  *    and top-ups don't make projects.
  * 2. Trips: a stop unloading is joined to the commander's last load before it (within a few hours)
  *    that had one of its commodities. A load nothing was unloaded from is a trip of its own.
+ *    Tritium put in a carrier's tank uses its load up but is no trip: filling a depot isn't hauling
+ *    (the Depots page has it), and neither is cargo taken off and put back at the same place.
  * 3. Hubs: every trip has a pickup and a drop-off; a project is about the one that repeats (wine is
  *    bought at one station and sold to many carriers; a construction depot takes cargo from several
- *    carriers). Each end's trips are split where nothing happened there for PROJECT_GAP_MS, and a
+ *    carriers). Each end's trips are split where nothing happened there for PROJECT_GAP_MS (the one
+ *    rule for every kind of project: the user adjusts the odd one by changing its times), and a
  *    trip goes to the end with more trips, so it belongs to one project only. Ends left with fewer
  *    than MINIMUM_TRIPS make no project. Hubs are shared by commanders: two commanders hauling to
  *    the same depot at the same time are one project.
  * 4. Names: construction depots are colonisation builds, and a carrier filled for one shortly before
  *    is its loading; wine is a Booze Cruise (bought at a station: the prep, sold at a station: the
- *    cruise itself), and so is tritium sold to many PTN carriers (the prep). The rest are named by
- *    what was carried and where.
+ *    cruise itself), and so is wine and tritium carried for the fleet where it loads (the prep). The
+ *    rest are named by what was carried and where.
  *
  * A project the user made takes every stop of its commander(s) in its time span, and those stops
  * are left out of the found ones.
@@ -30,14 +33,14 @@ const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 /** How long cargo can be carried between being loaded and unloaded, for the two to be one trip. */
 const TRIP_WINDOW_MS = 6 * HOUR_MS;
-/** A gap this long with no trips at a hub ends its project. */
-const PROJECT_GAP_MS = 10 * DAY_MS;
-const MINIMUM_TRIPS = 3;
 /**
- * Found projects are current until this long after their last trip, and construction builds until
- * finished, if hauled to within PROJECT_GAP_MS.
+ * A gap this long with no trips ends a project, and a found project is current until then (while
+ * it could still go on). Measured on the user's projects: 92% of the gaps between trips are within
+ * a session, most of the rest under two days (the next day, the next evening); longer ones were
+ * nearly all separate errands joined up (a carrier topped up with tritium every few days).
  */
-const CURRENT_WINDOW_MS = 2 * DAY_MS;
+const PROJECT_GAP_MS = 2 * DAY_MS;
+const MINIMUM_TRIPS = 3;
 /** Loading a carrier counts toward a build if it ended at most this long before the build started. */
 const BUILD_LOADING_LEAD_MS = 30 * DAY_MS;
 /** Trips this close together count as one stretch of hauling, for the active time and the rate. */
@@ -45,11 +48,6 @@ const ACTIVE_GAP_MS = HOUR_MS;
 
 /** Prep up to this long before a cruise is for that cruise. */
 const BOOZE_CRUISE_PREP_LEAD_MS = 60 * DAY_MS;
-/**
- * Prep with no cruise after it (yet) ends at a gap this long. Shorter than PROJECT_GAP_MS: tritium
- * is carried to PTN carriers every few days between cruises, which would otherwise join up for months.
- */
-const UNANCHORED_PREP_GAP_MS = 3 * DAY_MS;
 /** Carrier arrivals in N0-N2 this close together are one cruise, if there are at least this many. */
 const CRUISE_ARRIVAL_GAP_MS = 4 * DAY_MS;
 const MINIMUM_CRUISE_ARRIVALS = 5;
@@ -105,7 +103,9 @@ function buildStops(moves, describeMarket) {
   const stops = [];
   const openStops = new Map();
   for (const move of moves) {
-    const stopKey = `${move.commanderId}|${move.visit}|${move.marketId}|${move.isLoad}`;
+    // Tritium put in a carrier's tank is a stop of its own: it makes no trip (buildTrips).
+    const isFuel = move.kind === 'fuel';
+    const stopKey = `${move.commanderId}|${move.visit}|${move.marketId}|${move.isLoad}|${isFuel}`;
     let stop = openStops.get(stopKey);
     if (!stop) {
       stop = {
@@ -113,6 +113,7 @@ function buildStops(moves, describeMarket) {
         commanderName: move.commanderName,
         marketId: move.marketId,
         isLoad: Boolean(move.isLoad),
+        isFuel,
         market: describeMarket(move),
         // Where it was then: carriers move, so the directory's system is only where it is now.
         starSystem: move.starSystem ?? null,
@@ -136,7 +137,8 @@ function buildStops(moves, describeMarket) {
     commodity.tonnes += move.quantity;
     stop.commodities.set(move.commodity, commodity);
   }
-  return stops.filter((stop) => stop.tonnes >= Math.max(MINIMUM_LOAD_TONNES, MINIMUM_LOAD_SHARE_OF_HOLD * (stop.cargoCapacity ?? 0)));
+  // Fuel stops are kept whatever their size: a tank topped up in small amounts still uses the load up.
+  return stops.filter((stop) => stop.isFuel || stop.tonnes >= Math.max(MINIMUM_LOAD_TONNES, MINIMUM_LOAD_SHARE_OF_HOLD * (stop.cargoCapacity ?? 0)));
 }
 
 /**
@@ -165,9 +167,9 @@ function buildTrips(stops) {
       }
     }
     if (source) usedLoads.add(source);
-    // Taken off and put back at the same place (cargo from a carrier into its own fuel tank, say)
-    // went nowhere: not hauling.
-    if (source?.marketId === stop.marketId) continue;
+    // Filling a carrier's tank isn't hauling, and cargo taken off and put back at the same place
+    // went nowhere.
+    if (stop.isFuel || source?.marketId === stop.marketId) continue;
     trips.push(createTrip(source, stop));
   }
   for (const stop of stops) {
@@ -322,7 +324,7 @@ function nameFoundProjects(projects, { depots, cruiseArrivalTimes, ownCarrierIds
   // apart, at different hubs, and a busy hub's run can go on through several cruises. So the prep
   // trips are regrouped by the cruise each came before or during (a hub's trips after a cruise
   // belong to the next one); trips with no cruise after them yet are one prep while they're within
-  // UNANCHORED_PREP_GAP_MS of each other.
+  // PROJECT_GAP_MS of each other.
   const prepParts = projects.filter((project) => project.kind === 'booze_cruise_prep');
   const prepTrips = prepParts.flatMap((part) => part.trips.map((trip) => ({ trip, part, hub: part.hub, hubIsLoad: part.hubIsLoad })))
     .sort((first, second) => first.trip.startMs - second.trip.startMs);
@@ -332,7 +334,7 @@ function nameFoundProjects(projects, { depots, cruiseArrivalTimes, ownCarrierIds
     // Before a cruise, or while it's going on (carriers still arriving).
     const cruise = cruises.find((candidate) => candidate.endMs + DAY_MS >= prepTrip.trip.startMs
       && candidate.startMs - prepTrip.trip.startMs <= BOOZE_CRUISE_PREP_LEAD_MS) ?? null;
-    const isSamePrep = openPrep && (cruise ? openPrep.cruise === cruise : !openPrep.cruise && prepTrip.trip.startMs - openPrep.lastActivityMs <= UNANCHORED_PREP_GAP_MS);
+    const isSamePrep = openPrep && (cruise ? openPrep.cruise === cruise : !openPrep.cruise && prepTrip.trip.startMs - openPrep.lastActivityMs <= PROJECT_GAP_MS);
     if (!isSamePrep) {
       openPrep = { hub: prepTrip.hub, hubIsLoad: prepTrip.hubIsLoad, extraHubs: new Map(), trips: [], partOfTrip: new Map(), cruise, lastActivityMs: 0 };
       preps.push(openPrep);
@@ -514,15 +516,15 @@ function isOnlyCommodities(project, commodityKeys) {
 function finishFoundProject(project, override, depots, now) {
   const isEnded = Boolean(override?.isEnded);
   const depot = project.depot ?? null;
-  const isBuildOpen = depot ? !depot.isComplete && !depot.isFailed : false;
-  const sinceLast = now - project.lastActivityMs;
+  const isBuildDone = Boolean(depot?.isComplete || depot?.isFailed);
   return {
     ...project,
     isManual: false,
     title: override?.title || project.autoTitle,
     isHidden: Boolean(override?.isHidden),
     isEnded,
-    isCurrent: !isEnded && (sinceLast <= CURRENT_WINDOW_MS || (isBuildOpen && sinceLast <= PROJECT_GAP_MS)),
+    // While it could still go on: not finished, and no longer than the project gap since its last trip.
+    isCurrent: !isEnded && !isBuildDone && now - project.lastActivityMs <= PROJECT_GAP_MS,
     depot: depot ?? (project.hub.isDepot ? depots.get(project.hub.marketId) ?? null : null),
   };
 }

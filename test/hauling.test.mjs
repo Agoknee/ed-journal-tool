@@ -131,6 +131,28 @@ test('hauling: a cruise is its carriers arriving in N0-N2, and tritium to carrie
   });
 });
 
+test('hauling: two days without a trip ends a project, and tritium put in carriers’ tanks is never one', async () => {
+  const carrier = (index) => ptnCarrier(50 + index, 'Talta');
+  const fuelRun = (index, day) => [
+    ...dock(CHADWICK, 10 + index * 10, day), buy(CHADWICK, 'tritium', 700, 11 + index * 10, day), undock(CHADWICK, 12 + index * 10, day),
+    ...dock(carrier(index), 15 + index * 10, day),
+    event('CarrierDepositFuel', { CarrierID: carrier(index).MarketID, Amount: 700, Total: 1000 }, at(16 + index * 10, day)),
+    undock(carrier(index), 17 + index * 10, day),
+  ];
+  await withJournal([
+    // Gold to Rackham's Peak on the 1st and 2nd (one project), and again on the 6th (another).
+    ...trips({ from: CHADWICK, to: RACKHAMS, type: 'gold', count: 500, tripCount: 2, day: 1 }),
+    ...trips({ from: CHADWICK, to: RACKHAMS, type: 'gold', count: 500, tripCount: 2, day: 2 }),
+    ...trips({ from: CHADWICK, to: RACKHAMS, type: 'gold', count: 500, tripCount: 3, day: 6 }),
+    // Tritium bought and put straight into four carriers' tanks.
+    ...[0, 1, 2, 3].flatMap((index) => fuelRun(index, 10)),
+  ], async (getProjects) => {
+    const projects = await getProjects();
+    assert.deepEqual(projects.map((project) => project.totals.trips).sort(), [3, 4]);
+    assert.equal(projects.every((project) => project.commodities[0].commodity === 'gold'), true, 'the fuel runs are no project');
+  });
+});
+
 test('hauling: small top-ups, too few trips and refuelling a carrier make no project', async () => {
   await withJournal([
     // Two loads only.
@@ -208,6 +230,11 @@ test('hauling: the routes for the user’s choices check what they’re given an
     assert.deepEqual((await send('PUT', `/hauling-project-overrides/${encodeURIComponent(key)}`, { title: 'Steel' })).body, { key, title: 'Steel', isHidden: false, isEnded: true }, 'what isn’t sent stays');
     await send('PUT', `/hauling-project-overrides/${encodeURIComponent(key)}`, { title: '', isEnded: false });
     assert.equal(fixture.database.prepare('SELECT COUNT(*) AS n FROM hauling_project_overrides').get().n, 0, 'back to what EDJT found: no row');
+
+    // A found project's times changed: the user's own project replaces it, and it's hidden.
+    assert.equal((await send('POST', '/hauling-projects', { title: 'Steel', startAt: at(0), replacesKey: 'nope' })).status, 400);
+    assert.equal((await send('POST', '/hauling-projects', { title: 'Steel', startAt: at(0), endAt: at(90), replacesKey: key })).status, 201);
+    assert.deepEqual({ ...fixture.database.prepare('SELECT is_hidden, is_ended FROM hauling_project_overrides WHERE project_key = ?').get(key) }, { is_hidden: 1, is_ended: 0 });
     assert.deepEqual(new Set(published), new Set(['hauling']));
   } finally {
     await new Promise((resolve) => server.close(resolve));

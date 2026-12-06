@@ -59,7 +59,7 @@ export default function ProjectCard({ project, showCommander, onEdit, onShowProj
           )}
         </div>
         <div className="hauling-project-actions">
-          <button type="button" onClick={() => onEdit(project)}>{project.isManual ? 'Edit' : 'Rename'}</button>
+          <button type="button" onClick={() => onEdit(project)}>Edit</button>
           {!project.isManual && (
             <button type="button" onClick={() => setOverride({ isEnded: !project.isEnded })}
               title={project.isEnded ? 'Show it under Current Projects again while it’s being hauled for' : 'Take it off Current Projects'}>
