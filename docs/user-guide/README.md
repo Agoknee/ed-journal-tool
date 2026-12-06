@@ -173,7 +173,7 @@ At the bottom of the sidebar:
   - **Connecting…** or **Reconnecting…** (amber): the dashboard is connecting to EDJT, or EDJT is restarting
   - **Can't Reach EDJT** (red): EDJT has stopped, or this device can't reach it
 
-  Under the status is the time of the last live update. Click the status to open the [Journals](#journals) page.
+  Under the status, **Last Update** is the time of the newest journal entry (or its date, once it's more than a day old). Hover over it to see the full date and time. Click the status to open the [Journals](#journals) page.
 
 ### The Commander Picker
 
@@ -189,7 +189,9 @@ Some sections can only show one commander at a time, so they have **their own co
 
 ### Copying with a Click
 
-Most names and numbers copy to the clipboard when you click them: commander names, Frontier IDs (FIDs), carrier names and IDs, system names, squadron IDs, and carrier jump timers. The text briefly changes to "Copied" to show it worked. Hover over something before clicking to see exactly what will be copied.
+Most names and numbers copy to the clipboard when you click them: commander names, Frontier IDs (FIDs), carrier names and IDs, system names, market names in Trade History, squadron IDs, and carrier jump timers. The text briefly changes to "Copied" to show it worked. Hover over something before clicking to see exactly what will be copied.
+
+System names copy almost everywhere they appear: travel, trade, missions, combat, engineers, stored modules, carriers, and more. Where a body or station is shown instead of the system (such as a combat zone's planet), clicking it still copies the system's full name. The exceptions are rows you click to open something, such as the Fleet table's ships, and the Depots table, where clicking a system searches for it.
 
 For example, click a system name, and then paste it into the in-game galaxy map's search to plot a route there. Or click your carrier's ID, and then paste it into a message to a friend so they can find the carrier.
 
@@ -261,7 +263,7 @@ The top of the page sums up every commander shown (all of them, or the one chose
 Below the overview, each commander has a card. Commanders playing right now come first, then everyone else in alphabetical order. Each card shows:
 
 - the commander's name, Frontier ID (FID), and when they were last seen (click the name or FID to copy it)
-- an **Online** badge while they're playing (or, with [reporting](#reporting) turned on, the **Reporting** button instead, whose tooltip says whether they're online)
+- an **Online** badge while they're playing (or, with [reporting](#reporting) turned on, the **Reporting** button instead, whose tooltip says they're online)
 - **Location:** the system they're in, and either the station they're **Docked at** (with its type) or the body they're **Near**. A fleet carrier shows its name and callsign, such as *N.A.C. Slurm Factory (1R9-9JP)*, once EDJT has learned its name from the carrier's own stats or from its signal in a system. Until then, it shows only the callsign.
 - **Ship:** the ship they're flying. Click it to jump to that ship's loadout in [Fleet](#fleet).
 - **Credits:** their balance. Click it to jump to their [Credits](#credits).
@@ -273,7 +275,7 @@ Below the overview, each commander has a card. Commanders playing right now come
 
 The two orange route buttons in a card's header plan a route for the commander's current ship (see [Route Planning](#route-planning)).
 
-A commander with [reporting](#reporting) turned on has a **Reporting** button with a coloured dot: green while sending, amber while something is paused or waiting for your decision, and red when a service has stopped. Click it to open the reporting panel:
+A commander with [reporting](#reporting) turned on has a **Reporting** button with a coloured dot: green while sending, amber while something is paused or waiting for your decision, and red when a service has stopped. The button shows while the commander is playing. While they're offline, it only shows when it's amber or red, so a green dot never suggests the game is running. Pausing and resuming are always in [Settings](#reporting) too. Click the button to open the reporting panel:
 
 - each service turned on for the commander (EDDN, Inara, or EDSM), with how many messages are waiting, how many were sent in the last day, and how many failed
 - **Pause** (or **Resume**) for each kind of data: **Exploration data** (scans, discoveries, and codex entries), **Market data** (commodities, outfitting, and shipyard), and **Everything else** (location, flight log, ships, ranks, and the rest of your profile)
@@ -300,7 +302,7 @@ The **Ships** table lists each ship with:
 
 - its type, with badges for **Current** (the ship being flown), **Sold or lost**, and **Hot** (wanted)
 - its name and ident
-- where it is: **With you** for the current ship, the station and system where it's stored, **In transit to** a station while being transferred, or when it was sold or lost
+- where it is: **With you** for the current ship, the system where it's stored, **In transit to** a system while being transferred, or when it was sold or lost. Hover over the system to see the station or carrier, such as *At N.A.C. Slurm Factory (1R9-9JP)*. A ship stored on a carrier is shown where the carrier is now.
 - its value and rebuy cost
 - its jump range and cargo capacity
 - when it was last flown
@@ -354,7 +356,9 @@ Further down, Fleet lists:
 
 - **Vehicle hangars:** the SRV and fighter hangars fitted to your ships
 - **Vehicles used:** every SRV and fighter you've launched, with its loadouts, how many times you launched it, how many times your crew did, and when it was last used
-- **Stored modules:** every module in storage, with its engineering, where it's stored (or **In transit**), and its value. The game only lists stored modules when you visit outfitting, so the list is as of the time shown above it.
+- **Stored modules:** every module in storage, with its engineering, where it's stored, and its value. **Location** shows the station or carrier, with its system underneath (click the system to copy it). A module stored on a carrier is shown where the carrier is now. A module being transferred shows **In transit, arrives in** the time left, and where it's going.
+
+  The game only lists stored modules when you visit outfitting. EDJT keeps that list up to date from what you do afterwards: modules you store, take out, sell from storage, or send for. The line above the table says when storage was last listed, and when it was last changed since. Your next visit to outfitting replaces it with the game's own list again.
 
 ### Route Planning
 
@@ -436,7 +440,8 @@ Every engineer the commander knows of. The tiles at the top count:
 
 The tabs show **Ship Engineers**, **On-Foot Engineers**, or **All**. Each engineer's card shows:
 
-- their portrait, and the system their workshop is in
+- their portrait and name: click either to open the engineer's page on Inara in a new tab
+- the system their workshop is in (click it to copy it)
 - your standing with them: **Unlocked**, **Acquainted**, **Invited**, **Known**, or **Barred**
 - the modifications they offer, and the highest grade of each
 - your grade with them (once unlocked), as five pips, and your progress to the next grade
@@ -622,7 +627,7 @@ The totals are also broken down:
 - **By Commodity:** tonnes bought, spent, tonnes sold, earned, and profit for each commodity
 - **By Market / Carrier:** the same for each station or carrier market (marked **Carrier**), for the top 100 markets by volume
 
-**Trade History** lists every trade with its time, commander, type (buy or sell), commodity, quantity, unit price, total, profit, market (with **FC** for a fleet carrier), and system.
+**Trade History** lists every trade with its time, commander, type (buy or sell), commodity, quantity, unit price, total, profit, market (with **FC** for a fleet carrier), and system. Click a market or system to copy its name.
 
 ![Trade by commodity and by market](images/trade-markets.png)
 
@@ -728,7 +733,7 @@ The overview shows the missions open right now, and how the missions accepted in
 
 The tiles show:
 
-- **Open missions,** and how many are ready to turn in
+- **Open missions,** and how many are ready to turn in (marked **Turn In** or **Filled**; see [Mining & Cargo](#mining--cargo))
 - **Open value:** what the open missions pay, and how much of that comes from wing missions, which can be shared with your wing
 - **Next expiry:** when the next open mission expires
 - **Earned:** what completed missions paid in the period, and how many were completed
@@ -745,7 +750,7 @@ Open massacre missions are grouped into **stacks** by the faction they target. O
 
 Each stack's card shows:
 
-- the target faction, its type (such as Pirates), the system it's in, and the commander (with All Commanders chosen)
+- the target faction, its type (such as Pirates), the system it's in (click it to copy it), and the commander (with All Commanders chosen)
 - the kills made, out of those needed, with a progress bar and how many remain
 - **Reward:** what the whole stack pays. With wing missions in the stack, the tile also shows how much can be shared with your wing; click it to copy that amount and how many stations the wing missions came from, such as "286.17M cr (2 stations)", to post for your wing.
 - **Per kill** and **Per mission:** the average reward
@@ -810,18 +815,32 @@ The warning levels follow [Pab's AFK Monitor](https://github.com/PsiPab/ED-AFK-M
 
 Open mining missions, with what's been delivered and what's in your hold now. Tick **Include Delivery and Source Missions** to include missions that ask you to deliver or find other commodities too.
 
+A mission is **Filled** once everything it asks for has been delivered. The game doesn't send you back to the mission giver as it does for a massacre stack, so the mission just waits until you hand it in at the station you took it from. Until then, EDJT marks it **Filled**, in green like **Turn In**.
+
+The tiles at the top sum up the missions shown, like a [massacre stack's](#massacre-stacks):
+
+- **Reward:** what they all pay. With wing missions among them, the tile also shows how much can be shared with your wing; click it to copy that amount and how many stations the wing missions came from, such as "165.5M cr (2 stations)", to post for your wing.
+- **Missions:** how many, how many are filled, and how many stations they came from. Hover over the station count to see their names.
+- **Ready to Hand In:** what the filled missions pay
+- **Delivered:** the tonnes delivered, with a progress bar, out of the tonnes needed. Hover over it to see how much is still to mine: what's left to deliver, minus what's in your hold.
+- **Per Tonne:** the reward for each tonne needed, for comparing stacks
+- **Trips Left:** about how many deliveries are left in the ship you're flying, from what's left to deliver and the ship's cargo capacity. With **All Commanders** chosen and missions from more than one commander shown, it asks you to choose a commander.
+- **Next Expiry:** when the next mission expires
+
+![Mining and delivery missions](images/cargo-missions.png)
+
 The first table has a row for each commodity (and commander), with:
 
-- how many missions need it
+- how many missions need it, and how many of them are filled, such as "3 (1 filled)"
 - how much has been **Delivered**, out of what's needed, with a progress bar
 - how much **Remains** to be delivered
 - how much is **In Hold** right now
-- how much is **Still Needed**: what remains, minus what's in your hold. **Have enough** shows when your hold already has enough.
+- how much is **Still Needed**: what remains, minus what's in your hold. It shows **In Hold** when your hold already has everything that's left, and **Filled** once every mission for the commodity is filled.
 - what the missions pay
 
-When your cargo had to be worked out from journal events (see [Inventory](#inventory)), the hold and still-needed amounts are marked with ≈, and **Have enough** becomes **Probably enough**.
+Commodities with every mission filled go to the bottom of the table, faded. When your cargo had to be worked out from journal events (see [Inventory](#inventory)), the hold and still-needed amounts are marked with ≈.
 
-The **Missions** table lists each mission with its type, commodity, progress, faction (a wing icon marks a wing mission), where to deliver it, reward, status (**Active**, or **Turn In** once it's ready to hand in), and expiry.
+The **Missions** table lists each mission with its type, commodity, progress, faction (a wing icon marks a wing mission), where to deliver it, reward, status, and expiry. The status is **Active** (blue) while there's more to deliver, then **Filled** (green) until it's handed in, or **Turn In** (green) when the game has sent you back to the mission giver.
 
 ![Mining and delivery missions](images/cargo-missions.png)
 
@@ -960,9 +979,15 @@ The password can only be set, changed, or removed on the computer running EDJT, 
 
 ### Updates
 
-EDJT checks GitHub once an hour for a new release. When there's one, a banner appears at the top of every page, and this section shows a **Download** button and an **Update available** badge. The section also says which version you're running and when EDJT last checked. EDJT never downloads or installs anything itself; see [Getting Started](#getting-started) for how to update.
+EDJT checks GitHub once an hour for a new release. When there's one, a banner appears at the top of every page, and this section shows a **Download** button and an **Update available** badge. The section lists:
 
-Untick **Check for updates** to turn the check off. Nothing is sent to GitHub besides the request itself.
+- **This Version:** the version you're running
+- **Latest Release:** the newest release on GitHub, and whether you're up to date
+- **Last Checked:** when EDJT last asked GitHub
+
+**Check Now** asks GitHub straight away, instead of waiting for the next hourly check. If GitHub can't be reached, it says why. EDJT never downloads or installs anything itself; see [Getting Started](#getting-started) for how to update.
+
+Untick **Automatically check for updates** to stop the hourly checks. **Check Now** still works then, since you've asked for it. Nothing is sent to GitHub besides the request itself.
 
 ![Settings](images/settings.png)
 
@@ -987,7 +1012,7 @@ Turning services on and entering API keys only works on the computer running EDJ
 
 How sending works:
 
-- **Pausing:** use the **Reporting** button on a commander's card, or the **Paused** column here. You can pause exploration data, market data, everything else, or everything at once. Paused exploration data and everything else is held until you resume, and then you choose whether to send it or discard it. Paused market data is dropped, since it would be stale.
+- **Pausing:** use the **Reporting** button on a commander's card (while they're playing), or the **Paused** column here (any time). You can pause exploration data, market data, everything else, or everything at once. Paused exploration data and everything else is held until you resume, and then you choose whether to send it or discard it. Paused market data is dropped, since it would be stale.
 - **Catching up:** journal entries written while EDJT wasn't running (or read more than 10 minutes after they were written) aren't sent straight away. A banner asks whether to **Send** or **Discard** them. Inara and EDSM send nothing newer until you choose. Market data from then is always dropped.
 - **What's never sent:** nothing from the game's beta or the Legacy client is sent, and nothing is sent while you're crewing on another commander's ship.
 
@@ -1146,7 +1171,7 @@ To move or back up your data, quit EDJT and copy the data folder. To start compl
 Nothing about you or your journals is sent anywhere, except to the reporting services you turn on.
 
 - **Frontier's server clock,** when EDJT starts and then hourly, to check your computer's clock
-- **GitHub,** hourly, to check for a new release (unless turned off under [Updates](#updates)), and to check whether a reporting feature of this version has been switched off because of a problem
+- **GitHub,** hourly, to check for a new release (unless turned off under [Updates](#updates)), whenever you click **Check Now** there, and to check whether a reporting feature of this version has been switched off because of a problem
 - **The BGS tick tracker** ([tick.infomancer.uk](http://tick.infomancer.uk/)), every 5 minutes
 - **Inara,** to download the rank, Powerplay, and engineer pictures, the first time EDJT runs and whenever some are missing
 - **EDDN, Inara, and EDSM,** only for the commanders and services you've turned on (EDSM's list of events it doesn't want is also checked every 2 hours)

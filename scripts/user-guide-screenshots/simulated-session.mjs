@@ -3,7 +3,8 @@
  * combat panel (an AFK massacre run under way) and cargo missions being worked on.
  *
  * It writes one journal, as the game would, for a made-up commander (CMDR BENDER) who took a stack
- * of massacre missions plus mining and delivery missions, flew to the target system and has been
+ * of massacre missions plus mining and delivery missions (some mining missions delivered in full and
+ * waiting to be handed in, from two stations), flew to the target system and has been
  * fighting in a Resource Extraction Site for the last hour and a half. The timestamps are relative
  * to now and the journal isn't closed, so EDJT sees it as the game running right now; a Status.json
  * beside it gives the live ship state (shields, hardpoints, fuel), as the game writes.
@@ -31,6 +32,8 @@ const READY_TIMEOUT_MS = 120 * 1000;
 const COMMANDER = { name: 'BENDER', fid: 'F00002716' };
 const CREDITS = 1_729_000_000;
 const ORIGIN = { system: 'Omicron Persei', address: 9_000_001, starPos: [104.2, -33.1, 61.5], station: 'Lrrr Orbital', marketId: 3_299_000_001 };
+// The other station in the home system that mining missions came from.
+const SECOND_STATION = { name: "Elzar's Fine Cuisine", marketId: 3_299_000_002 };
 const TARGET = { system: 'Decapod 10', address: 9_000_002, starPos: [112.7, -30.4, 55.9] };
 const TARGET_FACTION = 'Robot Mafia';
 const OTHER_PIRATE_FACTION = 'Decapod Liberals';
@@ -72,18 +75,43 @@ function buildSessionEvents() {
     Faction: faction, Name: name, LocalisedName: localisedName, Commodity: `$${commodity}_Name;`, Commodity_Localised: commodityName,
     Count: count, Expiry: daysFromNow(3), Wing: name.includes('Wing'), Influence: '+', Reputation: '+', Reward: reward, MissionID: (missionId += 1), ...extra,
   });
+  // A small mining stack from two stations: every Painite mission and one Gold mission delivered in
+  // full but not handed in (filled), the rest of the Gold still to mine. Plus a delivery under way.
+  const miningMission = (minutes, commodity, count, reward, faction) => cargoMission(minutes, 'Mission_MiningWing', `Mine ${count} units of ${commodity}`,
+    commodity, commodity, count, reward, faction, { DestinationSystem: ORIGIN.system, DestinationStation: ORIGIN.station });
+  const fullDelivery = (minutes, mission) => entry(minutes, 'CargoDepot', {
+    MissionID: mission.MissionID, UpdateType: 'Deliver', CargoType: mission.Commodity_Localised, Count: mission.Count, StartMarketID: 0, EndMarketID: ORIGIN.marketId,
+    ItemsCollected: 0, ItemsDelivered: mission.Count, TotalItemsToDeliver: mission.Count, Progress: 0,
+  });
+  const goldFromLrrr = miningMission(124, 'Gold', 300, 31_500_000, ISSUING_FACTIONS[2]);
+  const painiteFromLrrr = miningMission(124, 'Painite', 96, 24_800_000, ISSUING_FACTIONS[0]);
   events.push(
-    cargoMission(124, 'Mission_MiningWing', 'Mine 300 units of Gold', 'Gold', 'Gold', 300, 31_500_000, ISSUING_FACTIONS[2]),
-    cargoMission(124, 'Mission_Mining', 'Mine 96 units of Painite', 'Painite', 'Painite', 96, 24_800_000, ISSUING_FACTIONS[0]),
-    cargoMission(123, 'Mission_Delivery', 'Deliver 400 units of Robotics', 'Robotics', 'Robotics', 400, 18_200_000, ISSUING_FACTIONS[3],
+    goldFromLrrr,
+    miningMission(124, 'Gold', 260, 27_300_000, ISSUING_FACTIONS[0]),
+    painiteFromLrrr,
+    cargoMission(123.8, 'Mission_Delivery', 'Deliver 400 units of Robotics', 'Robotics', 'Robotics', 400, 18_200_000, ISSUING_FACTIONS[3],
       { DestinationSystem: ORIGIN.system, DestinationStation: ORIGIN.station }),
   );
   const deliveryMissionId = missionId;
   events.push(
+    entry(123.6, 'Undocked', { StationName: ORIGIN.station, MarketID: ORIGIN.marketId }),
+    entry(123.2, 'Docked', { StationName: SECOND_STATION.name, StationType: 'Coriolis', MarketID: SECOND_STATION.marketId, StarSystem: ORIGIN.system, SystemAddress: ORIGIN.address }),
+  );
+  const painiteFromElzar = miningMission(123, 'Painite', 120, 30_100_000, ISSUING_FACTIONS[1]);
+  const painiteFromElzarWing = miningMission(123, 'Painite', 88, 22_400_000, ISSUING_FACTIONS[3]);
+  events.push(
+    miningMission(123, 'Gold', 280, 29_400_000, ISSUING_FACTIONS[3]),
+    painiteFromElzar,
+    painiteFromElzarWing,
+    entry(122.8, 'Undocked', { StationName: SECOND_STATION.name, MarketID: SECOND_STATION.marketId }),
+    entry(122.5, 'Docked', { StationName: ORIGIN.station, StationType: 'Orbis', MarketID: ORIGIN.marketId, StarSystem: ORIGIN.system, SystemAddress: ORIGIN.address }),
+    fullDelivery(122.2, goldFromLrrr),
+    fullDelivery(122.2, painiteFromLrrr),
+    fullDelivery(122.1, painiteFromElzar),
+    fullDelivery(122.1, painiteFromElzarWing),
     entry(122, 'CargoDepot', { MissionID: deliveryMissionId, UpdateType: 'Deliver', CargoType: 'Robotics', Count: 160, StartMarketID: ORIGIN.marketId, EndMarketID: ORIGIN.marketId, ItemsCollected: 160, ItemsDelivered: 160, TotalItemsToDeliver: 400, Progress: 0.4 }),
-    entry(121, 'Cargo', { Vessel: 'Ship', Count: 182, Inventory: [
+    entry(121, 'Cargo', { Vessel: 'Ship', Count: 138, Inventory: [
       { Name: 'gold', Count: 138, Stolen: 0 },
-      { Name: 'painite', Count: 44, Stolen: 0 },
     ] }),
     entry(120, 'Undocked', { StationName: ORIGIN.station, MarketID: ORIGIN.marketId }),
     entry(110, 'FSDJump', { StarSystem: TARGET.system, SystemAddress: TARGET.address, StarPos: TARGET.starPos, JumpDist: 11.8, FuelUsed: 3.1, FuelLevel: 60.9, SystemAllegiance: 'Independent', SystemEconomy: '$economy_Extraction;', SystemGovernment: '$government_Anarchy;', SystemSecurity: '$SYSTEM_SECURITY_low;', Population: 0 }),

@@ -163,7 +163,9 @@ export const shots = [
   { name: 'journal-files', page: 'journals', action: scrollToText('Journal Files', 20) },
   { name: 'journal-raw-lines', page: 'journals', settle: 2000, action: async (page) => {
     await scrollToText('Journal Files', 20)(page);
-    await page.locator('tr', { hasText: '.log' }).first().click();
+    // The newest journal that was read (its status badge says "parsed"): one that wasn't, such as a
+    // game started to the menu and closed, opens as raw lines without the event filter.
+    await page.locator('tr', { hasText: '.log' }).filter({ hasText: 'parsed' }).first().click();
     await page.waitForTimeout(1500);
     await scrollToSelector('input[placeholder^="Filter by exact event"]', 110)(page);
   } },
