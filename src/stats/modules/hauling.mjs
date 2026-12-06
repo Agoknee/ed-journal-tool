@@ -31,7 +31,7 @@ export default defineStatModule({
   dependsOn: ['markets', 'carriers'],
   events: [
     'Docked', 'Undocked', 'Location', 'CarrierJump', 'FSDJump', 'Loadout',
-    'MarketBuy', 'MarketSell', 'CargoTransfer', 'CarrierDepositFuel', 'ColonisationContribution', 'ColonisationConstructionDepot',
+    'MarketBuy', 'MarketSell', 'CargoTransfer', 'CarrierDepositFuel', 'CargoDepot', 'ColonisationContribution', 'ColonisationConstructionDepot',
   ],
   ownedObjects: [
     { type: 'table', name: 'hauling_moves' },
@@ -49,7 +49,7 @@ export default defineStatModule({
       station_name    TEXT,
       station_type    TEXT,
       star_system     TEXT,
-      kind            TEXT NOT NULL,      -- buy | sell | deliver (construction depot) | to_carrier | from_carrier | fuel (carrier's tank)
+      kind            TEXT NOT NULL,      -- buy | sell | deliver (construction depot) | to_carrier | from_carrier | fuel (carrier's tank) | mission (handed in)
       is_load         INTEGER NOT NULL,   -- 1: onto the ship, 0: off it
       commodity       TEXT NOT NULL,      -- internal key, e.g. ceramiccomposites
       commodity_name  TEXT NOT NULL,
@@ -159,6 +159,21 @@ export default defineStatModule({
         case 'CarrierDepositFuel':
           addMove({ marketId: data.CarrierID, kind: 'fuel', isLoad: false, commodity: 'tritium', commodityName: 'Tritium', quantity: data.Amount });
           return;
+
+        // Cargo handed in for a mission (mining, delivery, source): unloaded, though not to a market.
+        case 'CargoDepot': {
+          if (data.UpdateType !== 'Deliver') return;
+          const commodity = getCommodityKey(data.CargoType);
+          addMove({
+            marketId: data.EndMarketID || undefined,
+            kind: 'mission',
+            isLoad: false,
+            commodity,
+            commodityName: getCommodityDisplayName(data.CargoType_Localised, commodity),
+            quantity: data.Count,
+          });
+          return;
+        }
 
         case 'ColonisationContribution':
           for (const contribution of data.Contributions ?? []) {

@@ -9,8 +9,9 @@
  *    and top-ups don't make projects.
  * 2. Trips: a stop unloading is joined to the commander's last load before it (within a few hours)
  *    that had one of its commodities. A load nothing was unloaded from is a trip of its own.
- *    Tritium put in a carrier's tank uses its load up but is no trip: filling a depot isn't hauling
- *    (the Depots page has it), and neither is cargo taken off and put back at the same place.
+ *    Tritium put in a carrier's tank, and cargo handed in for a mission, use their loads up but are
+ *    no trips: filling a depot and doing missions aren't hauling projects (the Depots and Missions
+ *    pages have them), and neither is cargo taken off and put back at the same place.
  * 3. Hubs: every trip has a pickup and a drop-off; a project is about the one that repeats (wine is
  *    bought at one station and sold to many carriers; a construction depot takes cargo from several
  *    carriers). Each end's trips are split where nothing happened there for PROJECT_GAP_MS (the one
@@ -41,6 +42,8 @@ const TRIP_WINDOW_MS = 6 * HOUR_MS;
  */
 const PROJECT_GAP_MS = 2 * DAY_MS;
 const MINIMUM_TRIPS = 3;
+/** Moves that use cargo up without taking it anywhere: a carrier's tank filled, a mission handed in. */
+const USED_UP_KINDS = new Set(['fuel', 'mission']);
 /** Loading a carrier counts toward a build if it ended at most this long before the build started. */
 const BUILD_LOADING_LEAD_MS = 30 * DAY_MS;
 /** Trips this close together count as one stretch of hauling, for the active time and the rate. */
@@ -103,9 +106,10 @@ function buildStops(moves, describeMarket) {
   const stops = [];
   const openStops = new Map();
   for (const move of moves) {
-    // Tritium put in a carrier's tank is a stop of its own: it makes no trip (buildTrips).
-    const isFuel = move.kind === 'fuel';
-    const stopKey = `${move.commanderId}|${move.visit}|${move.marketId}|${move.isLoad}|${isFuel}`;
+    // Tritium put in a carrier's tank, and cargo handed in for a mission, are stops of their own: they
+    // use loads up but make no trip (buildTrips).
+    const isUsedUp = USED_UP_KINDS.has(move.kind);
+    const stopKey = `${move.commanderId}|${move.visit}|${move.marketId}|${move.isLoad}|${isUsedUp}`;
     let stop = openStops.get(stopKey);
     if (!stop) {
       stop = {
@@ -113,7 +117,7 @@ function buildStops(moves, describeMarket) {
         commanderName: move.commanderName,
         marketId: move.marketId,
         isLoad: Boolean(move.isLoad),
-        isFuel,
+        isUsedUp,
         market: describeMarket(move),
         // Where it was then: carriers move, so the directory's system is only where it is now.
         starSystem: move.starSystem ?? null,
@@ -137,8 +141,8 @@ function buildStops(moves, describeMarket) {
     commodity.tonnes += move.quantity;
     stop.commodities.set(move.commodity, commodity);
   }
-  // Fuel stops are kept whatever their size: a tank topped up in small amounts still uses the load up.
-  return stops.filter((stop) => stop.isFuel || stop.tonnes >= Math.max(MINIMUM_LOAD_TONNES, MINIMUM_LOAD_SHARE_OF_HOLD * (stop.cargoCapacity ?? 0)));
+  // Kept whatever their size: a tank topped up, or a mission handed, in small amounts still uses the load up.
+  return stops.filter((stop) => stop.isUsedUp || stop.tonnes >= Math.max(MINIMUM_LOAD_TONNES, MINIMUM_LOAD_SHARE_OF_HOLD * (stop.cargoCapacity ?? 0)));
 }
 
 /**
@@ -167,9 +171,9 @@ function buildTrips(stops) {
       }
     }
     if (source) usedLoads.add(source);
-    // Filling a carrier's tank isn't hauling, and cargo taken off and put back at the same place
-    // went nowhere.
-    if (stop.isFuel || source?.marketId === stop.marketId) continue;
+    // Filling a carrier's tank and handing in a mission aren't hauling projects (the Depots and
+    // Missions pages have them), and cargo taken off and put back at the same place went nowhere.
+    if (stop.isUsedUp || source?.marketId === stop.marketId) continue;
     trips.push(createTrip(source, stop));
   }
   for (const stop of stops) {

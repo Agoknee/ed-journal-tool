@@ -131,7 +131,7 @@ test('hauling: a cruise is its carriers arriving in N0-N2, and tritium to carrie
   });
 });
 
-test('hauling: two days without a trip ends a project, and tritium put in carriers’ tanks is never one', async () => {
+test('hauling: two days without a trip ends a project, and tank fills and missions are never one', async () => {
   const carrier = (index) => ptnCarrier(50 + index, 'Talta');
   const fuelRun = (index, day) => [
     ...dock(CHADWICK, 10 + index * 10, day), buy(CHADWICK, 'tritium', 700, 11 + index * 10, day), undock(CHADWICK, 12 + index * 10, day),
@@ -146,10 +146,17 @@ test('hauling: two days without a trip ends a project, and tritium put in carrie
     ...trips({ from: CHADWICK, to: RACKHAMS, type: 'gold', count: 500, tripCount: 3, day: 6 }),
     // Tritium bought and put straight into four carriers' tanks.
     ...[0, 1, 2, 3].flatMap((index) => fuelRun(index, 10)),
+    // Gallite bought from a carrier, four times, for a mining mission handed in at a station.
+    ...[0, 1, 2, 3].flatMap((index) => [
+      ...dock(carrier(9), 10 + index * 10, 12), buy(carrier(9), 'gallite', 700, 11 + index * 10, 12), undock(carrier(9), 12 + index * 10, 12),
+      ...dock(RACKHAMS, 15 + index * 10, 12),
+      event('CargoDepot', { MissionID: 1, UpdateType: 'Deliver', CargoType: 'Gallite', Count: 700, EndMarketID: RACKHAMS.MarketID, ItemsDelivered: 700 * (index + 1), TotalItemsToDeliver: 2800 }, at(16 + index * 10, 12)),
+      undock(RACKHAMS, 17 + index * 10, 12),
+    ]),
   ], async (getProjects) => {
     const projects = await getProjects();
     assert.deepEqual(projects.map((project) => project.totals.trips).sort(), [3, 4]);
-    assert.equal(projects.every((project) => project.commodities[0].commodity === 'gold'), true, 'the fuel runs are no project');
+    assert.equal(projects.every((project) => project.commodities[0].commodity === 'gold'), true, 'the fuel runs and the mission cargo are no project');
   });
 });
 

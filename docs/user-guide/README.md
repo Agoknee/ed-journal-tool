@@ -893,7 +893,7 @@ Projects are named by what they are:
 - **Trade Orders: *Cargo* to *Carrier*** (selling to a carrier's buy orders), **Loading: *Cargo* to *Carrier*** (moving cargo onto a carrier), and **Buying** or **Unloading *Cargo* from *Carrier***.
 - ***Cargo* from** or **to *Station* - *System*** for everything else.
 
-Filling a carrier's fuel tank with tritium is never a trip (the [Depots](#depots) page has it), and neither is taking cargo off a carrier and putting it back on the same carrier.
+Filling a carrier's fuel tank with tritium is never a trip (the [Depots](#depots) page has it), and neither is cargo handed in for a mission (the [Missions](#missions) page has it) or taking cargo off a carrier and putting it back on the same carrier.
 
 ### Current Projects
 
