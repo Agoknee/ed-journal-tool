@@ -1,3 +1,4 @@
+import CopyableText from '../../components/CopyableText.jsx';
 import DataTable from '../../components/DataTable.jsx';
 import FilterBar from '../../components/FilterBar.jsx';
 import { Badge, Section } from '../../components/ui.jsx';
@@ -30,7 +31,7 @@ export function CarrierHistorySection({ commanderFilter }) {
           { key: 'timestamp', label: 'Time', sortKey: 'timestamp', render: (jump) => formatDateTime(jump.timestamp) },
           { key: 'carrier_name', label: 'Carrier', render: (jump) => `${jump.carrier_name ?? '—'} (${jump.callsign ?? '?'})` },
           { key: 'jump_event', label: 'Event', render: (jump) => <Badge tone={{ requested: 'info', cancelled: 'warning', arrived: 'live' }[jump.jump_event]}>{jump.jump_event}</Badge> },
-          { key: 'star_system', label: 'System', render: (jump) => formatSystemName(jump.body ?? jump.star_system) ?? '—' },
+          { key: 'star_system', label: 'System', render: renderJumpSystem },
           { key: 'departure_time', label: 'Departure', render: (jump) => formatDateTime(jump.departure_time) },
           { key: 'commander_name', label: 'By' },
         ]}
@@ -75,6 +76,16 @@ export function CarrierHistorySection({ commanderFilter }) {
 }
 
 const ORDER_ACTION_TONES = { set: 'live', changed: 'info', cancelled: 'warning' };
+
+/**
+ * Where a jump went: the body when it's known, the system otherwise. A click copies the system's
+ * full name, which is what the galaxy map and route planners search for.
+ */
+function renderJumpSystem(jump) {
+  const shownName = formatSystemName(jump.body ?? jump.star_system);
+  if (!shownName) return '—';
+  return jump.star_system ? <CopyableText copyText={jump.star_system}>{shownName}</CopyableText> : shownName;
+}
 
 /** A quantity or price, with what it was before for a change that altered it ("21,276 → 25,000"). */
 function renderOrderChange(order, field, format) {
