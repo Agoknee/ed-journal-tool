@@ -91,25 +91,34 @@ test('hauling: Booze Cruise prep is named for the cruise it came before, and lin
   });
 });
 
-test('hauling: a cruise is its carriers arriving in N0-N2, and tritium to any carriers is its prep', async () => {
+test('hauling: a cruise is its carriers arriving in N0-N2, and tritium to carriers where the fleet loads is its prep', async () => {
   const loadingSystem = 'Col 285 Sector YF-D c13-18';
   const kawasaki = { MarketID: 3900000001, StationName: 'Kawasaki Horizons', StationType: 'Dodec', StarSystem: loadingSystem };
+  const pirateSteves = { MarketID: 3900000002, StationName: 'Pirate Steve\'s Stash', StationType: 'Dodec', StarSystem: loadingSystem };
   // Carriers without a PTN tag: the cruise's fleet isn't only PTN's.
   const fleet = (index) => ({ ...ptnCarrier(20 + index, loadingSystem), StationName: `NC${index}-00B` });
   const carrierJump = (minute, day) => event('CarrierJump', { Docked: true, StationName: 'NC0-00B', StationType: 'FleetCarrier', MarketID: fleet(0).MarketID, StarSystem: 'HIP 58832' }, at(minute, day));
+  // A PTN carrier's depot filled somewhere else: not prep.
+  const elsewhere = { ...ptnCarrier(40, 'LHS 2441'), StationName: 'BHT-G5Q' };
+  const homeStation = { MarketID: 3900000003, StationName: 'Home Port', StationType: 'Coriolis', StarSystem: 'Talta' };
   await withJournal([
+    // Wine loaded onto the fleet makes Col 285 Sector YF-D c13-18 a loading system.
+    ...trips({ from: pirateSteves, to: fleet, type: 'wine', count: 700, tripCount: 3, day: 2 }),
     ...trips({ from: kawasaki, to: fleet, type: 'tritium', count: 700, tripCount: 4, day: 3 }),
+    ...trips({ from: homeStation, to: elsewhere, type: 'tritium', count: 700, tripCount: 3, day: 4 }),
     // The cruise: carriers arrive on the 10th and 11th; a few more arrivals a week later are carriers moving about.
     ...[0, 30, 60].map((minute) => carrierJump(minute, 10)),
     ...[0, 30].map((minute) => carrierJump(minute, 11)),
     ...[0, 10, 20, 30, 40].map((minute) => carrierJump(minute, 18)),
   ], async (getProjects) => {
     const projects = await getProjects();
-    assert.equal(projects.length, 1);
-    const [prep] = projects;
-    assert.equal(prep.kind, 'booze_cruise_prep');
-    assert.equal(prep.hub.name, 'Kawasaki Horizons');
+    const preps = projects.filter((project) => project.kind === 'booze_cruise_prep');
+    assert.equal(preps.length, 1, 'the wine and the tritium are one prep');
+    const [prep] = preps;
+    assert.equal(prep.totals.trips, 7);
     assert.equal(prep.cruiseAt, at(0, 10));
+    const depotFill = projects.find((project) => project.kind !== 'booze_cruise_prep');
+    assert.equal(depotFill.title, 'Trade Orders: Tritium to BHT-G5Q', 'a PTN carrier filled elsewhere isn’t prep');
     assert.equal(prep.relatedKey, null, 'no wine was unloaded, so the cruise has no project');
   });
 });

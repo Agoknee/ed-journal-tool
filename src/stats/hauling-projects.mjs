@@ -55,11 +55,8 @@ const CRUISE_ARRIVAL_GAP_MS = 4 * DAY_MS;
 const MINIMUM_CRUISE_ARRIVALS = 5;
 /** Cruises have been three weeks to two months apart; arrivals sooner after one are carriers moving about. */
 const MINIMUM_DAYS_BETWEEN_CRUISES_MS = 14 * DAY_MS;
-/** Wine or tritium carried to or from this many different carriers is Booze Cruise prep. */
-const MINIMUM_PREP_CARRIERS = 3;
 const BOOZE_CRUISE_COMMODITY = 'wine';
 const BOOZE_CRUISE_FUEL_COMMODITY = 'tritium';
-const PTN_CARRIER_PATTERN = /\bP\.?\s?T\.?\s?N\b/i;
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /**
@@ -113,6 +110,8 @@ function buildStops(moves, describeMarket) {
         marketId: move.marketId,
         isLoad: Boolean(move.isLoad),
         market: describeMarket(move),
+        // Where it was then: carriers move, so the directory's system is only where it is now.
+        starSystem: move.starSystem ?? null,
         startMs: Date.parse(move.timestamp),
         endMs: Date.parse(move.timestamp),
         tonnes: 0,
@@ -288,6 +287,7 @@ function nameFoundProjects(projects, depots, cruiseArrivalTimes) {
     else cruises.push({ startMs: project.startMs, endMs: project.lastActivityMs, project });
   }
   cruises.sort((first, second) => first.startMs - second.startMs);
+  const loadingSystems = findLoadingSystems(projects);
 
   for (const project of projects) {
     if (project.kind) continue;
@@ -306,7 +306,7 @@ function nameFoundProjects(projects, depots, cruiseArrivalTimes) {
       }
     }
 
-    if (isBoozeCruisePrep(project)) {
+    if (isBoozeCruisePrep(project, loadingSystems)) {
       project.kind = 'booze_cruise_prep';
       continue;
     }
@@ -404,18 +404,37 @@ function findCruises(arrivalTimes) {
   return cruises;
 }
 
+/** Wine bought at a station and sold to carriers: loading the cruise's fleet. */
+function isWineLoading(project) {
+  return getMainCommodity(project) === BOOZE_CRUISE_COMMODITY && project.hubIsLoad && !project.hub.isCarrier
+    && getOtherEnds(project).some((market) => market.isCarrier);
+}
+
 /**
- * Booze Cruise prep: wine bought at a station and sold to carriers, or wine and tritium carried to
- * or from carriers (the cruise's carriers need the tritium to get there): several of them, as the
- * cruise's fleet is (PTN's own and many others, PTN-tagged or not), or one of PTN's.
+ * The systems the cruise's fleet is loaded in (Gali; Col 285 Sector YF-D c13-18 since 2026): where
+ * wine was bought at a station and sold to carriers.
  */
-function isBoozeCruisePrep(project) {
-  const otherEnds = getOtherEnds(project);
-  const mainCommodity = getMainCommodity(project);
-  if (mainCommodity === BOOZE_CRUISE_COMMODITY && project.hubIsLoad && !project.hub.isCarrier && otherEnds.some((market) => market.isCarrier)) return true;
+function findLoadingSystems(projects) {
+  const systems = new Set();
+  for (const project of projects) {
+    if (!project.kind && isWineLoading(project)) {
+      for (const trip of project.trips) if (trip.source?.starSystem) systems.add(trip.source.starSystem);
+    }
+  }
+  return systems;
+}
+
+/**
+ * Booze Cruise prep: loading wine, or wine and tritium carried to or from carriers in a system the
+ * fleet is loaded in (the carriers need the tritium to get to N0), for most of its trips. Neither a
+ * PTN tag nor how many carriers says it: the fleet is PTN's own and many others, and tritium taken
+ * to one carrier's depot elsewhere is just a depot fill.
+ */
+function isBoozeCruisePrep(project, loadingSystems) {
+  if (isWineLoading(project)) return true;
   if (!isOnlyCommodities(project, [BOOZE_CRUISE_COMMODITY, BOOZE_CRUISE_FUEL_COMMODITY])) return false;
-  const carriers = [project.hub, ...otherEnds].filter((market) => market.isCarrier);
-  return carriers.length >= MINIMUM_PREP_CARRIERS || carriers.some((market) => PTN_CARRIER_PATTERN.test(market.carrierName ?? market.name ?? ''));
+  const isAtFleet = (trip) => [trip.source, trip.destination].some((stop) => stop?.market.isCarrier && loadingSystems.has(stop.starSystem));
+  return project.trips.filter(isAtFleet).length * 2 > project.trips.length;
 }
 
 /** Whether nearly everything carried (all but a tenth) is these commodities. */
