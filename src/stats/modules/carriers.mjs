@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { runInTransaction } from '../../database/database.mjs';
-import { getCommodityDisplayName } from '../commodity-names.mjs';
+import { readLatestCarrierSnapshots } from '../../journals/carrier-snapshots.mjs';
+import { getCommodityDisplayName, getCommodityKey } from '../commodity-names.mjs';
 import { defineStatModule } from '../define-stat-module.mjs';
 import {
   SqlFilter, addStandardFilters, getCommanderIdFilter, getOrderByClause, getPagination, parseJsonColumns, runPaginatedQuery,
@@ -44,19 +45,23 @@ export default defineStatModule({
   name: 'carriers',
   title: 'Carriers',
   description: 'Fleet carrier and squadron carrier details: location, jumps, finances, crew services and trade orders.',
-  version: 8,
+  version: 9,
   dependsOn: ['markets', 'commanders'],
   events: [
     'CarrierStats', 'CarrierBuy', 'CarrierLocation', 'CarrierJumpRequest', 'CarrierJumpCancelled', 'CarrierJump',
     'CarrierFinance', 'CarrierBankTransfer', 'CarrierCrewServices', 'CarrierDepositFuel', 'CarrierNameChange',
     'CarrierDockingPermission', 'CarrierTradeOrder', 'CarrierDecommission', 'CarrierCancelDecommission',
     'SquadronStartup', ...SQUADRON_CHANGE_EVENTS, ...BODY_NAME_EVENTS,
+    // Nothing is built from it here, but a carrier market opened saves a snapshot (carrier-snapshots.mjs)
+    // that changes what's left on its orders, so the dashboard should refresh.
+    'Market',
   ],
   ownedObjects: [
     { type: 'table', name: 'carriers' },
     { type: 'table', name: 'carrier_commanders' },
     { type: 'table', name: 'carrier_jump_history' },
     { type: 'table', name: 'carrier_transactions' },
+    { type: 'table', name: 'carrier_order_history' },
     { type: 'table', name: 'carrier_body_names' },
   ],
   schemaSql: `
@@ -125,6 +130,25 @@ export default defineStatModule({
     );
     CREATE INDEX IF NOT EXISTS idx_carrier_transactions_carrier ON carrier_transactions(carrier_id, timestamp);
 
+    -- Every trade order set, changed or cancelled (CarrierTradeOrder), with what a change replaced.
+    CREATE TABLE IF NOT EXISTS carrier_order_history (
+      id                   INTEGER PRIMARY KEY,
+      carrier_id           INTEGER NOT NULL,
+      commander_id         INTEGER NOT NULL,
+      timestamp            TEXT NOT NULL,
+      action               TEXT NOT NULL,   -- set | changed | cancelled (the order cancelled, as it was)
+      commodity            TEXT,
+      commodity_name       TEXT,
+      order_type           TEXT,            -- buy | sell; NULL for a cancel of an order these journals never saw set
+      quantity             INTEGER,
+      price                INTEGER,
+      is_black_market      INTEGER NOT NULL DEFAULT 0,
+      previous_order_type  TEXT,            -- changed: the order it replaced
+      previous_quantity    INTEGER,
+      previous_price       INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS idx_carrier_order_history_carrier ON carrier_order_history(carrier_id, timestamp);
+
     CREATE TABLE IF NOT EXISTS carrier_body_names (
       system_address  INTEGER NOT NULL,
       body_id         INTEGER NOT NULL,
@@ -155,6 +179,12 @@ export default defineStatModule({
     const insertTransaction = database.prepare(`
       INSERT INTO carrier_transactions (carrier_id, commander_id, timestamp, transaction_type, amount, carrier_balance, player_balance)
       VALUES (?, ?, ?, ?, ?, ?, ?)
+    `);
+    const insertOrderHistory = database.prepare(`
+      INSERT INTO carrier_order_history (carrier_id, commander_id, timestamp, action, commodity, commodity_name, order_type, quantity, price,
+        is_black_market, previous_order_type, previous_quantity, previous_price)
+      VALUES (:carrierId, :commanderId, :timestamp, :action, :commodity, :commodityName, :orderType, :quantity, :price,
+        :isBlackMarket, :previousOrderType, :previousQuantity, :previousPrice)
     `);
 
     /** Updates the given columns of a carrier row. Column names come from this module only. */
@@ -343,6 +373,26 @@ export default defineStatModule({
         case 'CarrierTradeOrder':
           updateJsonColumn(carrierRow, 'trade_orders', timestamp, (tradeOrders) => {
             const commodityKey = data.Commodity;
+            const previousOrder = tradeOrders[commodityKey] ?? null;
+            // Each order event is kept, with what it replaced: the order list only holds the latest.
+            const recordedOrder = data.CancelTrade ? previousOrder : {
+              orderType: data.PurchaseOrder !== undefined ? 'buy' : 'sell',
+              quantity: data.PurchaseOrder ?? data.SaleOrder ?? 0,
+              price: data.Price ?? null,
+            };
+            insertOrderHistory.run({
+              carrierId, commanderId, timestamp,
+              action: data.CancelTrade ? 'cancelled' : previousOrder ? 'changed' : 'set',
+              commodity: commodityKey ?? null,
+              commodityName: getCommodityDisplayName(data.Commodity_Localised, data.Commodity) || previousOrder?.commodity || null,
+              orderType: recordedOrder?.orderType ?? null,
+              quantity: recordedOrder?.quantity ?? null,
+              price: recordedOrder?.price ?? null,
+              isBlackMarket: Number(Boolean(data.BlackMarket)),
+              previousOrderType: !data.CancelTrade ? previousOrder?.orderType ?? null : null,
+              previousQuantity: !data.CancelTrade ? previousOrder?.quantity ?? null : null,
+              previousPrice: !data.CancelTrade ? previousOrder?.price ?? null : null,
+            });
             if (data.CancelTrade) {
               const { [commodityKey]: cancelledOrder, ...remainingOrders } = tradeOrders;
               return remainingOrders;
@@ -400,6 +450,7 @@ export default defineStatModule({
         FROM carrier_commanders AS links JOIN commanders ON commanders.id = links.commander_id
       `).all();
       const selectBodyName = database.prepare('SELECT body_name FROM carrier_body_names WHERE system_address = ? AND body_id = ?');
+      const snapshots = readLatestCarrierSnapshots(database);
       // CarrierLocation and some jump requests only give a body id; look up its name from other events.
       const withBodyName = (location) => (location && !location.body && location.systemAddress != null && location.bodyId != null
         ? { ...location, body: selectBodyName.get(location.systemAddress, location.bodyId)?.body_name ?? null }
@@ -410,6 +461,8 @@ export default defineStatModule({
           ...carrierRow,
           body: carrierRow.body ?? lookedUpBodyName ?? null,
           pending_jump: withBodyName(carrierRow.pending_jump),
+          trade_orders: addOrderProgress(carrierRow.trade_orders, snapshots.get(carrierRow.carrier_id)),
+          market_seen_at: snapshots.get(carrierRow.carrier_id)?.takenAt ?? null,
         }))
         .map((carrier) => ({
           ...carrier,
@@ -562,9 +615,61 @@ export default defineStatModule({
       }));
     });
 
+    // GET /api/stats/carriers/orders?carrier=&commander=&period=&search=&limit=&offset=
+    // Every trade order set, changed or cancelled, for the carriers a commander has (like the jumps).
+    router.get('/orders', (request, response) => {
+      const sqlFilter = addStandardFilters(new SqlFilter(), request.query, {
+        timestampColumn: 'history.timestamp',
+        searchColumns: ['history.commodity_name', 'carriers.name', 'carriers.callsign', 'directory.carrier_name', 'directory.callsign'],
+      });
+      if (request.query.carrier) sqlFilter.add('history.carrier_id = ?', Number(request.query.carrier));
+      const commanderIdFilter = getCommanderIdFilter(request.query);
+      if (commanderIdFilter !== null) {
+        sqlFilter.add('history.carrier_id IN (SELECT carrier_id FROM carrier_commanders WHERE commander_id = ?)', commanderIdFilter);
+      }
+
+      response.json(runPaginatedQuery(database, {
+        selectSql: `
+          SELECT history.*, COALESCE(carriers.name, directory.carrier_name) AS carrier_name, COALESCE(carriers.callsign, directory.callsign) AS callsign, commanders.name AS commander_name
+          FROM carrier_order_history AS history
+          LEFT JOIN carriers ON carriers.carrier_id = history.carrier_id
+          LEFT JOIN market_directory AS directory ON directory.market_id = history.carrier_id
+          LEFT JOIN commanders ON commanders.id = history.commander_id
+        `,
+        sqlFilter,
+        // Ties (several orders set in one second) keep the order they were logged in.
+        orderByClause: `${getOrderByClause(request.query, {
+          timestamp: 'history.timestamp', quantity: 'history.quantity', price: 'history.price', commodity: 'history.commodity_name COLLATE NOCASE',
+        }, 'timestamp')}, history.id DESC`,
+        pagination: getPagination(request.query),
+      }));
+    });
+
     return router;
   },
 });
+
+/**
+ * Trade orders with what the carrier's newest snapshot says is left on them. An order's quantity is
+ * what it was set to: the journal never logs other players filling it. A snapshot taken after the
+ * order was set gives what's left (a sell order's stock, a buy order's demand). A carrier's market
+ * lists every open order, even a sell order sold out (the game keeps those open, at 0), so an order
+ * it doesn't list is gone: a filled buy order is removed by the game without a journal entry.
+ * @param {Record<string, object>} tradeOrders  by commodity
+ * @param {{ takenAt: string, commodities: object[] } | undefined} snapshot
+ */
+export function addOrderProgress(tradeOrders, snapshot) {
+  const orders = {};
+  for (const [commodityKey, order] of Object.entries(tradeOrders ?? {})) {
+    if (!snapshot || snapshot.takenAt < order.updatedAt) {
+      orders[commodityKey] = { ...order, left: null, leftAt: null };
+      continue;
+    }
+    const listed = snapshot.commodities.find((commodity) => commodity.commodity === getCommodityKey(commodityKey));
+    if (listed) orders[commodityKey] = { ...order, left: order.orderType === 'buy' ? listed.demand : listed.stock, leftAt: snapshot.takenAt };
+  }
+  return orders;
+}
 
 function joinNotes(existingNote, addedNote) {
   if (!existingNote || existingNote === addedNote) return addedNote;
@@ -600,7 +705,7 @@ function applyCrewOperation(crewService, { Operation: operation, CrewName: crewN
 }
 
 /** If a requested jump's departure time has passed, the carrier is most likely at the destination. */
-function getEffectiveLocation(carrier) {
+export function getEffectiveLocation(carrier) {
   const pendingJump = carrier.pending_jump;
   const hasDeparted = pendingJump?.departureTime && Date.parse(pendingJump.departureTime) <= Date.now();
   if (hasDeparted) {

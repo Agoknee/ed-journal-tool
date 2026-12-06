@@ -94,6 +94,7 @@ export function getDatabaseStats(database, databasePath) {
     lastEntryAt: lastEntry?.timestamp ?? null,
     noteCount: single('SELECT (SELECT COUNT(*) FROM carrier_notes) + (SELECT COUNT(*) FROM commander_notes) AS count').count,
     bgsAdjustmentCount: single('SELECT COUNT(*) AS count FROM bgs_adjustments').count,
+    carrierSnapshotCount: single('SELECT COUNT(*) AS count FROM carrier_snapshots').count,
     tickCount: single('SELECT COUNT(*) AS count FROM bgs_ticks').count,
     resetCopies: listResetCopies(databasePath),
     disk: getDiskSpace(databasePath),

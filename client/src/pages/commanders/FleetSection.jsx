@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { copyToClipboard } from '../../clipboard.js';
+import CopyableSystem from '../../components/CopyableSystem.jsx';
 import DataTable from '../../components/DataTable.jsx';
 import { Badge, LoadingState, Section, StatCard, StatGrid } from '../../components/ui.jsx';
 import { useApi } from '../../hooks/use-api.js';
@@ -158,7 +159,12 @@ export default function FleetSection({ commanderId, picker, focusRequest }) {
               </div>
 
               <h3 className="subheading">Stored modules</h3>
-              {storedModuleList.updatedAt && <p className="muted small">As of {formatDateTime(storedModuleList.updatedAt)} (updated when you visit outfitting)</p>}
+              {storedModuleList.updatedAt && (
+                <p className="muted small">
+                  Listed {formatDateTime(storedModuleList.updatedAt)} (when you last visited outfitting)
+                  {storedModuleList.changedAt && <>, with modules stored, retrieved, sold and transferred since then, up to {formatDateTime(storedModuleList.changedAt)}</>}
+                </p>
+              )}
               <DataTable
                 tableId="commanders.storedModules"
                 rowKey="key"
@@ -179,7 +185,7 @@ export default function FleetSection({ commanderId, picker, focusRequest }) {
                       )
                       : '—'),
                   },
-                  { key: 'starSystem', label: 'Location', render: (item) => (item.inTransit ? 'In transit' : formatSystemName(item.starSystem) ?? '—') },
+                  { key: 'starSystem', label: 'Location', wrap: true, render: renderStorageLocation },
                   { key: 'value', label: 'Value', align: 'right', render: (item) => formatCredits(item.value) },
                 ]}
               />
@@ -191,11 +197,35 @@ export default function FleetSection({ commanderId, picker, focusRequest }) {
   );
 }
 
+/**
+ * Where a stored module is: the station or carrier, with its system underneath (a click copies the
+ * system). One being transferred shows where it's going and when it gets there.
+ */
+function renderStorageLocation(item) {
+  const station = item.stationName;
+  const system = item.starSystem ? <CopyableSystem starSystem={item.starSystem} /> : null;
+  const place = station && system
+    ? <>{station}<div className="muted small">{system}</div></>
+    : station ?? system ?? '—';
+  if (!item.inTransit) return place;
+  // Sent for before the journals began (or before the last listing): where to isn't logged.
+  if (!item.arrivesAt) return 'In transit';
+  return (
+    <>
+      <span title={`Arrives ${formatDateTime(item.arrivesAt)}`}>In transit, arrives {formatRelativeTime(item.arrivesAt)}</span>
+      {(item.starSystem || item.stationName) && <div className="muted small">to {item.stationName ?? system}{item.stationName && system && <> · {system}</>}</div>}
+    </>
+  );
+}
+
+/** Where a ship is: its system, with the station or carrier on hover. (A click opens the ship, so it doesn't copy.) */
 function renderShipLocation(ship) {
   if (ship.isCurrent) return 'With you';
   if (ship.isSold) return ship.soldAt ? `Gone since ${formatDateTime(ship.soldAt)}` : '—';
-  const place = [ship.location.stationName, formatSystemName(ship.location.starSystem)].filter(Boolean).join(', ');
-  return ship.location.isInTransit ? `In transit to ${place || 'you'}` : place || '—';
+  const { starSystem, stationName, isInTransit } = ship.location;
+  const place = formatSystemName(starSystem) ?? stationName;
+  const text = isInTransit ? `In transit to ${place ?? 'you'}` : place ?? '—';
+  return stationName && starSystem ? <span title={`${isInTransit ? 'Going to' : 'At'} ${stationName}`}>{text}</span> : text;
 }
 
 // Core internals in the outfitting screen's order, with short codes for the slot column.

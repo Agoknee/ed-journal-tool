@@ -10,7 +10,34 @@ const THARGOID_NAMES = {
   glaive: 'Glaive Hunter', scythe: 'Scythe Hunter',
   cyclops: 'Cyclops Interceptor', basilisk: 'Basilisk Interceptor', medusa: 'Medusa Interceptor', hydra: 'Hydra Interceptor',
   orthrus: 'Orthrus', revenant: 'Revenant', banshee: 'Banshee',
+  // A Thargoid kill bond whose reward matches no known variant.
+  thargoid: 'Thargoid (unidentified)',
 };
+
+/**
+ * Thargoid variants by their Pilots' Federation kill bond. FactionKillBond doesn't name the ship,
+ * but each variant pays a fixed amount. Only amounts known to belong to one variant are listed:
+ * Update 18.06 (2024) set the Cyclops, Basilisk and Medusa at 8M, 24M and 40M (from 6.5M, 20M and
+ * 34M), and real AX conflict zone journals show only 80k and 60M besides, for Scouts and Hydras. The Orthrus
+ * was lowered in the same update to an amount not found, so any other amount is "unidentified".
+ */
+const THARGOID_BONDS = new Map([
+  [80_000, 'scout'],
+  [6_500_000, 'cyclops'], [8_000_000, 'cyclops'],
+  [20_000_000, 'basilisk'], [24_000_000, 'basilisk'],
+  [34_000_000, 'medusa'], [40_000_000, 'medusa'],
+  [60_000_000, 'hydra'],
+]);
+
+/** Whether a bond's victim faction ("$faction_Thargoid;" or "Thargoids") is the Thargoids. */
+export function isThargoidFaction(faction) {
+  return /^(\$faction_)?thargoids?;?$/i.test(String(faction ?? '').trim());
+}
+
+/** The Thargoid variant a kill bond's reward was for ("cyclops"), or "thargoid" when it's not known. */
+export function getThargoidFromBond(reward) {
+  return THARGOID_BONDS.get(reward) ?? 'thargoid';
+}
 
 /** Stations, carriers and other structures whose defences can kill a ship. */
 const STRUCTURE_PATTERNS = [

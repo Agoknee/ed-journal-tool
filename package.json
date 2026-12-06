@@ -1,6 +1,6 @@
 {
   "name": "ed-journal-tool",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "description": "Monitors Elite Dangerous journal files, stores them in SQLite and serves stats through an API and React dashboard.",
   "type": "module",
   "private": true,
@@ -15,6 +15,7 @@
   "scripts": {
     "test": "node --test test/",
     "lint": "node client/node_modules/oxlint/bin/oxlint -c .oxlintrc.json src test && npm run lint --prefix client",
+    "screenshots": "node scripts/user-guide-screenshots/take-screenshots.mjs",
     "start": "node scripts/restart-dev-server.mjs --fresh-copy",
     "start:built": "node scripts/restart-dev-server.mjs --fresh-copy --no-dev-client",
     "restart": "node scripts/restart-dev-server.mjs",
@@ -42,6 +43,7 @@
     "ajv-draft-04": "^1.0.0",
     "ajv-formats": "^3.0.1",
     "esbuild": "^0.28.2",
+    "playwright-core": "^1.65.1",
     "resedit": "^3.1.1"
   },
   "pkg": {

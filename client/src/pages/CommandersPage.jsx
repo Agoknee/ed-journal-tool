@@ -181,7 +181,8 @@ function CommanderCard({ profile, location, onShowShip, onShowCredits }) {
           </div>
         </div>
         <div className="badge-row commander-card-badges">
-          {/* One or the other: there isn't room for both. The Reporting button says Online in its tooltip. */}
+          {/* One or the other: there isn't room for both. The Reporting button says Online in its tooltip
+              (and is hidden while offline unless reporting needs attention). */}
           {isOnline && !showsReporting && <Badge tone="live">Online</Badge>}
           <ReportingStatusButton commanderId={profile.id} isOnline={isOnline} />
           {currentShip && (
@@ -198,7 +199,10 @@ function CommanderCard({ profile, location, onShowShip, onShowCredits }) {
         location?.is_docked
           ? {
             label: 'Docked at',
-            value: `${location.station_name ?? '—'}${location.station_type ? ` (${location.station_type})` : ''}`,
+            // A carrier with a known name reads "Name (CALLSIGN)"; anything else "Name (StationType)".
+            value: location.carrier_name
+              ? `${location.carrier_name} (${location.station_name})`
+              : `${location.station_name ?? '—'}${location.station_type ? ` (${location.station_type})` : ''}`,
             copyText: location.station_name,
           }
           : location?.body && { label: 'Near', value: location.body, copyText: location.body },

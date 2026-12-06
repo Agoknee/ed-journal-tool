@@ -1,0 +1,178 @@
+/**
+ * The user guide's screenshots: which page, and what to scroll to or open first. A shot's name is its
+ * file name (docs/user-guide/images/<name>.png). Nothing here changes data: shots only open panels and
+ * dialogs (never saving them) and run a read-only SQL query.
+ */
+export const viewport = { width: 1600, height: 1000 };
+const PHONE_VIEWPORT = { width: 390, height: 844 };
+
+/** Scrolls the page so the element is offsetPx below the top of the window (its function runs in the browser). */
+async function scrollLocatorToTop(locator, offsetPx) {
+  await locator.waitFor({ timeout: 10000 });
+  await locator.evaluate((element, offset) => {
+    globalThis.scrollTo(0, element.getBoundingClientRect().top + globalThis.scrollY - offset);
+  }, offsetPx);
+}
+
+/** A sub-section (the ids the sidebar's sub-links use) at the top of the window. */
+const scrollToSection = (targetId, offsetPx = 8) => (page) => scrollLocatorToTop(page.locator(`#${targetId}`), offsetPx);
+const scrollToSelector = (selector, offsetPx) => (page) => scrollLocatorToTop(page.locator(selector).first(), offsetPx);
+const scrollToText = (text, offsetPx) => (page) => scrollLocatorToTop(page.getByText(text, { exact: true }).first(), offsetPx);
+
+/** BGS activity for the last 30 days: the current tick is often empty. */
+async function showLastThirtyDaysOfBgs(page) {
+  await page.locator('select').filter({ has: page.locator('option', { hasText: 'Last 30 Days' }) }).first().selectOption({ label: 'Last 30 Days' });
+}
+
+/**
+ * The carrier whose trade orders are shown: the simulated session's (simulated-session.mjs), which has
+ * orders in every state whatever the database holds: sold out but still open, partly filled, and set
+ * since the last market visit.
+ */
+const TRADE_ORDERS_CARRIER = 'BENDING BARGAINS';
+
+/** The galaxy map shot's commander (as the screenshots name them), and how many steps closer it flies. */
+const GALAXY_MAP_COMMANDER = 'CMDR FRY III';
+const GALAXY_MAP_ZOOM_STEPS = 3;
+
+const section = (name, page, targetId, extra = {}) => ({ name, page, action: targetId ? scrollToSection(targetId) : undefined, ...extra });
+
+export const shots = [
+  section('dashboard', 'commanders'),
+  { name: 'commander-reporting', page: 'commanders', action: async (page) => {
+    await page.locator('.reporting-status-button').first().click();
+  } },
+  section('fleet', 'commanders', 'commanders-fleet'),
+  { name: 'ship-loadout', page: 'commanders', action: async (page) => {
+    await scrollToText('Open in EDSY', 140)(page);
+    await page.getByText('Power Plant', { exact: true }).first().click();
+  } },
+  { name: 'route-dialog', page: 'commanders', action: async (page) => {
+    await scrollToSection('commanders-fleet')(page);
+    await page.locator('[aria-label^="Plot a route for"]').first().click();
+  } },
+  section('inventory', 'commanders', 'commanders-inventory'),
+  section('ranks', 'commanders', 'commanders-ranks'),
+  section('credits', 'commanders', 'commanders-credits'),
+  section('engineers', 'commanders', 'commanders-engineers'),
+
+  section('carriers', 'carriers'),
+  section('carrier-cards', 'carriers', 'carrier-details'),
+  { name: 'carrier-trade-orders', page: 'carriers', isSimulated: true, action: async (page) => {
+    const card = page.locator('.carrier-card', { has: page.locator('h3', { hasText: TRADE_ORDERS_CARRIER }) }).first();
+    const summary = card.locator('summary', { hasText: 'Trade Order' });
+    await summary.click();
+    await page.waitForTimeout(500);
+    // The card's lower half, so the services above the orders show too.
+    await scrollLocatorToTop(summary, 320);
+  } },
+  section('carrier-jumps', 'carriers', 'carrier-jump-history'),
+  section('carrier-bank', 'carriers', 'carrier-bank-history'),
+  section('carrier-orders', 'carriers', 'carrier-order-history'),
+
+  section('travel', 'travel'),
+  section('travel-history', 'travel', 'travel-history'),
+  // Before the galaxy map: the dashboard remembers the map being open.
+  { name: 'table-settings', page: 'travel', action: async (page) => {
+    await scrollToSection('travel-history')(page);
+    await page.locator('#travel-history').locator('xpath=following::button[@aria-label="Table settings"][1]').click();
+  } },
+  // Zoomed in on a commander, close enough to see trails but with other commanders still in view:
+  // double-clicking a commander's label flies the camera a step closer to them.
+  { name: 'galaxy-map', page: 'travel', settle: 6000, action: async (page) => {
+    await page.getByRole('button', { name: 'Show Galaxy Map' }).click();
+    await page.waitForTimeout(500);
+    await scrollToSelector('.galaxy-map', 60)(page);
+    await page.waitForTimeout(6000);
+    for (let step = 0; step < GALAXY_MAP_ZOOM_STEPS; step += 1) {
+      const label = page.locator('.galaxy-label-commander', { hasText: GALAXY_MAP_COMMANDER });
+      const bounds = await label.boundingBox();
+      if (!bounds) throw new Error(`no map label for ${GALAXY_MAP_COMMANDER}`);
+      await page.mouse.dblclick(bounds.x + 4, bounds.y + bounds.height / 2);
+      await page.waitForTimeout(2500);
+    }
+    // Off the map, or the star under the pointer shows its tooltip.
+    await page.mouse.move(5, 5);
+  } },
+
+  section('trade', 'trade'),
+  section('trade-markets', 'trade', 'trade-markets'),
+
+  section('depots', 'depots'),
+
+  { name: 'bgs', page: 'bgs', settle: 2500, action: showLastThirtyDaysOfBgs },
+  { name: 'bgs-system', page: 'bgs', settle: 2500, action: async (page) => {
+    await showLastThirtyDaysOfBgs(page);
+    await page.waitForTimeout(2000);
+    await page.mouse.wheel(0, 420);
+  } },
+  // A faction row's edit button opens the Add Activity dialog filled in, with its tracked totals. It
+  // only works within one tick, so the last finished tick is picked (its Show Activity button).
+  { name: 'bgs-edit-activity', page: 'bgs', action: async (page) => {
+    await page.getByRole('button', { name: 'Show Activity' }).first().click();
+    await page.waitForTimeout(2000);
+    await page.locator('button.icon-button[aria-label$=" activity"]:not([disabled])').first().click();
+  } },
+  // Scrolled to the bottom, so the tick history above shows too.
+  section('bgs-adjustments', 'bgs', 'bgs-adjustments'),
+
+  section('missions', 'missions'),
+  section('massacre', 'missions', 'missions-massacre'),
+  section('missions-history', 'missions', 'missions-history'),
+  // From the simulated session (simulated-session.mjs): only shown while someone is playing.
+  section('combat-panel', 'missions', 'missions-massacre', { isSimulated: true, settle: 4000 }),
+  { name: 'cargo-missions', page: 'missions', isSimulated: true, action: async (page) => {
+    await scrollToSection('missions-cargo')(page);
+    await page.getByText('Include Delivery and Source Missions').click();
+  } },
+
+  section('combat', 'combat'),
+  section('combat-heatmap', 'combat', 'combat-heatmap'),
+  section('combat-sessions', 'combat', 'combat-sessions'),
+  // One AX conflict zone session chosen: the whole page narrowed to it.
+  { name: 'combat-session', page: 'combat', settle: 2500, action: async (page) => {
+    await scrollToSection('combat-sessions')(page);
+    await page.getByLabel('All Places').selectOption('ax_conflict_zone');
+    await page.waitForTimeout(1500);
+    await page.getByTitle('Show only this session on the whole page').first().click();
+    await page.waitForTimeout(1500);
+    await page.evaluate(() => globalThis.scrollTo(0, 0));
+    // Off the charts, or the one under the pointer shows its tooltip.
+    await page.mouse.move(5, 5);
+  } },
+  section('combat-kills', 'combat', 'combat-kills'),
+  section('combat-deaths', 'combat', 'combat-deaths'),
+  section('combat-victims', 'combat', 'combat-victims'),
+
+  section('chat', 'chat'),
+
+  section('settings', 'settings'),
+  section('settings-reporting', 'settings', 'settings-reporting'),
+  section('settings-database', 'settings', 'settings-database'),
+  { name: 'settings-sql', page: 'settings', settle: 2500, action: async (page) => {
+    await scrollToSection('settings-sql')(page);
+    await page.locator('#settings-sql').locator('xpath=ancestor-or-self::*[.//textarea][1]').locator('textarea').first()
+      .fill('SELECT star_class, COUNT(*) AS jumps\nFROM travel_jumps\nGROUP BY star_class\nORDER BY jumps DESC\nLIMIT 8');
+    await page.getByRole('button', { name: 'Run Query' }).click();
+    await page.waitForTimeout(1500);
+    await scrollToSection('settings-sql')(page);
+  } },
+  section('settings-stat-modules', 'settings', 'settings-stat-modules'),
+
+  section('journals', 'journals'),
+  { name: 'journal-files', page: 'journals', action: scrollToText('Journal Files', 20) },
+  { name: 'journal-raw-lines', page: 'journals', settle: 2000, action: async (page) => {
+    await scrollToText('Journal Files', 20)(page);
+    // The newest journal that was read (its status badge says "parsed"): one that wasn't, such as a
+    // game started to the menu and closed, opens as raw lines without the event filter.
+    await page.locator('tr', { hasText: '.log' }).filter({ hasText: 'parsed' }).first().click();
+    await page.waitForTimeout(1500);
+    await scrollToSelector('input[placeholder^="Filter by exact event"]', 110)(page);
+  } },
+
+  { name: 'login', page: 'commanders', isFromAnotherDevice: true, wait: 2500, viewport: { width: 1000, height: 640 } },
+  { name: 'mobile-menu', page: 'combat', viewport: PHONE_VIEWPORT, action: async (page) => {
+    await page.locator('button[aria-label*="menu" i]').first().click();
+  } },
+  { name: 'mobile-missions', page: 'missions', viewport: PHONE_VIEWPORT },
+];

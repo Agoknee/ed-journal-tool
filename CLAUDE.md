@@ -27,7 +27,7 @@ The client hot-reloads; server changes need the server restarted (`npm run resta
 
 - **Never write to journal files** (the game's). EDJT only ever reads them.
 - **Never change the real database** (`%LOCALAPPDATA%\edjt\journals.db`, `~/.local/share/edjt` on Linux) to try something. Migrations, resets and anything else that rewrites data get tried on a copy or a scratch database first (tests use temporary ones; `--database` points the app elsewhere, and `LOCALAPPDATA`/`HOME` move the whole data folder).
-- Releases go through pull requests into `main` (see README → Releases). Raise the version (`npm version patch|minor|major --no-git-tag-version`) for a release, or label the PR `no-release`. Don't push unless asked.
+- New work branches off `origin/develop` (`git switch --no-track -c <branch> origin/develop`, so the branch doesn't track `develop`), one piece of work per branch, and its pull request goes into `develop`, never `main`. Only a release goes from `develop` into `main` (see README → Releases); it needs the version raised (`npm version patch|minor|major --no-git-tag-version`) or the `no-release` label. Don't push unless asked.
 - Line endings are LF everywhere (`.gitattributes`, `.editorconfig`).
 
 ## Conventions

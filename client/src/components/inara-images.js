@@ -32,6 +32,11 @@ export function getEngineerImageUrl(imageId) {
   return imageId ? `${INARA_IMAGE_BASE}/engineers/${imageId}.jpg` : null;
 }
 
+/** An engineer's page on Inara, or null: Inara numbers engineers' pages the same as their portraits. */
+export function getEngineerInaraUrl(imageId) {
+  return imageId ? `https://inara.cz/elite/engineer/${imageId}/` : null;
+}
+
 /** Hides an image whose file isn't there (not downloaded yet), rather than showing a broken one. */
 export function hideMissingImage(errorEvent) {
   errorEvent.currentTarget.style.visibility = 'hidden';

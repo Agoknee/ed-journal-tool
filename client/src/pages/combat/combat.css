@@ -4,6 +4,10 @@
 .combat-hull-low { color: var(--color-danger); font-weight: 600; }
 .combat-victims { display: grid; grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); gap: 18px; }
 .combat-victims > section { min-width: 0; }
+/* A table's title with a small filter beside it; the same height with or without one, so tables in a row line up. */
+.combat-share-header { display: flex; align-items: center; gap: 10px; min-height: 26px; margin-bottom: 6px; }
+.combat-share-header .category-table-title { margin: 0; }
+.combat-share-header .select-small { padding: 1px 6px; font-size: 0.8rem; }
 .combat-table-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 10px; }
 .combat-cause { padding: 3px 6px; border: 1px solid transparent; border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer; }
 .combat-cause:hover { border-color: var(--color-border); }
