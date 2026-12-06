@@ -181,7 +181,8 @@ function CommanderCard({ profile, location, onShowShip, onShowCredits }) {
           </div>
         </div>
         <div className="badge-row commander-card-badges">
-          {/* One or the other: there isn't room for both. The Reporting button says Online in its tooltip. */}
+          {/* One or the other: there isn't room for both. The Reporting button says Online in its tooltip
+              (and is hidden while offline unless reporting needs attention). */}
           {isOnline && !showsReporting && <Badge tone="live">Online</Badge>}
           <ReportingStatusButton commanderId={profile.id} isOnline={isOnline} />
           {currentShip && (

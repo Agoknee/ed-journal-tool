@@ -40,7 +40,9 @@ async function changeReporting(path, body) {
 
 /**
  * The reporting button in a commander card's header (a status dot and "Reporting"), opening a
- * panel with what's sent and paused. Nothing shows for a commander without any service turned on.
+ * panel with what's sent and paused. Nothing shows for a commander without any service turned on,
+ * nor for an offline one whose reporting is fine: a green dot there read as the game running. An
+ * offline commander's button stays when it needs attention (paused, a catch-up, a service stopped).
  */
 export function ReportingStatusButton({ commanderId, isOnline = false }) {
   const reportingRequest = useReporting();
@@ -67,6 +69,7 @@ export function ReportingStatusButton({ commanderId, isOnline = false }) {
   const commander = reporting?.commanders.find((candidate) => candidate.id === commanderId);
   if (!commander || enabledServices(reporting, commander).length === 0) return null;
   const tone = commanderTone(reporting, commander);
+  if (!isOnline && tone === 'live') return null;
   const label = { live: 'Reporting: sending', warning: 'Reporting: paused or waiting', danger: 'Reporting: stopped' }[tone];
 
   return (
