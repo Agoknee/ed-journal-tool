@@ -1,12 +1,11 @@
-import { useEffect, useState } from 'react';
-import { copyToClipboard } from '../../clipboard.js';
 import CopyableSystem from '../../components/CopyableSystem.jsx';
 import DataTable from '../../components/DataTable.jsx';
 import { LoadingState, ProgressBar, Section, StatCard, StatGrid } from '../../components/ui.jsx';
 import { formatCredits, formatDateTime, formatFullCredits, formatNumber, formatRelativeTime } from '../../format.js';
 import { useApi } from '../../hooks/use-api.js';
 import { CombatSessionPanel } from './CombatSessionPanel.jsx';
-import { getStationNames, renderExpiry, renderFactionName, renderMissionFaction, renderStatus, renderWingReward } from './mission-display.jsx';
+import StackRewardCard from './StackRewardCard.jsx';
+import { getStationNames, renderExpiry, renderFactionName, renderMissionFaction, renderStatus } from './mission-display.jsx';
 
 export function MassacreSection({ commanderFilter }) {
   const massacreRequest = useApi('/api/stats/missions/massacre', { commander: commanderFilter });
@@ -72,7 +71,7 @@ function MassacreStack({ stack, combat, shipStatus, showCommander }) {
       {isCombatForStack(combat, stack) && <CombatSessionPanel combat={combat} shipStatus={shipStatus} targetFaction={stack.targetFaction} killsRemaining={totals.killsRemaining} />}
 
       <StatGrid>
-        <StackRewardCard stack={stack} />
+        <StackRewardCard reward={totals.reward} wingReward={totals.wingReward} missions={stack.missions} />
         <StatCard label="Per kill" value={formatCredits(totals.rewardPerKill)} />
         <StatCard label="Per mission" value={formatCredits(totals.missionCount ? totals.reward / totals.missionCount : 0)} />
         <StatCard label="Missions" value={formatNumber(totals.missionCount)}
@@ -151,37 +150,4 @@ function isCombatForStack(combat, stack) {
   if (!combat?.isJournalActive || !stack.targetSystem) return false;
   const targetSystem = stack.targetSystem.toLowerCase();
   return combat.currentSystem?.toLowerCase() === targetSystem && combat.session.system?.toLowerCase() === targetSystem;
-}
-
-const COPIED_MESSAGE_MS = 1500;
-
-/**
- * The stack's reward. With wing missions in the stack, clicking copies the wing-shareable amount
- * and how many stations those missions came from, e.g. "286.17M cr (2 stations)".
- */
-function StackRewardCard({ stack }) {
-  const { totals } = stack;
-  const [copyStatus, setCopyStatus] = useState(null); // null | 'copied' | 'failed'
-  useEffect(() => {
-    if (!copyStatus) return undefined;
-    const resetTimer = setTimeout(() => setCopyStatus(null), COPIED_MESSAGE_MS);
-    return () => clearTimeout(resetTimer);
-  }, [copyStatus]);
-
-  if (!totals.wingReward) return <StatCard label="Reward" value={formatCredits(totals.reward)} tone="accent" />;
-
-  const wingStationCount = getStationNames(stack.missions.filter((mission) => mission.is_wing)).length;
-  const copyText = `${formatCredits(totals.wingReward)} (${wingStationCount} ${wingStationCount === 1 ? 'station' : 'stations'})`;
-  const copy = async () => setCopyStatus((await copyToClipboard(copyText)) ? 'copied' : 'failed');
-  return (
-    <button type="button" className="stat-card stat-card-accent stat-card-button" onClick={copy} title={`Click to copy the wing-shareable reward (${formatFullCredits(totals.wingReward)}): ${copyText}`}>
-      <div className="stat-label">Reward</div>
-      <div className="stat-value">{formatCredits(totals.reward)}</div>
-      <div className="stat-detail">
-        {copyStatus
-          ? <span className={`copy-status-text-${copyStatus}`}>{copyStatus === 'copied' ? `Copied ${copyText}` : 'Copy failed'}</span>
-          : renderWingReward(totals.wingReward)}
-      </div>
-    </button>
-  );
 }

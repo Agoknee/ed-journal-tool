@@ -25,12 +25,14 @@ export const CATEGORY_LABELS = {
 };
 
 const STATUS_BADGES = {
-  active: { tone: 'live', label: 'Active' },
-  redirected: { tone: 'accent', label: 'Turn In', title: 'Objective complete; return to hand in' },
-  completed: { tone: 'info', label: 'Completed' },
+  // Blue is in progress, green ready to hand in, grey done; yellow and red didn't get done.
+  active: { tone: 'info', label: 'Active' },
+  filled: { tone: 'live', label: 'Filled', title: 'Everything delivered; return to hand in' },
+  redirected: { tone: 'live', label: 'Turn In', title: 'Objective complete; return to hand in' },
+  completed: { tone: 'neutral', label: 'Completed' },
   failed: { tone: 'danger', label: 'Failed' },
   abandoned: { tone: 'warning', label: 'Abandoned' },
-  expired: { tone: 'neutral', label: 'Expired', title: 'Expired, or no longer in the game’s mission list' },
+  expired: { tone: 'warning', label: 'Expired', title: 'Expired, or no longer in the game’s mission list' },
 };
 
 export const MINUTE_MS = 60 * 1000;
