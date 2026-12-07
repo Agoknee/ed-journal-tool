@@ -52,7 +52,7 @@ export default function HaulingPage({ commanderFilter, commanders }) {
 
       <Section
         id="hauling-history"
-        title="Projects"
+        title="History"
         description="Every hauling project, newest first. Click one for its details."
         actions={(
           <label className="checkbox">

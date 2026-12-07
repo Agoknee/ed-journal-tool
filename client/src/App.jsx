@@ -105,7 +105,7 @@ const PAGES = [
     component: HaulingPage,
     subSections: [
       { label: 'Current Projects' },
-      { label: 'Projects', targetId: 'hauling-history' },
+      { label: 'History', targetId: 'hauling-history' },
     ],
   },
   {

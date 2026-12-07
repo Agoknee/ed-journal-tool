@@ -945,7 +945,7 @@ Each card has buttons:
 
 - **Edit:** give the project your own title (leave it empty to go back to EDJT's), or change its times (see [Your Own Projects](#your-own-projects)).
 - **Mark Finished** (on a current project): takes it off Current Projects. **Reopen** puts it back.
-- **Hide:** for something that isn't a project. **Show Hidden** in the Projects list shows hidden projects again, with **Unhide**.
+- **Hide:** for something that isn't a project. **Show Hidden** in History shows hidden projects again, with **Unhide**.
 
 ### Your Own Projects
 
@@ -965,7 +965,7 @@ A few things to know:
 - **All Commanders takes everything.** A project for All Commanders takes every commander's hauling in its time, even hauling one of them did for something else at the same time. When your commanders were on different projects, make one project per commander instead.
 - **Overlapping projects of your own:** where two of them cover the same commander and time, the hauling goes to the one you made first.
 
-### Projects
+### History
 
 Every project, newest first, with its kind, commanders, when it started, its last trip, trips, tonnes hauled, and profit. Click a project to show its card below the list. Click it again to close it.
 
