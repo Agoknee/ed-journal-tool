@@ -106,6 +106,10 @@ function migrateDatabase(database) {
 
   if (!journalFileColumns.has('directory')) rebuildJournalFilesWithDirectory(database);
 
+  // Added while schema 4 was still unreleased; databases from that work have the table without it.
+  const overrideColumns = new Set(database.prepare('PRAGMA table_info(hauling_project_overrides)').all().map((column) => column.name));
+  if (!overrideColumns.has('trip_ids')) database.exec('ALTER TABLE hauling_project_overrides ADD COLUMN trip_ids TEXT;');
+
   // Event counts per file replaced the (commander, time) index on journal entries.
   const hasCommanderTimeIndex = database.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'index' AND name = 'idx_journal_entries_commander_time'").get();
   if (hasCommanderTimeIndex) {

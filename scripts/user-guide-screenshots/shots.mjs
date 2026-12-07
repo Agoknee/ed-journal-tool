@@ -35,11 +35,16 @@ const TRADE_ORDERS_CARRIER = 'BENDING BARGAINS';
 const GALAXY_MAP_COMMANDER = 'CMDR FRY III';
 const GALAXY_MAP_ZOOM_STEPS = 3;
 
+/** The hauling project whose card is shown: a colonisation build, with several carriers and materials. */
+const HAULING_PROJECT = 'Rabinowitz Works';
+
 const section = (name, page, targetId, extra = {}) => ({ name, page, action: targetId ? scrollToSection(targetId) : undefined, ...extra });
 
 export const shots = [
   section('dashboard', 'commanders'),
-  { name: 'commander-reporting', page: 'commanders', action: async (page) => {
+  // From the simulated session: the button only shows for a commander who's playing (or whose
+  // reporting needs attention), and the simulation's commander has every service on and sending.
+  { name: 'commander-reporting', page: 'commanders', isSimulated: true, action: async (page) => {
     await page.locator('.reporting-status-button').first().click();
   } },
   section('fleet', 'commanders', 'commanders-fleet'),
@@ -124,6 +129,18 @@ export const shots = [
   { name: 'cargo-missions', page: 'missions', isSimulated: true, action: async (page) => {
     await scrollToSection('missions-cargo')(page);
     await page.getByText('Include Delivery and Source Missions').click();
+  } },
+
+  // Current Projects from the simulated session (a colonisation build hauled a few hours ago): a
+  // project is only current within two days of its last trip.
+  section('hauling', 'hauling', null, { isSimulated: true }),
+  section('hauling-history', 'hauling', 'hauling-history'),
+  // A colonisation build's card, opened from the list: progress, places with what went where.
+  { name: 'hauling-project', page: 'hauling', settle: 1500, action: async (page) => {
+    await scrollToSection('hauling-history')(page);
+    await page.locator('#hauling-history tr').filter({ hasText: HAULING_PROJECT }).first().click();
+    await page.waitForTimeout(1500);
+    await scrollToSelector('#hauling-selected', 8)(page);
   } },
 
   section('combat', 'combat'),

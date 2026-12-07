@@ -50,7 +50,7 @@ test('stats build progress: sent while building from many entries, not for small
 
 test('stats updates name the changed modules and every module that reads from them', () => {
   const engine = new StatsEngine({ database: openDatabase(':memory:'), statModules, eventHub: { publish() {} } });
-  assert.deepEqual(new Set(engine.withDependentModules(['fleet'])), new Set(['fleet', 'engineers', 'commanders', 'carriers', 'fuel-deposits']));
+  assert.deepEqual(new Set(engine.withDependentModules(['fleet'])), new Set(['fleet', 'engineers', 'commanders', 'carriers', 'fuel-deposits', 'hauling']));
   assert.deepEqual(engine.withDependentModules(['chat']), ['chat']);
 });
 

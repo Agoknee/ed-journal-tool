@@ -7,6 +7,7 @@ import { createAuth, isLocalRequest } from './auth.mjs';
 import { createBgsAdjustmentRoutes } from './routes/bgs-adjustment-routes.mjs';
 import { createDatabaseRoutes } from './routes/database-routes.mjs';
 import { createEventRoutes } from './routes/event-routes.mjs';
+import { createHaulingProjectRoutes } from './routes/hauling-project-routes.mjs';
 import { createJournalRoutes } from './routes/journal-routes.mjs';
 import { createNoteRoutes } from './routes/note-routes.mjs';
 import { createReportingRoutes } from './routes/reporting-routes.mjs';
@@ -105,6 +106,7 @@ export function createServer({ database, databasePath, statsEngine, journalMonit
   apiRouter.use('/events', createEventRoutes(eventHub));
   apiRouter.use('/', createNoteRoutes(database, eventHub));
   apiRouter.use('/bgs-adjustments', createBgsAdjustmentRoutes(database, eventHub));
+  apiRouter.use('/', createHaulingProjectRoutes(database, eventHub));
   if (reporter) apiRouter.use('/reporting', createReportingRoutes({ reporter }));
 
   // GET /api/stats -> registered stat modules

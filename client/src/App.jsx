@@ -14,6 +14,7 @@ import CommandersPage from './pages/CommandersPage.jsx';
 import TradePage from './pages/TradePage.jsx';
 import TravelPage from './pages/TravelPage.jsx';
 import DepotsPage from './pages/DepotsPage.jsx';
+import HaulingPage from './pages/HaulingPage.jsx';
 import JournalsPage from './pages/JournalsPage.jsx';
 import MissionsPage from './pages/MissionsPage.jsx';
 import SettingsPage from './pages/SettingsPage.jsx';
@@ -96,6 +97,15 @@ const PAGES = [
       { label: 'Massacre Stacks', targetId: 'missions-massacre' },
       { label: 'Mining & Cargo', targetId: 'missions-cargo' },
       { label: 'History', targetId: 'missions-history' },
+    ],
+  },
+  {
+    id: 'hauling',
+    label: 'Hauling',
+    component: HaulingPage,
+    subSections: [
+      { label: 'Current Projects' },
+      { label: 'History', targetId: 'hauling-history' },
     ],
   },
   {

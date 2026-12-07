@@ -12,7 +12,13 @@
  * Two earlier, finished journals give him a fleet carrier with trade orders in every state the
  * carrier card shows: sell orders sold out (which the game keeps open), buy orders partly filled, a
  * filled buy order the game removed without saying so, and one set after the last market visit. A
- * Market.json from that visit, as the game writes it, gives what's left on each.
+ * Market.json from that visit, as the game writes it, gives what's left on each. A third, from a few
+ * hours ago, has him hauling from the carrier to a colonisation build: a current hauling project.
+ *
+ * Once EDJT has read the finished ones, reporting is turned on for him (EDDN, Inara and EDSM, with
+ * made-up keys) and only then is the session under way written, and sent as a catch-up, so the
+ * Reporting button on his card is green with something sent. It goes to the local stand-ins
+ * (--mock-reporting): the development server's, or this EDJT's own.
  *
  * startSimulatedEdjt runs a separate EDJT from source on those journals alone, with its own data
  * folder in %TEMP%, so it goes through the real ingester and stats like a real session, and neither
@@ -28,6 +34,8 @@ const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url))
 const SIMULATION_ROOT = path.join(os.tmpdir(), 'edjt-simulation');
 export const SIMULATION_PORT = 4270;
 const READY_TIMEOUT_MS = 120 * 1000;
+/** After the first scan, before writing the session under way: the file watcher's own start-up. */
+const WATCHER_SETTLE_MS = 3000;
 
 const COMMANDER = { name: 'BENDER', fid: 'F00002716' };
 const CREDITS = 1_729_000_000;
@@ -208,6 +216,7 @@ function buildCarrierJournals() {
       ];
     }),
   ];
+  journals.push(buildHaulingJournal());
   const marketFile = {
     timestamp: marketEntry.timestamp, event: 'Market', MarketID: CARRIER.id, StationName: CARRIER.callsign, StationType: 'FleetCarrier', StarSystem: ORIGIN.system,
     Items: MARKET_ITEMS.map(([commodity, name, stock, demand], index) => ({
@@ -217,6 +226,53 @@ function buildCarrierJournals() {
     })),
   };
   return { journals, marketFile };
+}
+
+const CONSTRUCTION_SITE = { name: 'Orbital Construction Site: Hermes Conrad Hub', marketId: 3_299_100_001 };
+/** The build's materials: [commodity, name, required, provided before this session]. */
+const BUILD_MATERIALS = [
+  ['steel', 'Steel', 6_200, 2_400], ['aluminium', 'Aluminium', 4_100, 1_500], ['ceramiccomposites', 'Ceramic Composites', 860, 860],
+  ['polymers', 'Polymers', 520, 120], ['computercomponents', 'Computer Components', 90, 0], ['water', 'Water', 640, 640],
+];
+// Each trip carries a full hold of one material from the carrier to the site.
+const BUILD_TRIPS = ['steel', 'aluminium', 'steel', 'aluminium', 'steel', 'polymers'];
+const LOAD_TONNES = 256;
+
+/**
+ * A finished session a few hours ago: six trips from the carrier to a construction site, with the
+ * site's progress after each delivery, as the game logs it.
+ */
+function buildHaulingJournal() {
+  return carrierSession(0.3, (at) => {
+    const provided = new Map(BUILD_MATERIALS.map(([commodity, , , already]) => [commodity, already]));
+    const siteEntry = (minutes, event, fields) => carrierEntry(at(minutes), event, { MarketID: CONSTRUCTION_SITE.marketId, ...fields });
+    const dockedAt = (minutes, station) => carrierEntry(at(minutes), 'Docked', {
+      StationType: station === 'carrier' ? 'FleetCarrier' : 'SpaceConstructionDepot',
+      StationName: station === 'carrier' ? CARRIER.callsign : CONSTRUCTION_SITE.name,
+      MarketID: station === 'carrier' ? CARRIER.id : CONSTRUCTION_SITE.marketId,
+      StarSystem: ORIGIN.system, SystemAddress: ORIGIN.address,
+    });
+    return BUILD_TRIPS.flatMap((commodity, index) => {
+      const minute = 5 + index * 12;
+      const [, name] = BUILD_MATERIALS.find(([candidate]) => candidate === commodity);
+      provided.set(commodity, provided.get(commodity) + LOAD_TONNES);
+      const progress = BUILD_MATERIALS.reduce((total, [key]) => total + provided.get(key), 0) / BUILD_MATERIALS.reduce((total, [, , required]) => total + required, 0);
+      return [
+        ...(index > 0 ? [dockedAt(minute, 'carrier')] : []),
+        carrierEntry(at(minute + 1), 'CargoTransfer', { Transfers: [{ Type: commodity, Type_Localised: name, Count: LOAD_TONNES, Direction: 'toship' }] }),
+        carrierEntry(at(minute + 2), 'Undocked', { StationName: CARRIER.callsign, MarketID: CARRIER.id }),
+        dockedAt(minute + 6, 'site'),
+        siteEntry(minute + 7, 'ColonisationContribution', { Contributions: [{ Name: `$${commodity}_name;`, Name_Localised: name, Amount: LOAD_TONNES }] }),
+        siteEntry(minute + 7, 'ColonisationConstructionDepot', {
+          ConstructionProgress: progress, ConstructionComplete: false, ConstructionFailed: false,
+          ResourcesRequired: BUILD_MATERIALS.map(([key, materialName, required]) => ({
+            Name: `$${key}_name;`, Name_Localised: materialName, RequiredAmount: required, ProvidedAmount: provided.get(key), Payment: 1_200,
+          })),
+        }),
+        carrierEntry(at(minute + 8), 'Undocked', { StationName: CONSTRUCTION_SITE.name, MarketID: CONSTRUCTION_SITE.marketId }),
+      ];
+    });
+  });
 }
 
 /** The game names a journal by when it was started, in UTC. */
@@ -235,14 +291,32 @@ function buildStatusFile() {
   };
 }
 
-function writeSimulatedJournals(journalDirectory) {
+function writeJournal(journalDirectory, events) {
+  writeFileSync(path.join(journalDirectory, journalFileName(events)), events.map((event) => JSON.stringify(event)).join('\r\n') + '\r\n');
+}
+
+/** The finished sessions (the carrier's, and the hauling), and the carrier's Market.json. */
+function writeEarlierJournals(journalDirectory) {
   mkdirSync(journalDirectory, { recursive: true });
-  const writeJournal = (events) => writeFileSync(path.join(journalDirectory, journalFileName(events)), events.map((event) => JSON.stringify(event)).join('\r\n') + '\r\n');
   const { journals: carrierJournals, marketFile } = buildCarrierJournals();
-  for (const events of carrierJournals) writeJournal(events);
-  writeJournal(buildSessionEvents());
-  // The session under way opened no market, so Market.json is still the carrier's.
+  for (const events of carrierJournals) writeJournal(journalDirectory, events);
+  // The session under way opens no market, so Market.json stays the carrier's.
   writeFileSync(path.join(journalDirectory, 'Market.json'), JSON.stringify(marketFile));
+}
+
+/**
+ * The session under way. Written once reporting is on, so EDJT reads it as new: a service turned on
+ * starts from the newest entry, and this is all there is to send.
+ */
+function writeLiveSession(journalDirectory) {
+  writeJournal(journalDirectory, buildSessionEvents());
+}
+
+/**
+ * Status.json, written once the session counts as being played: a write is matched to a commander
+ * playing from the folder, and isn't read again until the next one.
+ */
+function writeStatusFile(journalDirectory) {
   writeFileSync(path.join(journalDirectory, 'Status.json'), JSON.stringify(buildStatusFile()));
 }
 
@@ -256,13 +330,15 @@ async function readJson(url) {
 }
 
 /**
- * Writes a fresh simulated session and starts an EDJT on it (port SIMULATION_PORT). Resolves once the
- * session shows as under way, with the live ship state matched; returns its address and how to stop it.
+ * Writes a fresh simulated session and starts an EDJT on it (port SIMULATION_PORT): the earlier
+ * journals first, then (with reporting turned on) the session under way. Resolves once that shows
+ * as under way, with the live ship state matched, and its reports are sent; returns its address and
+ * how to stop it.
  */
 export async function startSimulatedEdjt() {
   rmSync(SIMULATION_ROOT, { recursive: true, force: true });
   const journalDirectory = path.join(SIMULATION_ROOT, 'journals');
-  writeSimulatedJournals(journalDirectory);
+  writeEarlierJournals(journalDirectory);
   const logPath = path.join(SIMULATION_ROOT, 'edjt.log');
   const logFile = openSync(logPath, 'w');
   const child = spawn(process.execPath, [
@@ -282,13 +358,67 @@ export async function startSimulatedEdjt() {
   const origin = `http://localhost:${SIMULATION_PORT}`;
 
   const deadline = Date.now() + READY_TIMEOUT_MS;
-  while (Date.now() < deadline) {
-    if (child.exitCode !== null) throw new Error(`The simulated EDJT stopped (exit code ${child.exitCode}); see ${logPath}`);
-    const combat = await readJson(`${origin}/api/stats/combat/status?commander=all`);
-    const shipStatus = await readJson(`${origin}/api/ship-status`);
-    if (combat?.commanders?.[0]?.isJournalActive && shipStatus?.commanders?.[0]?.flags) return { origin, stop };
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+  /** Waits until check() gives something, or fails with what was being waited for. */
+  const waitFor = async (description, check) => {
+    while (Date.now() < deadline) {
+      if (child.exitCode !== null) throw new Error(`The simulated EDJT stopped (exit code ${child.exitCode}); see ${logPath}`);
+      const result = await check();
+      if (result) return result;
+      await wait(1000);
+    }
+    throw new Error(`The simulated EDJT didn't show ${description} within ${READY_TIMEOUT_MS / 1000} s; see ${logPath}`);
+  };
+
+  try {
+    // The earlier journals read, and the folder watched: a file written while the watcher is still
+    // starting counts as already there, and isn't read.
+    await waitFor('the earlier journals read', async () => {
+      const scan = (await readJson(`${origin}/api/status`))?.scan;
+      return scan && scan.totalFiles > 0 && !scan.isScanning;
+    });
+    await wait(WATCHER_SETTLE_MS);
+    const commander = await waitFor('the commander', async () => (await readJson(`${origin}/api/reporting`))?.commanders?.[0]);
+    const commanderUrl = `${origin}/api/reporting/commanders/${commander.id}`;
+    await turnOnReporting(commanderUrl);
+    writeLiveSession(journalDirectory);
+    await waitFor('the session as under way', async () => (await readJson(`${origin}/api/stats/combat/status?commander=all`))?.commanders?.[0]?.isJournalActive);
+    writeStatusFile(journalDirectory);
+    await waitFor('the live ship state', async () => (await readJson(`${origin}/api/ship-status`))?.commanders?.[0]?.flags);
+    // The session is from before it was read, so it's held as a catch-up: sent here, as the user would.
+    let hasSentCatchUp = false;
+    await waitFor('the reports sent', async () => {
+      const current = (await readJson(`${origin}/api/reporting`))?.commanders?.[0];
+      const services = Object.values(current?.services ?? {});
+      const errors = services.map((service) => service.error).filter(Boolean);
+      if (errors.length > 0) throw new Error(`Reporting stopped for the simulated commander: ${errors.join('; ')}`);
+      if (current?.catchUp.count > 0) {
+        await sendJson(`${commanderUrl}/catch-up`, 'POST', { action: 'send' });
+        hasSentCatchUp = true;
+        return false;
+      }
+      return hasSentCatchUp && services.every((service) => !service.enabled || (service.pendingCount === 0 && service.failedCount === 0));
+    });
+  } catch (error) {
+    stop();
+    throw error;
   }
-  stop();
-  throw new Error(`The simulated session didn't show as under way within ${READY_TIMEOUT_MS / 1000} s; see ${logPath}`);
+  return { origin, stop };
+}
+
+const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+
+async function sendJson(url, method, body) {
+  const response = await fetch(url, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  if (!response.ok) throw new Error(`${method} ${url}: ${response.status} ${await response.text()}`);
+}
+
+/**
+ * Turns on EDDN, Inara and EDSM for the simulated commander, with made-up keys (the stand-ins take
+ * any), as the user would in Settings.
+ */
+async function turnOnReporting(commanderUrl) {
+  await sendJson(`${commanderUrl}/services/eddn`, 'PUT', { enabled: true });
+  await sendJson(`${commanderUrl}/services/inara/api-key`, 'PUT', { apiKey: 'simulated-inara-key' });
+  await sendJson(`${commanderUrl}/services/edsm`, 'PUT', { serviceName: COMMANDER.name });
+  await sendJson(`${commanderUrl}/services/edsm/api-key`, 'PUT', { apiKey: 'simulated-edsm-key' });
 }

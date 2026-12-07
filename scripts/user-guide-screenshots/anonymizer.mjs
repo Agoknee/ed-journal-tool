@@ -77,6 +77,8 @@ const SHORT_CALLSIGN_KEYS = new Set(['callsign', 'station_name', 'carrier_callsi
 // Fields that can hold another player's carrier name as a plain string. Only these: some carriers are
 // named after ordinary words ("Anarchy") that also appear as governments and security levels.
 const CARRIER_FIELD_PATTERN = /station|carrier|market|signal|display|killer|location|docked|^name$/i;
+// A hauling project's titles, which end with the carrier the project is about, if it's about one.
+const HAULING_TITLE_KEYS = new Set(['title', 'autoTitle']);
 // A death's cause when the killer was another player: "player" now, "commander" in older databases.
 const PLAYER_CAUSES = ['player', 'commander'];
 const NPC_NAME_PATTERN = /^(System|Federal|Power|Spec Ops|Unknown|Pirate|Imperial|Alliance)/;
@@ -146,9 +148,14 @@ export async function buildAnonymizer(runQuery, names) {
     if (CARRIER_NAME_KEYS.has(key) && !ownFakeNames.has(result)) return makeCarrierName(result);
     // "Name (CAL-SGN)": another player's carrier, unless it's one of yours (already renamed above).
     // 3-3 callsigns are left to the general rule below; mapping them here as well would map them twice.
-    result = result.replace(/^(.+?) \(([A-Z0-9]{3}-[A-Z0-9]{3}|[A-Z0-9]{4})\)$/, (whole, name, callsign) => {
+    // A hauling project's title ends with one ("Trade Orders: Tritium to Name (CAL-SGN)"): only the
+    // carrier after "to" or "from" is renamed, not the whole title.
+    const carrierWithCallsign = HAULING_TITLE_KEYS.has(key)
+      ? /^(.+ (?:to|from) )(.+?) \(([A-Z0-9]{3}-[A-Z0-9]{3}|[A-Z0-9]{4})\)$/
+      : /^()(.+?) \(([A-Z0-9]{3}-[A-Z0-9]{3}|[A-Z0-9]{4})\)$/;
+    result = result.replace(carrierWithCallsign, (whole, before, name, callsign) => {
       const shownCallsign = callsign.length === 4 ? makeShortCallsign(callsign) : callsign;
-      return `${ownFakeNames.has(name) ? name : makeCarrierName(name)} (${shownCallsign})`;
+      return `${before}${ownFakeNames.has(name) ? name : makeCarrierName(name)} (${shownCallsign})`;
     });
     for (const [pattern, fake] of names.patterns ?? []) result = result.replace(pattern, fake);
     for (const [real, fake] of Object.entries(shortCallsigns)) result = result.replace(new RegExp(`\\b${real}\\b`, 'g'), fake);
