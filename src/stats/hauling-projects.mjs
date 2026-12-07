@@ -59,7 +59,10 @@ const ACTIVE_GAP_MS = HOUR_MS;
 
 /** Prep up to this long before a cruise is for that cruise. */
 const BOOZE_CRUISE_PREP_LEAD_MS = 60 * DAY_MS;
-/** Carrier arrivals in N0-N2 this close together are one cruise, if there are at least this many. */
+/**
+ * Carrier arrivals in N0-N2 this close together are one cruise: any number riding someone else's
+ * carrier, at least this many on the commanders' own (findCruises).
+ */
 const CRUISE_ARRIVAL_GAP_MS = 4 * DAY_MS;
 const MINIMUM_CRUISE_ARRIVALS = 5;
 /** Prep carries wine or tritium for the fleet: at least this many carriers, not the commanders' own. */
@@ -77,14 +80,14 @@ const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Se
  * @param {Map<number, object>} input.depots    construction depots by market id
  * @param {object[]} input.manualProjects  the user's own projects
  * @param {Map<string, object>} input.overrides  the user's changes to found projects, by key
- * @param {number[]} [input.cruiseArrivalTimes]  carrier arrivals in N0-N2 (ms since the epoch)
+ * @param {{ timeMs: number, isOwnCarrier: boolean }[]} [input.cruiseArrivals]  commanders arriving in N0-N2 aboard a carrier
  * @param {Set<number>} [input.ownCarrierIds]   market ids of the carriers the commanders own
  * @param {object[]} [input.communityGoals]     goals a commander contributed to, with each commander's part
  * @param {number} input.now              ms since the epoch
  * @returns {object[]} projects, newest first
  */
 export function detectHaulingProjects({
-  moves, markets, depots, manualProjects, overrides, cruiseArrivalTimes = [], ownCarrierIds = new Set(), communityGoals = [], now,
+  moves, markets, depots, manualProjects, overrides, cruiseArrivals = [], ownCarrierIds = new Set(), communityGoals = [], now,
 }) {
   const describeMarket = createMarketDescriber(markets, depots);
   const stops = buildStops(moves, describeMarket);
@@ -107,7 +110,7 @@ export function detectHaulingProjects({
   // grouped by where it went.
   const { goalProjects, otherTrips } = claimCommunityGoalTrips(buildTrips(unclaimedStops), communityGoals);
   const foundProjects = findProjects(otherTrips, describeMarket);
-  nameFoundProjects(foundProjects, { depots, cruiseArrivalTimes, ownCarrierIds });
+  nameFoundProjects(foundProjects, { depots, cruiseArrivals, ownCarrierIds });
   const allFound = [...foundProjects, ...goalProjects];
   const overrideOf = matchOverrides(allFound, overrides);
   const projects = [
@@ -391,7 +394,7 @@ function findProjects(trips, describeMarket) {
  * Names found projects, links carrier loading to builds and Booze Cruise prep to its cruise, and
  * merges the parts of one prep.
  */
-function nameFoundProjects(projects, { depots, cruiseArrivalTimes, ownCarrierIds }) {
+function nameFoundProjects(projects, { depots, cruiseArrivals, ownCarrierIds }) {
   const builds = projects.filter((project) => project.hub.isDepot);
   for (const build of builds) {
     build.kind = 'colonisation';
@@ -399,10 +402,10 @@ function nameFoundProjects(projects, { depots, cruiseArrivalTimes, ownCarrierIds
     build.depot = depots.get(build.hub.marketId) ?? null;
   }
 
-  // When each cruise was: carriers arriving in N0-N2 with a commander aboard. Wine bought from
-  // carriers and sold at a station (Rackham's Peak) is the cruise's own project, when there is one;
-  // without arrivals (a commander who didn't ride along) it marks the cruise by itself.
-  const cruises = findCruises(cruiseArrivalTimes);
+  // When each cruise was: commanders arriving in N0-N2 aboard a carrier (findCruises). Wine bought
+  // from carriers and sold at a station (Rackham's Peak) is the cruise's own project, when there is
+  // one; without arrivals (a commander who flew there in their own ship) it marks the cruise by itself.
+  const cruises = findCruises(cruiseArrivals);
   for (const project of projects) {
     if (project.kind || project.hub.isCarrier || project.hubIsLoad) continue;
     if (getMainCommodity(project) !== BOOZE_CRUISE_COMMODITY || !getOtherEnds(project).some((market) => market.isCarrier)) continue;
@@ -507,25 +510,29 @@ function linkProjects(first, second) {
 }
 
 /**
- * Cruises from carrier arrivals in N0-N2: arrivals at most CRUISE_ARRIVAL_GAP_MS apart are one
- * cruise, if there are at least MINIMUM_CRUISE_ARRIVALS of them. Commanders' carrier-owning alts
- * move their carriers there now and then between cruises; the cruise is the whole fleet arriving.
+ * Cruises from commanders arriving in N0-N2 aboard a carrier: arrivals at most CRUISE_ARRIVAL_GAP_MS
+ * apart are one cruise. Riding someone else's carrier there (or one the journal doesn't name) is the
+ * cruise, even once: a commander with no carrier of their own rides one carrier, arriving once or
+ * twice (N1 or N2, then N0). The commanders' own carriers count only as several, at least
+ * MINIMUM_CRUISE_ARRIVALS: carrier-owning alts move their carriers there now and then between
+ * cruises, and the cruise is the whole fleet arriving.
  */
-function findCruises(arrivalTimes) {
+function findCruises(arrivals) {
   const runs = [];
-  for (const time of [...arrivalTimes].sort((first, second) => first - second)) {
+  for (const arrival of [...arrivals].sort((first, second) => first.timeMs - second.timeMs)) {
     const run = runs.at(-1);
-    if (run && time - run.endMs <= CRUISE_ARRIVAL_GAP_MS) {
-      run.endMs = time;
+    if (run && arrival.timeMs - run.endMs <= CRUISE_ARRIVAL_GAP_MS) {
+      run.endMs = arrival.timeMs;
       run.arrivals += 1;
+      run.isRidden ||= !arrival.isOwnCarrier;
     } else {
-      runs.push({ startMs: time, endMs: time, arrivals: 1, project: null });
+      runs.push({ startMs: arrival.timeMs, endMs: arrival.timeMs, arrivals: 1, isRidden: !arrival.isOwnCarrier, project: null });
     }
   }
   // Carriers moved there soon after a cruise (to wait for the next, or one arriving late) aren't another.
   const cruises = [];
   for (const run of runs) {
-    if (run.arrivals < MINIMUM_CRUISE_ARRIVALS) continue;
+    if (!run.isRidden && run.arrivals < MINIMUM_CRUISE_ARRIVALS) continue;
     if (cruises.length && run.startMs - cruises.at(-1).endMs < MINIMUM_DAYS_BETWEEN_CRUISES_MS) continue;
     cruises.push(run);
   }
@@ -732,7 +739,8 @@ export function summarizeProject(project, { includeTrips }) {
     related: (project.related ?? [])
       .map((other) => ({ key: other.key, kind: other.kind, startAt: toTimestamp(other.startMs) }))
       .sort((first, second) => first.startAt.localeCompare(second.startAt)),
-    // Booze Cruise prep: when the cruise it was for began (its carriers arriving in N0-N2).
+    // Booze Cruise prep: when the cruise it was for began (commanders arriving in N0-N2 aboard
+    // carriers, or the cruise's wine first unloaded).
     cruiseAt: project.cruiseAtMs ? toTimestamp(project.cruiseAtMs) : null,
     communityGoal: project.communityGoal ? {
       goalId: project.communityGoal.goalId,

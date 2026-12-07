@@ -146,6 +146,26 @@ test('hauling: Booze Cruise prep is named for the cruise it came before, and lin
   });
 });
 
+test('hauling: riding a carrier into N0-N2 is the cruise, even once; the commanders\' own carriers need several', async () => {
+  const fleet = (index) => ptnCarrier(index % 3, 'Gali');
+  const ownCarrier = { ...ptnCarrier(30, 'Gali'), StationName: 'OWN-001' };
+  const carrierStats = event('CarrierStats', { CarrierID: ownCarrier.MarketID, CarrierType: 'FleetCarrier', Callsign: 'OWN-001', Name: 'Own Carrier' }, at(0, 1));
+  const arriveAboard = (carrier, day) => event('CarrierJump', {
+    Docked: true, StationName: carrier.StationName, StationType: 'FleetCarrier', MarketID: carrier.MarketID, StarSystem: 'HIP 58832',
+  }, at(0, day));
+  // Wine loaded onto the fleet in January, and a commander arriving in N0 on 2 February.
+  const prepAndArrival = (carrier) => [carrierStats, ...trips({ from: CHADWICK, to: fleet, type: 'wine', count: 700, tripCount: 4, day: 28 }), arriveAboard(carrier, 33)];
+
+  await withJournal(prepAndArrival(ptnCarrier(10, 'Gali')), async (getProjects) => {
+    const [prep] = await getProjects();
+    assert.deepEqual([prep.title, prep.cruiseAt], ['Booze Cruise Prep - Feb 2026', at(0, 33)], 'one ride on someone else\'s carrier is the cruise');
+  });
+  await withJournal(prepAndArrival(ownCarrier), async (getProjects) => {
+    const [prep] = await getProjects();
+    assert.deepEqual([prep.title, prep.cruiseAt], ['Booze Cruise Prep - Jan 2026', null], 'one of their own carriers moved there isn\'t');
+  });
+});
+
 test('hauling: a cruise is its carriers arriving in N0-N2, and tritium to carriers where the fleet loads is its prep', async () => {
   const loadingSystem = 'Col 285 Sector YF-D c13-18';
   const kawasaki = { MarketID: 3900000001, StationName: 'Kawasaki Horizons', StationType: 'Dodec', StarSystem: loadingSystem };

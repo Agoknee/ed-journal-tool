@@ -30,7 +30,7 @@ export default defineStatModule({
   name: 'hauling',
   title: 'Hauling',
   description: 'Cargo moved at markets, carriers and construction depots, grouped into hauling projects.',
-  version: 1,
+  version: 2,
   dependsOn: ['markets', 'carriers'],
   events: [
     'Docked', 'Undocked', 'Location', 'CarrierJump', 'FSDJump', 'Loadout',
@@ -105,7 +105,8 @@ export default defineStatModule({
       id            INTEGER PRIMARY KEY,
       commander_id  INTEGER NOT NULL REFERENCES commanders(id),
       timestamp     TEXT NOT NULL,
-      star_system   TEXT NOT NULL
+      star_system   TEXT NOT NULL,
+      carrier_id    INTEGER            -- the carrier's market id; null when the journal doesn't say (on foot aboard)
     );
   `,
 
@@ -137,7 +138,7 @@ export default defineStatModule({
         is_in_top_rank = excluded.is_in_top_rank, updated_at = excluded.updated_at
       WHERE excluded.updated_at >= hauling_community_goal_commanders.updated_at
     `);
-    const insertCruiseArrival = database.prepare('INSERT INTO hauling_cruise_arrivals (commander_id, timestamp, star_system) VALUES (?, ?, ?)');
+    const insertCruiseArrival = database.prepare('INSERT INTO hauling_cruise_arrivals (commander_id, timestamp, star_system, carrier_id) VALUES (?, ?, ?, ?)');
     // The newest report wins, whichever commander it came from.
     const upsertDepot = database.prepare(`
       INSERT INTO hauling_depots (market_id, progress, is_complete, is_failed, resources, updated_at) VALUES (?, ?, ?, ?, ?, ?)
@@ -147,7 +148,7 @@ export default defineStatModule({
     `);
 
     return ({ id: entryId, commanderId, event, timestamp, data }, moduleState) => {
-      if (event === 'CarrierJump' && BOOZE_CRUISE_SYSTEMS.has(data.StarSystem)) insertCruiseArrival.run(commanderId, timestamp, data.StarSystem);
+      if (event === 'CarrierJump' && BOOZE_CRUISE_SYSTEMS.has(data.StarSystem)) insertCruiseArrival.run(commanderId, timestamp, data.StarSystem, data.MarketID ?? null);
       if (trackDockingState(event, data, moduleState)) {
         if (event === 'Docked' || ((event === 'Location' || event === 'CarrierJump') && data.Docked)) {
           moduleState.set(VISIT_STATE_KEY, (moduleState.get(VISIT_STATE_KEY) ?? 0) + 1);
@@ -371,7 +372,7 @@ export function createHaulingProjectSource(database) {
   `);
   // The carriers module's: carriers a commander owns (not squadron carriers).
   const selectOwnCarriers = database.prepare("SELECT DISTINCT carrier_id AS carrierId FROM carrier_commanders WHERE relationship = 'owner'");
-  const selectCruiseArrivals = database.prepare('SELECT timestamp FROM hauling_cruise_arrivals ORDER BY timestamp');
+  const selectCruiseArrivals = database.prepare('SELECT timestamp, carrier_id AS carrierId FROM hauling_cruise_arrivals ORDER BY timestamp');
   const selectOverrides = database.prepare('SELECT project_key AS projectKey, title, is_hidden AS isHidden, is_ended AS isEnded, trip_ids AS tripIds FROM hauling_project_overrides');
 
   let cached = { version: null, computedAt: 0, projects: [] };
@@ -379,14 +380,19 @@ export function createHaulingProjectSource(database) {
     const { version } = selectVersion.get();
     const now = Date.now();
     if (cached.version !== version || now - cached.computedAt > 60_000) {
+      const ownCarrierIds = new Set(selectOwnCarriers.all().map((carrier) => carrier.carrierId));
       const projects = detectHaulingProjects({
         moves: selectMoves.all(),
         markets: new Map(selectMarkets.all().map((market) => [market.marketId, market])),
         depots: new Map(selectDepots.all().map((depot) => [depot.marketId, { ...depot, resources: JSON.parse(depot.resources) }])),
         manualProjects: selectManualProjects.all(),
         overrides: new Map(selectOverrides.all().map((override) => [override.projectKey, { ...override, tripIds: override.tripIds ? JSON.parse(override.tripIds) : [] }])),
-        cruiseArrivalTimes: selectCruiseArrivals.all().map((arrival) => Date.parse(arrival.timestamp)),
-        ownCarrierIds: new Set(selectOwnCarriers.all().map((carrier) => carrier.carrierId)),
+        cruiseArrivals: selectCruiseArrivals.all().map((arrival) => ({
+          timeMs: Date.parse(arrival.timestamp),
+          // A carrier the journal doesn't name counts as someone else's: commanders without a carrier ride along.
+          isOwnCarrier: arrival.carrierId !== null && ownCarrierIds.has(arrival.carrierId),
+        })),
+        ownCarrierIds,
         communityGoals: selectCommunityGoals.all().map((goal) => ({ ...goal, commanders: JSON.parse(goal.commanders) })),
         now,
       });
