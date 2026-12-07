@@ -16,6 +16,7 @@ import creditsModule from './modules/credits.mjs';
 import engineersModule from './modules/engineers.mjs';
 import fleetModule from './modules/fleet.mjs';
 import fuelDepositsModule from './modules/fuel-deposits.mjs';
+import haulingModule from './modules/hauling.mjs';
 import inventoryModule from './modules/inventory.mjs';
 import marketsModule from './modules/markets.mjs';
 import missionsModule from './modules/missions.mjs';
@@ -28,6 +29,7 @@ export const statModules = [
   carriersModule,
   commoditiesModule,
   fuelDepositsModule,
+  haulingModule,
   chatModule,
   bgsModule,
   missionsModule,

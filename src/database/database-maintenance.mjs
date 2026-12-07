@@ -94,6 +94,8 @@ export function getDatabaseStats(database, databasePath) {
     lastEntryAt: lastEntry?.timestamp ?? null,
     noteCount: single('SELECT (SELECT COUNT(*) FROM carrier_notes) + (SELECT COUNT(*) FROM commander_notes) AS count').count,
     bgsAdjustmentCount: single('SELECT COUNT(*) AS count FROM bgs_adjustments').count,
+    // Projects the user made, and changes to ones EDJT found.
+    haulingProjectCount: single('SELECT (SELECT COUNT(*) FROM hauling_projects) + (SELECT COUNT(*) FROM hauling_project_overrides) AS count').count,
     carrierSnapshotCount: single('SELECT COUNT(*) AS count FROM carrier_snapshots').count,
     tickCount: single('SELECT COUNT(*) AS count FROM bgs_ticks').count,
     resetCopies: listResetCopies(databasePath),
