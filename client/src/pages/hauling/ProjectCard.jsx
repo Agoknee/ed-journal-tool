@@ -159,12 +159,12 @@ export default function ProjectCard({ project, showCommander, onEdit, onShowProj
             rowKey="key"
             rows={project.places.map((place) => ({ ...place, key: `${place.marketId}|${place.isLoad}` }))}
             columns={[
-              { key: 'name', label: 'Place', wrap: true, render: renderMarket },
+              { key: 'name', label: 'Place', className: 'hauling-place-cell', render: renderMarket },
               { key: 'isLoad', label: 'Direction', render: (row) => (row.isLoad ? 'Picked Up' : 'Dropped Off') },
               {
                 key: 'commodities',
                 label: 'Commodity',
-                wrap: true,
+                className: 'hauling-place-cell',
                 sortValue: (row) => row.commodities[0]?.name,
                 // Most tonnes first; hover for each one's tonnes.
                 render: (row) => (

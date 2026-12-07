@@ -17,6 +17,9 @@
 .hauling-project-tables { display: flex; flex-wrap: wrap; gap: 0 18px; }
 .hauling-project-tables > div { flex: 1 1 280px; min-width: 0; }
 .hauling-project-tables > .hauling-places { flex: 2 1 460px; }
+/* Places' name and commodity columns wrap, narrower than the tables' usual wrapping column (280px),
+   so a busy place's list of commodities doesn't push its trips and tonnes out of view. */
+.data-table .hauling-place-cell { white-space: normal; overflow-wrap: anywhere; min-width: 9rem; }
 .hauling-title-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 220px; }
 .hauling-row-done td { opacity: 0.55; }
 .hauling-row-selected td { background: var(--color-accent-soft); }
