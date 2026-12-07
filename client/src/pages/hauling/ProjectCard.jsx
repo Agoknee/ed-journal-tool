@@ -48,7 +48,7 @@ export default function ProjectCard({ project, showCommander, onEdit, onShowProj
             </span>
           </div>
           {project.cruiseAt && (
-            <div className="muted small" title="When the cruise began: your commanders arriving in N0–N2 aboard a carrier, or its wine first unloaded">For the cruise of {formatDateTime(project.cruiseAt)}</div>
+            <div className="muted small" title="When the cruise began">For the cruise of {formatDateTime(project.cruiseAt)}</div>
           )}
           {project.related.length > 0 && (
             <div className="hauling-related small">
