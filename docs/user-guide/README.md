@@ -164,8 +164,6 @@ Some things are only written down in full when you open a particular screen in t
 | **Commodity market** | your own carrier, while docked there | what's left on its trade orders ([Trade Orders](#trade-orders)) |
 | **Each ship** | fly it, even just log in with it | its full loadout and engineering ([Ship Loadouts](#ship-loadouts)) |
 
-Your ship's cargo needs nothing: the game lists the whole hold every time you log in.
-
 Opening a screen doesn't always write anything down. If a page still shows the older date afterwards, open that session's journal on the [Journals](#journals) page and type `Market`, `StoredModules`, or `StoredShips` to look for the entry ([Reading a Journal](#reading-a-journal)). If it isn't there, the game didn't write it, so close the screen and open it again.
 
 ---
