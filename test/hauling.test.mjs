@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import express from 'express';
 import { createHaulingProjectRoutes } from '../src/server/routes/hauling-project-routes.mjs';
@@ -35,10 +37,12 @@ function trips({ from, to, type, count, tripCount, startMinute = 10, day = 1, de
   return events;
 }
 
-async function withJournal(events, check) {
+/** marketJson: Market.json as the game left it (for the journal's last Market entry). */
+async function withJournal(events, check, { marketJson } = {}) {
   const fixture = await createFixture();
   try {
     fixture.writeJournal([...sessionStart(), ...events]);
+    if (marketJson) writeFileSync(path.join(fixture.journalDirectory, 'Market.json'), JSON.stringify(marketJson));
     await fixture.build();
     const getProjects = async (query = '') => (await fixture.get(`/api/stats/hauling/projects${query}`)).body.projects;
     await check(getProjects, fixture);
@@ -206,6 +210,29 @@ test('hauling: a cruise is its carriers arriving in N0-N2, and tritium to carrie
     assert.deepEqual(others, ['Trade Orders: Tritium to BHT-G5Q', 'Trade Orders: Tritium to Own Carrier (OWN-001)'], 'a PTN carrier filled elsewhere, and their own carrier on its own, aren’t prep');
     assert.deepEqual(prep.related, [], 'no wine was unloaded, so the cruise has no project');
   });
+});
+
+test('hauling: a Trade Orders project shows what was left on the carrier’s order at the last market visit', async () => {
+  const carrier = { ...ptnCarrier(60, 'Talta'), StationName: 'TRD-001' };
+  // Three loads sold to the carrier's buy order; its market was opened on each visit, the last at 00:35.
+  const events = trips({ from: CHADWICK, to: carrier, type: 'tritium', count: 700, tripCount: 3 });
+  const marketJson = (items) => ({
+    timestamp: at(35), event: 'Market', MarketID: carrier.MarketID, StationName: carrier.StationName, StationType: 'FleetCarrier', StarSystem: 'Talta',
+    Items: items.map(([name, demand]) => ({ Name: `$${name}_name;`, Name_Localised: name[0].toUpperCase() + name.slice(1), BuyPrice: 0, SellPrice: 52_000, Stock: 0, Demand: demand })),
+  });
+
+  await withJournal(events, async (getProjects) => {
+    const [project] = await getProjects();
+    assert.equal(project.title, 'Trade Orders: Tritium to TRD-001');
+    assert.deepEqual(project.tradeOrders, {
+      orderType: 'buy', asOf: at(35), orders: [{ commodity: 'tritium', name: 'Tritium', left: 4_300, price: 52_000, isGone: false }],
+    }, 'what the market wanted, less the load sold after opening it');
+  }, { marketJson: marketJson([['tritium', 5_000]]) });
+
+  await withJournal(events, async (getProjects) => {
+    const [project] = await getProjects();
+    assert.deepEqual(project.tradeOrders.orders.map((order) => [order.name, order.left, order.isGone]), [['Tritium', 0, true]], 'no longer listed: filled or closed');
+  }, { marketJson: marketJson([['wine', 1_000]]) });
 });
 
 test('hauling: two days without a trip ends a project, and tank fills and missions are never one', async () => {

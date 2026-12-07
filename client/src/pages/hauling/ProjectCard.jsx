@@ -96,6 +96,8 @@ export default function ProjectCard({ project, showCommander, onEdit, onShowProj
 
       {project.communityGoal && <CommunityGoalSummary goal={project.communityGoal} />}
 
+      {project.tradeOrders && <TradeOrdersSummary tradeOrders={project.tradeOrders} commodities={project.commodities} />}
+
       <StatGrid>
         <StatCard label="Trips" value={formatNumber(totals.trips)} detail={`${formatNumber(project.commanders.length)} ${project.commanders.length === 1 ? 'commander' : 'commanders'}`} />
         <StatCard label="Hauled" value={formatTonnes(totals.tonnes)} detail={totals.trips ? `${formatTonnes(totals.tonnes / totals.trips)} a trip` : null} />
@@ -218,6 +220,36 @@ function describePlaceCounts(places) {
     counts.carrier.size && `${formatNumber(counts.carrier.size)} ${counts.carrier.size === 1 ? 'Carrier' : 'Carriers'}`,
   ].filter(Boolean);
   return parts.length ? ` (${parts.join(' / ')})` : '';
+}
+
+/**
+ * What was left on the carrier's orders the last time its market was opened, with a bar for how much
+ * of each order the project hauled (hauled out of hauled plus what's left). An order the market no
+ * longer listed was filled or cancelled.
+ */
+function TradeOrdersSummary({ tradeOrders, commodities }) {
+  const isBuyOrder = tradeOrders.orderType === 'buy';
+  return (
+    <div>
+      {tradeOrders.orders.map((order) => {
+        const hauled = commodities.find((commodity) => commodity.commodity === order.commodity)?.tonnes ?? 0;
+        return (
+          <div key={order.commodity} className="hauling-build-progress">
+            <span>
+              {order.isGone
+                ? <><strong>{order.name}</strong> · order filled or closed</>
+                : <><strong>{formatTonnes(order.left)}</strong> of {order.name} {isBuyOrder ? 'still wanted' : 'still for sale'}
+                  {order.price ? ` at ${formatNumber(order.price)} cr/t` : ''}</>}
+            </span>
+            <ProgressBar value={hauled} max={order.isGone ? hauled || 1 : hauled + order.left} />
+            <span className="muted small" title={`${formatDateTime(tradeOrders.asOf)}: the last time its market was opened`}>
+              As of {formatRelativeTime(tradeOrders.asOf)}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 /** A community goal's tier, when it ends, and each commander's part, as of the journal's last report. */

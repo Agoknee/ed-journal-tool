@@ -36,6 +36,9 @@ export default defineStatModule({
     'Docked', 'Undocked', 'Location', 'CarrierJump', 'FSDJump', 'Loadout',
     'MarketBuy', 'MarketSell', 'CargoTransfer', 'CarrierDepositFuel', 'CargoDepot', 'ColonisationContribution', 'ColonisationConstructionDepot',
     'CommunityGoal', 'Cargo',
+    // Nothing is built from it here, but a carrier market opened saves a snapshot (carrier-snapshots.mjs)
+    // that changes what's left on a Trade Orders project's orders, so the dashboard should refresh.
+    'Market',
   ],
   ownedObjects: [
     { type: 'table', name: 'hauling_moves' },
@@ -336,7 +339,8 @@ export function createHaulingProjectSource(database) {
       || '|' || (SELECT COUNT(*) FROM market_directory_entries)
       || '|' || (SELECT COUNT(*) FROM hauling_cruise_arrivals)
       || '|' || (SELECT COUNT(*) FROM carrier_commanders WHERE relationship = 'owner')
-      || '|' || (SELECT COALESCE(MAX(updated_at), '') FROM hauling_community_goal_commanders) AS version
+      || '|' || (SELECT COALESCE(MAX(updated_at), '') FROM hauling_community_goal_commanders)
+      || '|' || (SELECT COALESCE(MAX(taken_at), '') || ':' || COUNT(*) FROM carrier_snapshots) AS version
   `);
   const selectMoves = database.prepare(`
     SELECT hauling_moves.id, hauling_moves.commander_id AS commanderId, commanders.name AS commanderName, hauling_moves.timestamp,
@@ -373,6 +377,11 @@ export function createHaulingProjectSource(database) {
   // The carriers module's: carriers a commander owns (not squadron carriers).
   const selectOwnCarriers = database.prepare("SELECT DISTINCT carrier_id AS carrierId FROM carrier_commanders WHERE relationship = 'owner'");
   const selectCruiseArrivals = database.prepare('SELECT timestamp, carrier_id AS carrierId FROM hauling_cruise_arrivals ORDER BY timestamp');
+  // What carriers hauled to or from had on their orders, each time a commander opened their market.
+  const selectCarrierSnapshots = database.prepare(`
+    SELECT carrier_id AS carrierId, taken_at AS takenAt, commodities FROM carrier_snapshots
+    WHERE carrier_id IN (SELECT DISTINCT market_id FROM hauling_moves) ORDER BY taken_at
+  `);
   const selectOverrides = database.prepare('SELECT project_key AS projectKey, title, is_hidden AS isHidden, is_ended AS isEnded, trip_ids AS tripIds FROM hauling_project_overrides');
 
   let cached = { version: null, computedAt: 0, projects: [] };
@@ -393,6 +402,7 @@ export function createHaulingProjectSource(database) {
           isOwnCarrier: arrival.carrierId !== null && ownCarrierIds.has(arrival.carrierId),
         })),
         ownCarrierIds,
+        carrierSnapshots: groupCarrierSnapshots(selectCarrierSnapshots.all()),
         communityGoals: selectCommunityGoals.all().map((goal) => ({ ...goal, commanders: JSON.parse(goal.commanders) })),
         now,
       });
@@ -400,4 +410,15 @@ export function createHaulingProjectSource(database) {
     }
     return cached.projects;
   };
+}
+
+/** Carrier snapshots by carrier, oldest first. */
+function groupCarrierSnapshots(rows) {
+  const snapshotsByCarrier = new Map();
+  for (const row of rows) {
+    const snapshots = snapshotsByCarrier.get(row.carrierId) ?? [];
+    snapshots.push({ takenAtMs: Date.parse(row.takenAt), commodities: JSON.parse(row.commodities) });
+    snapshotsByCarrier.set(row.carrierId, snapshots);
+  }
+  return snapshotsByCarrier;
 }

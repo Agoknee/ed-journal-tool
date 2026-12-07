@@ -934,6 +934,7 @@ Projects going on now, each as a card:
 - **Title,** its kind, where it's picked up or dropped off, the commanders, and when it started and last had a trip, with links to related projects (a build and its loading, a cruise and its prep)
 - **Build progress** for a colonisation build: how complete it is and the tonnes still needed, with the materials (open while the build is current)
 - **The goal** for a community goal: the tier reached, when it ends, and each commander's contribution
+- **What's left on the orders** for trade orders (selling to a carrier's buy orders, or buying from its sell orders): how much the carrier still wanted (or had for sale), at what price, and a bar for how much of it you hauled. It's as of the last time one of your commanders opened the carrier's market, so it works for anyone's carrier; what other players hauled since isn't known until a market is opened there again. An order the market no longer lists shows as filled or closed.
 - **Trips,** **Hauled** (tonnes, and per trip), **Time Hauling** (trips less than an hour apart count as one stretch), and **Rate** (tonnes per hour)
 - **Spent,** **Earned,** and **Profit,** where cargo was bought or sold
 - **Carried** (by commodity), **Places** (every station and carrier picked up from or dropped off at, with what was picked up or dropped off there, its trips and tonnes, and how many stations and carriers there were; hover over the commodities to see each one's tonnes), and **Commanders**
