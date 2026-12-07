@@ -69,7 +69,7 @@ test('combat history: sessions with their kills, ship, place, rate and how they 
     assert.deepEqual(choices.sessions.ships, [{ value: 'anaconda', count: 2, label: 'Anaconda' }]);
 
     const victims = await get('/victims');
-    assert.deepEqual(victims.byShip.map((row) => [row.name, row.kills]), [['Imperial Eagle', 3], ['Thargon', 1]]);
+    assert.deepEqual(victims.byVictim.map((row) => [row.name, row.kills, row.isThargoid]), [['Imperial Eagle', 3, false], ['Thargon', 1, true]]);
     assert.equal(victims.byRank.find((row) => row.rank === 'Deadly').kills, 3, 'the scanned pilot’s rank, for each of their kills');
     assert.equal(victims.byRank.find((row) => row.rank === null).kills, 1);
 
@@ -96,7 +96,7 @@ test('combat history: dying forfeits unclaimed bounties and bonds, but not Tharg
     event('RedeemVoucher', { Type: 'bounty', Amount: 9_800, Factions: [{ Faction: '', Amount: 9_800 }] }, T(1, 11)),
     bounty(T(1, 12), { reward: 500 }),
     event('SelfDestruct', {}, T(1, 13)),
-    event('Died', {}, T(1, 13, 20)),
+    event('Died', {}, T(1, 13, 31)),
   ], async (get) => {
     const { rows } = await get('/deaths?sort=timestamp&order=asc');
     assert.equal(rows.length, 2);
@@ -111,6 +111,158 @@ test('combat history: dying forfeits unclaimed bounties and bonds, but not Tharg
     const summary = await get('/summary');
     assert.equal(summary.deaths.vouchersLost, 7_500);
     assert.deepEqual(summary.deaths.byCause.map((cause) => cause.cause).sort(), ['player', 'self_destruct']);
+  });
+});
+
+const thargoidBond = (reward, at) => event('FactionKillBond', {
+  Reward: reward, AwardingFaction: '$faction_PilotsFederation;', AwardingFaction_Localised: 'Pilots\' Federation',
+  VictimFaction: '$faction_Thargoid;', VictimFaction_Localised: 'Thargoids',
+}, at);
+const AX_DROP = { Type: '$Warzone_TG_Med:#index=1;', Type_Localised: 'AX Conflict Zone [Medium Intensity]', Threat: 0 };
+const AX_BODY = { StarSystem: 'California Sector HR-W d1-28', Body: 'California Sector HR-W d1-28 3', BodyType: 'Planet' };
+
+test('combat history: an AX conflict zone, left and dropped back into, is one session with its Thargoids and wing', async () => {
+  await withCombatHistory([
+    event('Location', { StarSystem: AX_BODY.StarSystem }, T(0, 1)),
+    event('WingJoin', { Others: ['Sabrina'] }, T(0, 2)),
+    event('SupercruiseDestinationDrop', AX_DROP, T(1)),
+    event('SupercruiseExit', AX_BODY, T(1)),
+    event('UnderAttack', { Target: 'You' }, T(1, 1)),
+    event('UnderAttack', { Target: 'Fighter' }, T(1, 1, 30)),
+    event('SystemsShutdown', {}, T(1, 2)),
+    event('WingAdd', { Name: 'Jabba' }, T(1, 3)),
+    // Out to supercruise and straight back to the zone's planet: the game logs no drop for that.
+    event('SupercruiseEntry', { StarSystem: AX_BODY.StarSystem }, T(1, 9)),
+    event('SupercruiseExit', AX_BODY, T(1, 10)),
+    thargoidBond(8_000_000, T(1, 12)),
+    thargoidBond(80_000, T(1, 13)),
+    thargoidBond(123_000, T(1, 14)),
+    event('SystemsShutdown', {}, T(1, 20)),
+    event('WingLeave', {}, T(1, 25)),
+    event('SupercruiseEntry', { StarSystem: AX_BODY.StarSystem }, T(1, 30)),
+    // Another drop there later, too late to be the same visit, and with no fight: not kept.
+    event('SupercruiseDestinationDrop', AX_DROP, T(1, 50)),
+    event('SupercruiseExit', AX_BODY, T(1, 50)),
+    event('SupercruiseEntry', { StarSystem: AX_BODY.StarSystem }, T(1, 55)),
+    // Being shot at is a fight, even without a kill.
+    event('SupercruiseDestinationDrop', RES_DROP, T(3)),
+    event('SupercruiseExit', { StarSystem: AX_BODY.StarSystem, Body: 'California Sector HR-W d1-28 4', BodyType: 'Planet' }, T(3)),
+    event('UnderAttack', { Target: 'You' }, T(3, 1)),
+    event('Docked', { StarSystem: AX_BODY.StarSystem, StationName: 'Port' }, T(3, 5)),
+  ], async (get) => {
+    const { rows, total } = await get('/sessions?sort=started_at&order=asc');
+    assert.equal(total, 2);
+    const [ax, res] = rows;
+    assert.equal(ax.kind, 'ax_conflict_zone');
+    assert.equal(ax.location, 'AX Conflict Zone [Medium Intensity]');
+    assert.equal(ax.body, AX_BODY.Body);
+    assert.equal(ax.started_at, T(1), 'from the first drop, not the first kill');
+    assert.equal(ax.ended_at, T(1, 30));
+    assert.equal(ax.kills, 3);
+    assert.equal(ax.shutdowns, 2);
+    assert.equal(ax.times_attacked, 1, 'only attacks on the commander’s own ship');
+    assert.deepEqual(ax.wingmates, ['Sabrina', 'Jabba']);
+    assert.equal(res.kind, 'resource_extraction_site');
+    assert.equal(res.kills, 0);
+    assert.equal(res.times_attacked, 1);
+    assert.equal(res.end_reason, 'docked');
+
+    assert.equal((await get('/sessions?kind=ax_conflict_zone')).total, 1);
+    const choices = await get('/filters');
+    assert.deepEqual(choices.sessions.kinds.map((choice) => choice.value).sort(), ['ax_conflict_zone', 'resource_extraction_site']);
+    assert.deepEqual(choices.kills.targets.map((choice) => choice.label), ['Cyclops Interceptor', 'Thargoid (unidentified)', 'Thargoid Scout']);
+
+    // Thargoid variants from the bond's reward; an amount that matches none is unidentified.
+    const kills = await get('/kills?sort=timestamp&order=asc');
+    assert.equal(kills.total, 3);
+    assert.deepEqual(kills.rows.map((kill) => [kill.kind, kill.target_name, kill.session_location, kill.star_system]), [
+      ['bond', 'Cyclops Interceptor', 'AX Conflict Zone [Medium Intensity]', AX_BODY.StarSystem],
+      ['bond', 'Thargoid Scout', 'AX Conflict Zone [Medium Intensity]', AX_BODY.StarSystem],
+      ['bond', 'Thargoid (unidentified)', 'AX Conflict Zone [Medium Intensity]', AX_BODY.StarSystem],
+    ]);
+    // Victims are chosen by the name shown for them.
+    assert.deepEqual((await get('/kills?target=Cyclops%20Interceptor')).rows.map((kill) => kill.reward), [8_000_000]);
+    assert.equal((await get('/kills?target=Nothing')).total, 0);
+    assert.deepEqual((await get('/kills?sort=reward&order=desc')).rows.map((kill) => kill.reward), [8_000_000, 123_000, 80_000]);
+    assert.equal((await get('/kills?kind=bounty')).total, 0);
+
+    // Thargoids are victims alongside ships; ?kind picks bounties or bonds.
+    const victims = await get('/victims');
+    assert.deepEqual(victims.byVictim.map((row) => [row.name, row.kills, row.isThargoid]).sort(), [
+      ['Cyclops Interceptor', 1, true], ['Thargoid (unidentified)', 1, true], ['Thargoid Scout', 1, true],
+    ]);
+    assert.deepEqual((await get('/victims?kind=bounty')).byVictim, []);
+    assert.equal((await get('/victims?kind=bounty')).byFaction.length, 1, 'factions have their own choice');
+    assert.deepEqual((await get('/victims?factionKind=bounty')).byFaction, []);
+    assert.equal((await get('/victims?factionKind=bond')).byFaction[0].kills, 3);
+    assert.equal((await get('/victims?kind=bond')).byVictim.length, 3);
+
+    // An exact time range (one session's) picks out just that session's kills.
+    const sessionRange = `from=${encodeURIComponent(ax.started_at)}&to=${encodeURIComponent(ax.ended_at)}`;
+    assert.equal((await get(`/kills?${sessionRange}`)).total, 3);
+    assert.equal((await get(`/sessions?${sessionRange}`)).total, 1);
+  });
+});
+
+test('combat history: going back to a zone carries the session on, or starts one there, until leaving the system', async () => {
+  await withCombatHistory([
+    event('Location', { StarSystem: AX_BODY.StarSystem }, T(0, 1)),
+    event('SupercruiseDestinationDrop', AX_DROP, T(1)),
+    event('SupercruiseExit', AX_BODY, T(1)),
+    thargoidBond(80_000, T(1, 5)),
+    event('SupercruiseEntry', { StarSystem: AX_BODY.StarSystem }, T(1, 10)),
+    // A drop logged this time: still the same visit.
+    event('SupercruiseDestinationDrop', AX_DROP, T(1, 12)),
+    event('SupercruiseExit', AX_BODY, T(1, 12)),
+    thargoidBond(80_000, T(1, 15)),
+    event('SupercruiseEntry', { StarSystem: AX_BODY.StarSystem }, T(1, 20)),
+    // Another planet's zone: a new session.
+    event('SupercruiseDestinationDrop', AX_DROP, T(1, 22)),
+    event('SupercruiseExit', { ...AX_BODY, Body: 'California Sector HR-W d1-28 5' }, T(1, 22)),
+    thargoidBond(80_000, T(1, 25)),
+    event('SupercruiseEntry', { StarSystem: AX_BODY.StarSystem }, T(1, 30)),
+    // Back at that planet after docking to repair: a new session, in the zone, from dropping out there.
+    event('Docked', { StarSystem: AX_BODY.StarSystem, StationName: 'Carrier' }, T(1, 32)),
+    event('Undocked', { StationName: 'Carrier' }, T(1, 50)),
+    event('SupercruiseEntry', { StarSystem: AX_BODY.StarSystem }, T(1, 51)),
+    event('SupercruiseExit', { ...AX_BODY, Body: 'California Sector HR-W d1-28 5' }, T(1, 52)),
+    thargoidBond(80_000, T(1, 55)),
+    // The game closes mid-fight; logging back in there carries on in the zone.
+    ...sessionStart({ ship: 'anaconda', at: T(1, 56) }),
+    event('Location', { ...AX_BODY, Body: 'California Sector HR-W d1-28 5', Docked: false }, T(1, 56)),
+    thargoidBond(80_000, T(1, 57)),
+    event('SupercruiseEntry', { StarSystem: AX_BODY.StarSystem }, T(1, 58)),
+    // After leaving the system and coming back, the zone isn't known any more.
+    event('FSDJump', { StarSystem: 'Elsewhere' }, T(2)),
+    event('FSDJump', { StarSystem: AX_BODY.StarSystem }, T(2, 10)),
+    event('SupercruiseExit', { ...AX_BODY, Body: 'California Sector HR-W d1-28 5' }, T(2, 12)),
+    thargoidBond(80_000, T(2, 15)),
+    event('SupercruiseEntry', { StarSystem: AX_BODY.StarSystem }, T(2, 20)),
+  ], async (get) => {
+    const { rows } = await get('/sessions?sort=started_at&order=asc');
+    assert.deepEqual(rows.map((session) => [session.started_at, session.ended_at, session.kills, session.kind, session.body]), [
+      [T(1), T(1, 20), 2, 'ax_conflict_zone', AX_BODY.Body],
+      [T(1, 22), T(1, 30), 1, 'ax_conflict_zone', 'California Sector HR-W d1-28 5'],
+      [T(1, 52), T(1, 55), 1, 'ax_conflict_zone', 'California Sector HR-W d1-28 5'],
+      [T(1, 56), T(1, 58), 1, 'ax_conflict_zone', 'California Sector HR-W d1-28 5'],
+      [T(2, 14), T(2, 20), 1, null, null],
+    ]);
+  });
+});
+
+test('combat history: only a SelfDestruct one fuse before a death is the commander’s own', async () => {
+  await withCombatHistory([
+    // A wing mate's, a minute before: not the cause.
+    event('SelfDestruct', {}, T(1)),
+    event('Died', {}, T(1, 1)),
+    // Moments before: not the commander's own either (theirs takes 31 seconds).
+    event('SelfDestruct', {}, T(2)),
+    event('Died', {}, T(2, 0, 10)),
+    event('SelfDestruct', {}, T(3)),
+    event('Died', {}, T(3, 0, 31)),
+  ], async (get) => {
+    const { rows } = await get('/deaths?sort=timestamp&order=asc');
+    assert.deepEqual(rows.map((death) => death.cause), ['unknown', 'unknown', 'self_destruct']);
   });
 });
 

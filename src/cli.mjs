@@ -134,7 +134,7 @@ export function parseCommandLineOptions(argv = process.argv) {
     .option('mock-reporting', {
       type: 'boolean',
       default: false,
-      describe: 'For testing EDJT itself: send EDDN, Inara and EDSM reports to the local stand-ins (npm run mock-reporting) instead of the real services. npm run start:test does this',
+      describe: 'For testing EDJT itself: send EDDN, Inara and EDSM reports to the local stand-ins (npm run mock-reporting) instead of the real services. npm start (the development server) does this',
     })
     .option('tray', {
       type: 'boolean',

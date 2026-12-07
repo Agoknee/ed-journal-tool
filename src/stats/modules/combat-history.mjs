@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { getCombatantKind, getCombatantName, PILOT_RANKS } from '../../game-data/combatants.mjs';
+import { getCombatantKind, getCombatantName, getThargoidFromBond, isThargoidFaction, PILOT_RANKS } from '../../game-data/combatants.mjs';
 import { normalizeItem } from '../../game-data/names.mjs';
 import { getShipTypeName, isOwnShip } from '../../game-data/ships.mjs';
 import { defineStatModule } from '../define-stat-module.mjs';
@@ -16,8 +16,21 @@ import { COMBAT_DROP_PATTERN, JUMP_FIGHTER_LOSS_WINDOW_S, KILL_SESSION_BACKDATE_
  * - A session starts on dropping into a combat instance (a Resource Extraction Site, nav beacon or
  *   conflict zone), arriving in a planetary ring, or the first kill outside a session (backdated a
  *   little). It ends on supercruise, a jump, docking, death or quitting.
+ * - A session's kind comes from the drop's type code (not its English name): AX, Powerplay or
+ *   ordinary conflict zone, Resource Extraction Site, nav beacon, compromised nav beacon, or ring.
+ * - The game doesn't always log a SupercruiseDestinationDrop when going back to a zone (dropping
+ *   on the planet it's at, say), so each combat zone's body is remembered until leaving the system:
+ *   - Leaving for supercruise and dropping back at the same body within 10 minutes carries on the
+ *     same session.
+ *   - Later (or after docking to repair, or dying), dropping out at that body, or logging in there,
+ *     starts a new session there. Without this the session would only start at the next kill, not
+ *     knowing where it was.
  * - A session cut short by the game closing without a Shutdown (a crash) ends at its last
- *   activity, not at the next login. Sessions with no kills and no death aren't kept.
+ *   activity, not at the next login. Sessions without a fight (no kill, death, attack on the ship,
+ *   hull damage or Thargoid shutdown) aren't kept.
+ * - Thargoid shutdowns (SystemsShutdown) and everyone in the commander's wing are counted per session.
+ * - Thargoid kill bonds don't name the ship, but each variant pays a fixed amount, so the variant
+ *   is worked out from the reward (game-data/combatants.mjs).
  * - Vouchers: bounties and combat bonds earned are tracked per faction until handed in. A hand-in
  *   (RedeemVoucher) claims everything owed by the factions it names, or everything of that kind
  *   when it names none (the game often logs an empty faction). The amount paid isn't subtracted:
@@ -27,8 +40,10 @@ import { COMBAT_DROP_PATTERN, JUMP_FIGHTER_LOSS_WINDOW_S, KILL_SESSION_BACKDATE_
  *   Federation) aren't counted: they survive death, as real journals show them handed in for
  *   far more than was earned since the last death.
  * - Deaths are classed by killer: a commander (player), a Thargoid, a station or other
- *   structure's defences, an NPC soldier on foot, an NPC ship, self-destruct (a SelfDestruct
- *   just before), heat (heat damage just before) or none logged.
+ *   structure's defences, an NPC soldier on foot, an NPC ship, self-destruct, heat (heat damage
+ *   just before) or none logged. The game logs SelfDestruct for other commanders nearby too (wing
+ *   mates in AX conflict zones, without a death after), and doesn't say whose; the commander's own
+ *   ends in Died 31 seconds later in every journal seen, so only one 25-40 seconds before counts.
  * - Victims' pilot ranks come from the last full scan (ShipTargeted ScanStage 3) of a pilot by
  *   that name, since Bounty doesn't log the rank.
  */
@@ -40,10 +55,34 @@ const SCANNED_PILOTS_STATE_KEY = 'scannedPilots';
 const JUMP_STARTED_STATE_KEY = 'jumpStartedAt';
 const SELF_DESTRUCT_STATE_KEY = 'selfDestructAt';
 const HEAT_DAMAGE_STATE_KEY = 'heatDamageAt';
+// The open session's place: { kind, location, system, body, startedAt, wingmates }.
+const PLACE_STATE_KEY = 'place';
+// The place of the last session left for supercruise, with its sessionId (null if it wasn't kept) and leftAt.
+const LAST_PLACE_STATE_KEY = 'lastPlace';
+// The session a combat drop just began, until the SupercruiseExit after it names the body.
+const DROPPED_SESSION_STATE_KEY = 'droppedSessionId';
+// The combat zones dropped into in the current system: [{ kind, location, system, body }].
+const KNOWN_PLACES_STATE_KEY = 'knownPlaces';
+const KNOWN_PLACE_COUNT = 20;
+const WING_STATE_KEY = 'wing';
 const SCANNED_PILOT_COUNT = 40;
-// A SelfDestruct or HeatDamage this soon before Died is taken as the cause.
-const SELF_DESTRUCT_WINDOW_S = 60;
+const RESUME_WINDOW_S = 600;
+// A SelfDestruct this long before Died (the self-destruct's fuse), or HeatDamage this soon before, is the cause.
+const SELF_DESTRUCT_FUSE_S = { min: 25, max: 40 };
 const HEAT_DEATH_WINDOW_S = 20;
+// Combat drop type codes ("$Warzone_TG_Med:#index=1;") by session kind; any other combat drop is "other".
+const SESSION_KINDS = [
+  [/^\$Warzone_TG_/i, 'ax_conflict_zone'],
+  [/^\$Warzone_Powerplay_/i, 'power_conflict_zone'],
+  [/^\$Warzone_/i, 'conflict_zone'],
+  [/^\$MULTIPLAYER_SCENARIO(14|77|78|79)_/i, 'resource_extraction_site'],
+  [/^\$MULTIPLAYER_SCENARIO42_/i, 'nav_beacon'],
+  [/^\$MULTIPLAYER_SCENARIO80_/i, 'compromised_nav_beacon'],
+];
+
+function getSessionKind(dropType) {
+  return SESSION_KINDS.find(([pattern]) => pattern.test(dropType ?? ''))?.[1] ?? 'other';
+}
 const SESSION_END_EVENTS = new Set(['SupercruiseEntry', 'FSDJump', 'CarrierJump', 'Docked', 'Died', 'Shutdown']);
 const PLAYER_NAME_PATTERN = /^cmdr\s/i;
 
@@ -77,7 +116,8 @@ function classifyDeath(data, { selfDestructAt, heatDamageAt, timestamp }) {
   else if (killers.some((candidate) => getCombatantKind(candidate.ship) === 'structure')) cause = 'structure';
   else if (killers.some((candidate) => getCombatantKind(candidate.ship) === 'on_foot')) cause = 'on_foot';
   else if (killers.length > 0) cause = 'npc';
-  else if (selfDestructAt && secondsBetween(selfDestructAt, timestamp) <= SELF_DESTRUCT_WINDOW_S) cause = 'self_destruct';
+  else if (selfDestructAt && secondsBetween(selfDestructAt, timestamp) >= SELF_DESTRUCT_FUSE_S.min
+    && secondsBetween(selfDestructAt, timestamp) <= SELF_DESTRUCT_FUSE_S.max) cause = 'self_destruct';
   else if (heatDamageAt && secondsBetween(heatDamageAt, timestamp) <= HEAT_DEATH_WINDOW_S) cause = 'heat';
   else cause = 'unknown';
   return {
@@ -93,11 +133,12 @@ export default defineStatModule({
   name: 'combat-history',
   title: 'Combat History',
   description: 'Every combat session, kill, death and interdiction: kill rates, earnings, what killed you and what it cost.',
-  version: 2,
+  version: 3,
   events: [
-    'LoadGame', 'Loadout', 'Location', 'FSDJump', 'CarrierJump', 'SupercruiseDestinationDrop', 'SupercruiseEntry', 'Docked',
-    'Died', 'Shutdown', 'Music', 'Bounty', 'FactionKillBond', 'CapShipBond', 'RedeemVoucher', 'ShipTargeted',
+    'LoadGame', 'Loadout', 'Location', 'FSDJump', 'CarrierJump', 'SupercruiseDestinationDrop', 'SupercruiseEntry', 'SupercruiseExit',
+    'Docked', 'Died', 'Shutdown', 'Music', 'Bounty', 'FactionKillBond', 'CapShipBond', 'RedeemVoucher', 'ShipTargeted',
     'ShieldState', 'HullDamage', 'FighterDestroyed', 'StartJump', 'SelfDestruct', 'HeatDamage', 'Interdicted', 'EscapeInterdiction',
+    'UnderAttack', 'SystemsShutdown', 'WingJoin', 'WingAdd', 'WingLeave',
   ],
   ownedObjects: [
     { type: 'table', name: 'combat_sessions' },
@@ -113,8 +154,11 @@ export default defineStatModule({
       ended_at          TEXT,             -- NULL while under way (or the journal ends mid-session)
       last_activity_at  TEXT NOT NULL,
       end_reason        TEXT,             -- supercruise | jump | docked | died | quit | crash
+      kind              TEXT,             -- ax_conflict_zone | conflict_zone | power_conflict_zone | resource_extraction_site
+                                          -- | nav_beacon | compromised_nav_beacon | ring | other; NULL when started by a kill
       location          TEXT,             -- e.g. "Resource Extraction Site [High]"
       star_system       TEXT,
+      body              TEXT,             -- the body the instance is at, from the SupercruiseExit after the drop
       ship_type         TEXT,
       ship_name         TEXT,
       kills             INTEGER NOT NULL DEFAULT 0,
@@ -124,6 +168,9 @@ export default defineStatModule({
       shields_down      INTEGER NOT NULL DEFAULT 0,
       lowest_hull       REAL,             -- 0-1, the lowest HullDamage level reported
       fighters_lost     INTEGER NOT NULL DEFAULT 0,
+      times_attacked    INTEGER NOT NULL DEFAULT 0,   -- UnderAttack on the commander's own ship
+      shutdowns         INTEGER NOT NULL DEFAULT 0,   -- Thargoid shutdown fields (SystemsShutdown)
+      wingmates         TEXT NOT NULL DEFAULT '[]',   -- JSON: everyone in the commander's wing during the session
       died              INTEGER NOT NULL DEFAULT 0
     );
     CREATE INDEX IF NOT EXISTS idx_combat_sessions_commander ON combat_sessions(commander_id, started_at);
@@ -135,7 +182,7 @@ export default defineStatModule({
       timestamp       TEXT NOT NULL,
       kind            TEXT NOT NULL,      -- bounty | bond | capship
       reward          INTEGER NOT NULL DEFAULT 0,
-      target_type     TEXT,               -- the victim's ship type (bounties only)
+      target_type     TEXT,               -- the victim's ship type: bounties, and Thargoid bonds (from the reward)
       pilot_name      TEXT,
       pilot_rank      TEXT,               -- from the last full scan of that pilot, when there was one
       victim_faction  TEXT,
@@ -175,13 +222,18 @@ export default defineStatModule({
 
   createProcessor(database) {
     const insertSession = database.prepare(`
-      INSERT INTO combat_sessions (commander_id, started_at, last_activity_at, location, star_system, ship_type, ship_name)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO combat_sessions (commander_id, started_at, last_activity_at, kind, location, star_system, body, ship_type, ship_name, wingmates)
+      VALUES (:commanderId, :startedAt, :startedAt, :kind, :location, :system, :body, :shipType, :shipName, :wingmates)
     `);
     const touchSession = database.prepare('UPDATE combat_sessions SET last_activity_at = MAX(last_activity_at, ?) WHERE id = ?');
     const closeSession = database.prepare('UPDATE combat_sessions SET ended_at = ?, end_reason = ?, last_activity_at = MAX(last_activity_at, ?) WHERE id = ?');
-    const selectSession = database.prepare('SELECT kills, died, last_activity_at FROM combat_sessions WHERE id = ?');
+    const reopenSession = database.prepare('UPDATE combat_sessions SET ended_at = NULL, end_reason = NULL WHERE id = ?');
+    const selectSession = database.prepare('SELECT kills, died, last_activity_at, lowest_hull, times_attacked, shutdowns FROM combat_sessions WHERE id = ?');
     const deleteSession = database.prepare('DELETE FROM combat_sessions WHERE id = ?');
+    const setSessionBody = database.prepare('UPDATE combat_sessions SET body = ? WHERE id = ?');
+    const setSessionWingmates = database.prepare('UPDATE combat_sessions SET wingmates = ? WHERE id = ?');
+    const addAttacked = database.prepare('UPDATE combat_sessions SET times_attacked = times_attacked + 1, last_activity_at = MAX(last_activity_at, ?) WHERE id = ?');
+    const addShutdown = database.prepare('UPDATE combat_sessions SET shutdowns = shutdowns + 1, last_activity_at = MAX(last_activity_at, ?) WHERE id = ?');
     const addKillToSession = database.prepare(`
       UPDATE combat_sessions SET kills = kills + 1, bond_kills = bond_kills + ?, bounty_credits = bounty_credits + ?, bond_credits = bond_credits + ?,
         last_activity_at = MAX(last_activity_at, ?)
@@ -207,14 +259,23 @@ export default defineStatModule({
       const ship = () => moduleState.get(SHIP_STATE_KEY) ?? {};
       const openSessionId = () => moduleState.get(SESSION_STATE_KEY) ?? null;
 
-      /** Ends the open session; one with nothing in it is dropped. */
+      const wing = () => moduleState.get(WING_STATE_KEY) ?? [];
+      const place = () => moduleState.get(PLACE_STATE_KEY) ?? {};
+
+      /**
+       * Ends the open session; one without a fight is dropped. Left for supercruise, its place is
+       * remembered for a while, so dropping back there carries the session on.
+       */
       const endSession = (endedAt, reason) => {
+        if (reason !== 'supercruise') moduleState.set(LAST_PLACE_STATE_KEY, null);
         const sessionId = openSessionId();
         if (!sessionId) return;
         moduleState.set(SESSION_STATE_KEY, null);
         const session = selectSession.get(sessionId);
         if (!session) return;
-        if (session.kills === 0 && !session.died) {
+        const hadFight = session.kills > 0 || session.died || session.lowest_hull !== null || session.times_attacked > 0 || session.shutdowns > 0;
+        if (reason === 'supercruise') moduleState.set(LAST_PLACE_STATE_KEY, { ...place(), sessionId: hadFight ? sessionId : null, leftAt: endedAt });
+        if (!hadFight) {
           deleteSession.run(sessionId);
           return;
         }
@@ -222,16 +283,45 @@ export default defineStatModule({
         const isCrash = reason === 'crash';
         closeSession.run(isCrash ? session.last_activity_at : endedAt, reason, isCrash ? session.last_activity_at : endedAt, sessionId);
       };
-      const beginSession = (startedAt, location) => {
+      const beginSession = (startedAt, { kind = null, location = null, body = null } = {}) => {
         endSession(startedAt, 'supercruise');
-        const { lastInsertRowid } = insertSession.run(
-          commanderId, startedAt, startedAt, location, moduleState.get(SYSTEM_STATE_KEY) ?? null, ship().type ?? null, ship().name ?? null,
-        );
+        const system = moduleState.get(SYSTEM_STATE_KEY) ?? null;
+        const { lastInsertRowid } = insertSession.run({
+          commanderId, startedAt, kind, location, system, body, shipType: ship().type ?? null, shipName: ship().name ?? null,
+          wingmates: JSON.stringify(wing()),
+        });
         moduleState.set(SESSION_STATE_KEY, Number(lastInsertRowid));
+        moduleState.set(PLACE_STATE_KEY, { kind, location, system, body, startedAt, wingmates: wing() });
         return Number(lastInsertRowid);
       };
       const ensureSession = () => openSessionId()
-        ?? beginSession(new Date(Date.parse(timestamp) - KILL_SESSION_BACKDATE_S * 1000).toISOString().replace(/\.\d+Z$/, 'Z'), null);
+        ?? beginSession(new Date(Date.parse(timestamp) - KILL_SESSION_BACKDATE_S * 1000).toISOString().replace(/\.\d+Z$/, 'Z'));
+
+      /** Back at the last session's place: that session carries on (or, if it wasn't kept, starts again from when it began). */
+      const resumeSession = (lastPlace) => {
+        const { sessionId, leftAt, ...lastSessionPlace } = lastPlace;
+        moduleState.set(LAST_PLACE_STATE_KEY, null);
+        if (sessionId && selectSession.get(sessionId)) {
+          reopenSession.run(sessionId);
+          moduleState.set(SESSION_STATE_KEY, sessionId);
+          moduleState.set(PLACE_STATE_KEY, lastSessionPlace);
+        } else {
+          moduleState.set(SYSTEM_STATE_KEY, lastSessionPlace.system);
+          beginSession(lastSessionPlace.startedAt, lastSessionPlace);
+        }
+        addWingmates(wing());
+      };
+
+      /** Adds names to the open session's wing mates. */
+      const addWingmates = (names) => {
+        const sessionId = openSessionId();
+        if (!sessionId) return;
+        const current = place();
+        const wingmates = [...new Set([...(current.wingmates ?? []), ...names.filter(Boolean)])];
+        if (wingmates.length === (current.wingmates ?? []).length) return;
+        moduleState.set(PLACE_STATE_KEY, { ...current, wingmates });
+        setSessionWingmates.run(JSON.stringify(wingmates), sessionId);
+      };
 
       const vouchers = () => moduleState.get(VOUCHERS_STATE_KEY) ?? { bounty: {}, bond: {} };
       const addVoucher = (type, faction, amount) => {
@@ -258,6 +348,8 @@ export default defineStatModule({
         case 'LoadGame':
           // A session still open at login was cut short by the game closing without a Shutdown.
           endSession(timestamp, 'crash');
+          // A wing still formed is logged again (WingJoin) after login.
+          moduleState.set(WING_STATE_KEY, []);
           // Logged in on foot or in an SRV: the ship they came in is still theirs.
           if (isOwnShip(data.Ship, data.ShipID)) moduleState.set(SHIP_STATE_KEY, { type: normalizeItem(data.Ship), name: data.ShipName ?? null });
           return;
@@ -268,11 +360,74 @@ export default defineStatModule({
 
         case 'Location':
           if (data.StarSystem) moduleState.set(SYSTEM_STATE_KEY, data.StarSystem);
-          if (data.BodyType === 'PlanetaryRing' && !openSessionId()) beginSession(timestamp, data.Body ?? 'Planetary ring');
+          if (data.BodyType === 'PlanetaryRing' && !openSessionId()) {
+            beginSession(timestamp, { kind: 'ring', location: data.Body ?? 'Planetary ring', body: data.Body ?? null });
+          } else if (!data.Docked && data.Body && !openSessionId()) {
+            // Logged back in at a zone's body (after the game closed mid-fight, say): a session there.
+            const known = (moduleState.get(KNOWN_PLACES_STATE_KEY) ?? []).find((candidate) => candidate.system === data.StarSystem && candidate.body === data.Body);
+            if (known) beginSession(timestamp, known);
+          }
           return;
 
         case 'SupercruiseDestinationDrop':
-          if (COMBAT_DROP_PATTERN.test(data.Type ?? '')) beginSession(timestamp, data.Type_Localised ?? null);
+          if (COMBAT_DROP_PATTERN.test(data.Type ?? '')) {
+            const sessionId = beginSession(timestamp, { kind: getSessionKind(data.Type), location: data.Type_Localised ?? null });
+            moduleState.set(DROPPED_SESSION_STATE_KEY, sessionId);
+          }
+          return;
+
+        case 'SupercruiseExit': {
+          if (data.StarSystem) moduleState.set(SYSTEM_STATE_KEY, data.StarSystem);
+          const body = data.Body ?? null;
+          const droppedSessionId = moduleState.get(DROPPED_SESSION_STATE_KEY) ?? null;
+          moduleState.set(DROPPED_SESSION_STATE_KEY, null);
+          const isJustDropped = droppedSessionId !== null && droppedSessionId === openSessionId();
+          const lastPlace = moduleState.get(LAST_PLACE_STATE_KEY);
+          // Back at the same body soon after leaving (to the same kind of place, if the drop named one).
+          const isBackAtLastPlace = Boolean(lastPlace?.body) && lastPlace.body === body && lastPlace.system === data.StarSystem
+            && secondsBetween(lastPlace.leftAt, timestamp) <= RESUME_WINDOW_S
+            && (!isJustDropped || place().location === lastPlace.location);
+          if (isBackAtLastPlace && (isJustDropped || !openSessionId())) {
+            if (isJustDropped) {
+              // The drop's new session hasn't had anything in it yet: it's the old one carrying on.
+              moduleState.set(SESSION_STATE_KEY, null);
+              deleteSession.run(droppedSessionId);
+            }
+            resumeSession(lastPlace);
+          } else if (isJustDropped) {
+            setSessionBody.run(body, droppedSessionId);
+            const { kind, location, system } = place();
+            moduleState.set(PLACE_STATE_KEY, { ...place(), body });
+            if (body) {
+              const others = (moduleState.get(KNOWN_PLACES_STATE_KEY) ?? []).filter((known) => !(known.system === system && known.body === body));
+              moduleState.set(KNOWN_PLACES_STATE_KEY, [...others, { kind, location, system, body }].slice(-KNOWN_PLACE_COUNT));
+            }
+          } else if (!openSessionId() && body) {
+            // Back at a zone's body without a drop logged: a session there (dropped if nothing happens).
+            const known = (moduleState.get(KNOWN_PLACES_STATE_KEY) ?? []).find((candidate) => candidate.system === data.StarSystem && candidate.body === body);
+            if (known) beginSession(timestamp, known);
+          }
+          return;
+        }
+
+        case 'UnderAttack':
+          if (data.Target === 'You' && openSessionId()) addAttacked.run(timestamp, openSessionId());
+          return;
+
+        case 'SystemsShutdown':
+          if (openSessionId()) addShutdown.run(timestamp, openSessionId());
+          return;
+
+        case 'WingJoin':
+          moduleState.set(WING_STATE_KEY, [...new Set(data.Others ?? [])]);
+          addWingmates(wing());
+          return;
+        case 'WingAdd':
+          moduleState.set(WING_STATE_KEY, [...new Set([...wing(), data.Name].filter(Boolean))]);
+          addWingmates([data.Name]);
+          return;
+        case 'WingLeave':
+          moduleState.set(WING_STATE_KEY, []);
           return;
 
         case 'Music':
@@ -300,6 +455,7 @@ export default defineStatModule({
           recordKill({
             kind: event === 'CapShipBond' ? 'capship' : 'bond',
             reward: data.Reward ?? 0,
+            targetType: event === 'FactionKillBond' && isThargoidFaction(data.VictimFaction) ? getThargoidFromBond(data.Reward) : null,
             victimFaction: data.VictimFaction_Localised ?? data.VictimFaction,
           });
           return;
@@ -384,6 +540,7 @@ export default defineStatModule({
 
       if (SESSION_END_EVENTS.has(event)) {
         if (data.StarSystem) moduleState.set(SYSTEM_STATE_KEY, data.StarSystem);
+        if (event === 'FSDJump' || event === 'CarrierJump') moduleState.set(KNOWN_PLACES_STATE_KEY, []);
         const reason = { SupercruiseEntry: 'supercruise', FSDJump: 'jump', CarrierJump: 'jump', Docked: 'docked', Shutdown: 'quit' }[event];
         endSession(timestamp, reason);
       }
@@ -477,9 +634,9 @@ export default defineStatModule({
 
     const sessionColumns = `
       combat_sessions.id, combat_sessions.commander_id, commanders.name AS commander_name, started_at,
-      COALESCE(ended_at, last_activity_at) AS ended_at, ended_at IS NULL AS is_open, end_reason, location, star_system, ship_type, ship_name,
-      kills, bond_kills, bounty_credits, bond_credits, bounty_credits + bond_credits AS credits,
-      shields_down, lowest_hull, fighters_lost, died,
+      COALESCE(ended_at, last_activity_at) AS ended_at, ended_at IS NULL AS is_open, end_reason, kind, location, star_system, body,
+      ship_type, ship_name, kills, bond_kills, bounty_credits, bond_credits, bounty_credits + bond_credits AS credits,
+      shields_down, lowest_hull, fighters_lost, times_attacked, shutdowns, wingmates, died,
       ${sessionDuration} AS duration_s,
       CASE WHEN ${sessionDuration} > 0 THEN kills * 3600.0 / (${sessionDuration}) END AS kills_per_hour
     `;
@@ -497,11 +654,28 @@ export default defineStatModule({
         SELECT ${column} AS value, COUNT(*) AS count FROM combat_deaths ${deathFilter.whereClause}
         ${deathFilter.whereClause ? 'AND' : 'WHERE'} ${column} IS NOT NULL GROUP BY ${column}
       `).all(...deathFilter.parameters);
+      const killFilter = filterFor(request.query);
+      const killChoices = (column) => database.prepare(`
+        SELECT ${column} AS value, COUNT(*) AS count FROM combat_kills ${killFilter.whereClause}
+        ${killFilter.whereClause ? 'AND' : 'WHERE'} ${column} IS NOT NULL GROUP BY ${column}
+      `).all(...killFilter.parameters);
       const byLabel = (first, second) => first.label.localeCompare(second.label);
       response.json({
         sessions: {
+          // Kinds are labelled by the dashboard.
+          kinds: sessionChoices('kind').map((choice) => ({ ...choice, label: choice.value })),
           systems: sessionChoices('star_system').map((choice) => ({ ...choice, label: choice.value })).sort(byLabel),
           ships: sessionChoices('ship_type').map((choice) => ({ ...choice, label: getShipTypeName(choice.value) })).sort(byLabel),
+        },
+        kills: {
+          kinds: killChoices('kind').map((choice) => ({ ...choice, label: choice.value })),
+          factions: killChoices('victim_faction').map((choice) => ({ ...choice, label: choice.value })).sort(byLabel),
+          // By name, as the Victims table shows them: several journal ship types can share one.
+          targets: [...killChoices('target_type').reduce((byName, choice) => {
+            const name = getCombatantName(choice.value) ?? choice.value;
+            byName.set(name, { value: name, label: name, count: (byName.get(name)?.count ?? 0) + choice.count });
+            return byName;
+          }, new Map()).values()].sort(byLabel),
         },
         deaths: {
           causes: deathChoices('cause').map((choice) => ({ ...choice, label: choice.value })),
@@ -511,9 +685,10 @@ export default defineStatModule({
       });
     });
 
-    // GET /api/stats/combat-history/sessions?commander=&period=&search=&system=&ship=&sort=&order=&limit=&offset=
+    // GET /api/stats/combat-history/sessions?commander=&period=&search=&kind=&system=&ship=&sort=&order=&limit=&offset=
     router.get('/sessions', (request, response) => {
-      const sqlFilter = filterFor(request.query, { timestampColumn: 'started_at', searchColumns: ['location', 'star_system', 'ship_type', 'ship_name'] });
+      const sqlFilter = filterFor(request.query, { timestampColumn: 'started_at', searchColumns: ['location', 'star_system', 'body', 'ship_type', 'ship_name', 'wingmates'] });
+      if (request.query.kind) sqlFilter.add('kind = ?', String(request.query.kind));
       if (request.query.system) sqlFilter.add('star_system = ?', String(request.query.system));
       if (request.query.ship) sqlFilter.add('ship_type = ?', String(request.query.ship));
       const result = runPaginatedQuery(database, {
@@ -521,7 +696,7 @@ export default defineStatModule({
         sqlFilter,
         orderByClause: getOrderByClause(request.query, {
           started_at: 'started_at', duration: 'duration_s', kills: 'kills', kills_per_hour: 'kills_per_hour', credits: 'credits',
-          lowest_hull: 'COALESCE(lowest_hull, 1)',
+          lowest_hull: 'COALESCE(lowest_hull, 1)', shutdowns: 'shutdowns',
         }, 'started_at'),
         pagination: getPagination(request.query),
       });
@@ -576,32 +751,89 @@ export default defineStatModule({
       });
     });
 
-    // GET /api/stats/combat-history/victims?commander=&period=
-    // Bounty kills by the victim's ship type and pilot rank, and kills by victim faction.
+    const selectTargetTypes = database.prepare('SELECT DISTINCT target_type FROM combat_kills WHERE target_type IS NOT NULL');
+
+    // GET /api/stats/combat-history/kills?commander=&period=&search=&kind=&faction=&target=&sort=&order=&limit=&offset=
+    // Every kill, with the session it was in. ?target is a victim's name ("Cyclops Interceptor"),
+    // matching every journal ship type shown by that name.
+    router.get('/kills', (request, response) => {
+      const sqlFilter = filterFor(request.query, {
+        commanderColumn: 'combat_kills.commander_id',
+        timestampColumn: 'combat_kills.timestamp',
+        searchColumns: ['pilot_name', 'victim_faction', 'target_type', 'combat_sessions.location', 'combat_sessions.star_system'],
+      });
+      if (request.query.kind) sqlFilter.add('combat_kills.kind = ?', String(request.query.kind));
+      if (request.query.faction) sqlFilter.add('victim_faction = ?', String(request.query.faction));
+      if (request.query.target) {
+        const types = selectTargetTypes.all().map((row) => row.target_type).filter((type) => getCombatantName(type) === String(request.query.target));
+        if (types.length > 0) sqlFilter.add(`target_type IN (${types.map(() => '?').join(', ')})`, ...types);
+        else sqlFilter.add('0');
+      }
+      const result = runPaginatedQuery(database, {
+        selectSql: `
+          SELECT combat_kills.*, commanders.name AS commander_name,
+            combat_sessions.kind AS session_kind, combat_sessions.location AS session_location, combat_sessions.star_system
+          FROM combat_kills JOIN commanders ON commanders.id = combat_kills.commander_id
+          LEFT JOIN combat_sessions ON combat_sessions.id = combat_kills.session_id
+        `,
+        sqlFilter,
+        // Ties (several kills in one second) keep the order they were logged in.
+        orderByClause: `${getOrderByClause(request.query, {
+          timestamp: 'combat_kills.timestamp',
+          reward: 'reward',
+          kind: 'combat_kills.kind',
+          target: 'target_type IS NULL, target_type COLLATE NOCASE',
+          faction: 'victim_faction IS NULL, victim_faction COLLATE NOCASE',
+        }, 'timestamp')}, combat_kills.id DESC`,
+        pagination: getPagination(request.query),
+      });
+      response.json({
+        ...result,
+        rows: result.rows.map((kill) => ({
+          ...kill,
+          target_name: getCombatantName(kill.target_type),
+          ship_type_name: kill.ship_type ? getShipTypeName(kill.ship_type) : null,
+        })),
+      });
+    });
+
+    // GET /api/stats/combat-history/victims?commander=&period=&kind=bounty|bond&factionKind=bounty|bond
+    // Kills by what was killed (ships from bounties, Thargoid variants from bonds), bounty kills by
+    // pilot rank, and kills by victim faction. ?kind narrows the victims, and ?factionKind the
+    // factions, to bounties or bonds (capital ship bonds included).
     router.get('/victims', (request, response) => {
-      const bountyFilter = filterFor(request.query).add("kind = 'bounty'");
-      const byShipType = database.prepare(`
-        SELECT target_type AS type, COUNT(*) AS kills, SUM(reward) AS credits FROM combat_kills ${bountyFilter.whereClause} GROUP BY target_type
-      `).all(...bountyFilter.parameters);
+      const addKind = (sqlFilter, kind) => {
+        if (kind === 'bounty') sqlFilter.add("kind = 'bounty'");
+        else if (kind === 'bond') sqlFilter.add("kind <> 'bounty'");
+        return sqlFilter;
+      };
+      // Bounties name the ship (an unnamed one is "Unknown"); of bonds only Thargoids' are known.
+      const victimFilter = addKind(filterFor(request.query).add("(kind = 'bounty' OR (kind = 'bond' AND target_type IS NOT NULL))"), request.query.kind);
+      const byVictimType = database.prepare(`
+        SELECT target_type AS type, COUNT(*) AS kills, SUM(reward) AS credits FROM combat_kills ${victimFilter.whereClause} GROUP BY target_type
+      `).all(...victimFilter.parameters);
       // Several internal types can share a display name; merge them.
-      const ships = new Map();
-      for (const row of byShipType) {
+      const victims = new Map();
+      for (const row of byVictimType) {
         const name = getCombatantName(row.type) ?? 'Unknown';
-        const merged = ships.get(name) ?? { name, kills: 0, credits: 0 };
+        // hasType: a known ship or Thargoid, which the kills list can be narrowed to (by its name).
+        const merged = victims.get(name) ?? { name, hasType: row.type !== null, isThargoid: getCombatantKind(row.type) === 'thargoid', kills: 0, credits: 0 };
         merged.kills += row.kills;
         merged.credits += row.credits;
-        ships.set(name, merged);
+        victims.set(name, merged);
       }
+      // Ranks come from scans of pilots, so only bounties have them.
+      const bountyFilter = filterFor(request.query).add("kind = 'bounty'");
       const byRank = database.prepare(`
         SELECT pilot_rank AS rank, COUNT(*) AS kills FROM combat_kills ${bountyFilter.whereClause} GROUP BY pilot_rank
       `).all(...bountyFilter.parameters);
-      const killFilter = filterFor(request.query);
+      const factionFilter = addKind(filterFor(request.query), request.query.factionKind);
       const byFaction = database.prepare(`
-        SELECT victim_faction AS faction, COUNT(*) AS kills, SUM(reward) AS credits FROM combat_kills ${killFilter.whereClause}
+        SELECT victim_faction AS faction, COUNT(*) AS kills, SUM(reward) AS credits FROM combat_kills ${factionFilter.whereClause}
         GROUP BY victim_faction ORDER BY kills DESC LIMIT 25
-      `).all(...killFilter.parameters);
+      `).all(...factionFilter.parameters);
       response.json({
-        byShip: [...ships.values()].sort((first, second) => second.kills - first.kills),
+        byVictim: [...victims.values()].sort((first, second) => second.kills - first.kills),
         byRank: [
           ...PILOT_RANKS.map((rank) => ({ rank, kills: byRank.find((row) => row.rank === rank)?.kills ?? 0 })),
           { rank: null, kills: byRank.filter((row) => !PILOT_RANKS.includes(row.rank)).reduce((total, row) => total + row.kills, 0) },
@@ -643,6 +875,7 @@ function describeSession(session) {
     ...session,
     is_open: Boolean(session.is_open),
     died: Boolean(session.died),
+    wingmates: JSON.parse(session.wingmates ?? '[]'),
     ship_type_name: session.ship_type ? getShipTypeName(session.ship_type) : null,
   };
 }

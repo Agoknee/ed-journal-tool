@@ -25,13 +25,17 @@ export class UpdateMonitor {
     this.fetchLatest = fetchLatest;
     this.timer = null;
     this.runningCheck = null;
+    this.runningCheckIsManual = false;
     /**
-     * null until a check has worked, and while checking is turned off.
+     * null until a check has worked, and from when checking is turned off until a check is asked for.
      * @type {{ checkedAt: string, currentVersion: string, latestVersion: string | null, url: string | null, publishedAt: string | null, isNewer: boolean } | null}
      */
     this.status = null;
+    // Turned on, it checks straight away; turned off, the last result is forgotten at once.
     settings.onChange((changedKeys) => {
-      if (changedKeys.includes('checkForUpdates')) this.check();
+      if (!changedKeys.includes('checkForUpdates')) return;
+      if (this.isEnabled) this.check();
+      else if (this.status) this.setStatus(null);
     });
   }
 
@@ -49,23 +53,33 @@ export class UpdateMonitor {
     clearInterval(this.timer);
   }
 
-  /** Never throws. Turned off, it forgets the last result; a failed check keeps it. */
-  check() {
-    this.runningCheck ??= this.runCheck().finally(() => {
-      this.runningCheck = null;
-    });
+  /**
+   * Never throws. A failed check keeps the last result. The automatic checks (at startup and
+   * hourly) ask GitHub only while checking is turned on; one asked for (Settings → Updates →
+   * Check Now, isManual) asks it either way.
+   * @param {{ isManual?: boolean }} [options]
+   * @returns {Promise<string | null>} why the check failed (for Check Now to show), or null
+   */
+  check({ isManual = false } = {}) {
+    // An automatic check already under way, while checking is off, asks nothing: start the asked-for one after it.
+    if (isManual && this.runningCheck && !this.runningCheckIsManual && !this.isEnabled) {
+      return this.runningCheck.then(() => this.check({ isManual }));
+    }
+    if (!this.runningCheck) {
+      this.runningCheckIsManual = isManual;
+      this.runningCheck = this.runCheck(isManual).finally(() => {
+        this.runningCheck = null;
+      });
+    }
     return this.runningCheck;
   }
 
-  async runCheck() {
-    if (!this.isEnabled) {
-      if (this.status) this.setStatus(null);
-      return;
-    }
+  async runCheck(isManual) {
+    if (!isManual && !this.isEnabled) return null;
     try {
       const release = await this.fetchLatest();
-      // Turned off while GitHub was answering: nothing to show.
-      if (!this.isEnabled) return;
+      // Turned off while GitHub was answering an automatic check: nothing to show.
+      if (!isManual && !this.isEnabled) return null;
       const isNewer = Boolean(release) && compareVersions(release.version, this.currentVersion) > 0;
       if (isNewer && this.status?.latestVersion !== release.version) {
         logger.info(`ED Journal Tool ${release.version} is available (this is ${this.currentVersion}): ${release.url}`);
@@ -78,8 +92,10 @@ export class UpdateMonitor {
         publishedAt: release?.publishedAt ?? null,
         isNewer,
       });
+      return null;
     } catch (error) {
       logger.debug(`Couldn't check GitHub for a newer release: ${error.message}`);
+      return error.message;
     }
   }
 

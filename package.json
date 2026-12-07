@@ -1,6 +1,6 @@
 {
   "name": "ed-journal-tool",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "description": "Monitors Elite Dangerous journal files, stores them in SQLite and serves stats through an API and React dashboard.",
   "type": "module",
   "private": true,
@@ -15,15 +15,14 @@
   "scripts": {
     "test": "node --test test/",
     "lint": "node client/node_modules/oxlint/bin/oxlint -c .oxlintrc.json src test && npm run lint --prefix client",
-    "start": "node src/index.mjs --dev-client",
-    "start:built": "node src/index.mjs",
+    "screenshots": "node scripts/user-guide-screenshots/take-screenshots.mjs",
+    "start": "node scripts/restart-dev-server.mjs --fresh-copy",
+    "start:built": "node scripts/restart-dev-server.mjs --fresh-copy --no-dev-client",
     "restart": "node scripts/restart-dev-server.mjs",
+    "stop": "node scripts/restart-dev-server.mjs --stop",
+    "debug": "node scripts/restart-dev-server.mjs --fresh-copy --debug",
+    "debug:built": "node scripts/restart-dev-server.mjs --fresh-copy --no-dev-client --debug",
     "mock-reporting": "node scripts/mock-reporting-servers.mjs",
-    "start:test": "node scripts/restart-dev-server.mjs --test --fresh-copy",
-    "restart:test": "node scripts/restart-dev-server.mjs --test",
-    "stop:test": "node scripts/restart-dev-server.mjs --test --stop",
-    "debug": "node src/index.mjs --debug --dev-client",
-    "debug:built": "node src/index.mjs --debug",
     "client:install": "npm install --prefix client",
     "client:dev": "npm run dev --prefix client",
     "client:build": "npm run build --prefix client",
@@ -44,6 +43,7 @@
     "ajv-draft-04": "^1.0.0",
     "ajv-formats": "^3.0.1",
     "esbuild": "^0.28.2",
+    "playwright-core": "^1.65.1",
     "resedit": "^3.1.1"
   },
   "pkg": {

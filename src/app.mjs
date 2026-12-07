@@ -48,7 +48,7 @@ export async function startApp() {
 
   // On Windows there's a tray icon (--no-tray turns it off), and the executable runs in the
   // background (no console window) unless started with --console; see windows/background.mjs.
-  // Run with node (npm start) it stays in its console.
+  // Run with node (from source) it stays in its console.
   const isPackaged = Boolean(process.pkg);
   const showsTray = process.platform === 'win32' && (options.tray ?? true);
   const isInBackground = isBackgroundChild();
@@ -107,8 +107,8 @@ export async function startApp() {
   const compression = createCompressionProgress(eventHub);
   const settings = new SettingsStore();
   const updateMonitor = new UpdateMonitor({ eventHub, settings });
-  // Reporting to EDDN, Inara and EDSM: off until turned on in Settings. --mock-reporting (the test
-  // copy, npm run start:test) sends to local stand-ins instead (reporting/endpoints.mjs).
+  // Reporting to EDDN, Inara and EDSM: off until turned on in Settings. --mock-reporting (the
+  // development server, npm start) sends to local stand-ins instead (reporting/endpoints.mjs).
   const killSwitches = new KillSwitchMonitor();
   const reporter = new Reporter({
     database,

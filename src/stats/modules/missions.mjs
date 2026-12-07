@@ -3,6 +3,7 @@ import { defineStatModule } from '../define-stat-module.mjs';
 import { getDockedLocation, trackDockingState } from '../docking-state.mjs';
 import { getCommodityDisplayName, getCommodityKey } from '../commodity-names.mjs';
 import { SqlFilter, addStandardFilters, getCommanderIdFilter, getOrderByClause, getPagination, runPaginatedQuery, sumBy } from '../query-helpers.mjs';
+import { getShipTypeName } from '../../game-data/ships.mjs';
 import { getShownCargoByCommander } from './inventory.mjs';
 
 /**
@@ -12,7 +13,8 @@ import { getShownCargoByCommander } from './inventory.mjs';
  *
  * status: active | redirected (objective done, return to hand in) | completed | failed | abandoned
  *         | removed (missing from the game's mission list at login, e.g. expired while offline).
- * Active or redirected missions past their expiry are reported as "expired" by the API.
+ * Active or redirected missions past their expiry are reported as "expired" by the API, and active
+ * cargo missions with everything delivered as "filled".
  *
  * Massacre kills are counted from Bounty and FactionKillBond events against the target faction, in
  * the target system. As in game, a kill counts once per issuing faction: toward the oldest of that
@@ -299,7 +301,10 @@ export default defineStatModule({
     const nowSql = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')";
     // Open missions past their expiry are reported as expired.
     const isExpiredSql = `(missions.status = 'removed' OR (missions.status IN ('active', 'redirected') AND missions.expiry < ${nowSql}))`;
-    const effectiveStatusSql = `CASE WHEN ${isExpiredSql} THEN 'expired' ELSE missions.status END`;
+    // A cargo mission with everything delivered is filled: the game doesn't redirect it (as it does
+    // a massacre), it waits to be handed in at the station where it was taken.
+    const isFilledSql = "(missions.status = 'active' AND missions.category <> 'donation' AND missions.commodity_count > 0 AND missions.items_delivered >= missions.commodity_count)";
+    const effectiveStatusSql = `CASE WHEN ${isExpiredSql} THEN 'expired' WHEN ${isFilledSql} THEN 'filled' ELSE missions.status END`;
     const openMissionsSql = `missions.status IN ('active', 'redirected') AND (missions.expiry IS NULL OR missions.expiry >= ${nowSql})`;
     const missionColumnsSql = `
       missions.id, missions.commander_id, commanders.name AS commander_name, missions.mission_id, missions.accepted_at,
@@ -342,7 +347,8 @@ export default defineStatModule({
       response.json({
         open: {
           count: open.length,
-          redirected: open.filter((mission) => mission.status === 'redirected').length,
+          // Ready to hand in: redirected, or a cargo mission filled.
+          redirected: open.filter((mission) => mission.status === 'redirected' || mission.status === 'filled').length,
           reward: sumBy(open, 'reward'),
           wingReward: sumBy(open.filter((mission) => mission.is_wing), 'reward'),
           nextExpiry: open.map((mission) => mission.expiry).filter(Boolean).sort()[0] ?? null,
@@ -453,8 +459,19 @@ export default defineStatModule({
         commodity.reward += mission.reward ?? 0;
       }
 
+      // The ship each commander is flying, with how much it carries (from its last loadout), for
+      // the overview's trips left. Fleet's tables: no ship until a loadout has been seen.
+      const currentShips = database.prepare(`
+        SELECT fleet_current_ship.commander_id AS commanderId, fleet_ships.ship_type AS shipType, fleet_ships.ship_name AS shipName,
+          fleet_ships.cargo_capacity AS cargoCapacity
+        FROM fleet_current_ship
+        JOIN fleet_ships ON fleet_ships.commander_id = fleet_current_ship.commander_id AND fleet_ships.ship_id = fleet_current_ship.ship_id
+        WHERE ?1 IS NULL OR fleet_current_ship.commander_id = ?1
+      `).all(getCommanderIdFilter(request.query)).map((ship) => ({ ...ship, shipTypeName: getShipTypeName(ship.shipType) }));
+
       response.json({
         missions,
+        currentShips,
         commodities: [...commodities.values()]
           .map((commodity) => ({ ...commodity, categories: [...commodity.categories], stillToFind: Math.max(0, commodity.remaining - commodity.inCargo) }))
           .sort((first, second) => second.remaining - first.remaining),

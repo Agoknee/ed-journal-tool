@@ -37,6 +37,14 @@ export function createJournalRoutes(database, { journalDirectories, journalDirec
     response.json({ commanders: commanderRows });
   });
 
+  // GET /api/journals/last-entry -> { lastEntryAt }
+  // The newest journal entry's time, for the status bar: refetched on every journal change, so it
+  // reads only the journal file list (the summary also counts events over every entry).
+  router.get('/journals/last-entry', (request, response) => {
+    const row = database.prepare('SELECT MAX(last_timestamp) AS last_entry_at FROM journal_files').get();
+    response.json({ lastEntryAt: row.last_entry_at ?? null });
+  });
+
   // GET /api/journals/summary?commander=
   router.get('/journals/summary', (request, response) => {
     const commanderIdFilter = getCommanderIdFilter(request.query);

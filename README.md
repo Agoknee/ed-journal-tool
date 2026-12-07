@@ -16,10 +16,12 @@ This tool is 100% vibe-coded by Claude. It's something I've been wanting to buil
 
 ## Features
 
+The [User Guide](docs/user-guide/README.md) walks through every page of the dashboard, with screenshots.
+
 - **Stats, stats, and more stats (with more to come).** Commanders (fleet, inventory, ranks and reputation, credits, engineers), fleet carriers (details, jump history, bank history), travel, trade and markets, carrier depots, BGS activity, missions, combat and chat, across every commander in your journals.
 - **Massacre stacks.** Tracks AFK massacre stacks like OD Elite Tracker or EDMT: missions grouped by target, the kills the stack needs (as many as its largest faction asks for), progress for each faction, and the rewards. Wing mining missions (WMM) are tracked under Missions → Mining & Cargo too, but haven't been tested yet. Plans to add a button to auto-launch Pab's AFK monitor matched to the correct journal file.
 - **A live combat panel** for AFK sessions: kills and kill rate, time since the last kill, the time left to finish the stack, and warnings for your fighter (destroyed, rebuilt, or not deployed), shields, hull, hardpoints and fuel (including whether it lasts until the stack is done).
-- **Combat history:** every session, kill, death and interdiction, with kills over time, when you fight, and who you fought.
+- **Combat history:** every session, kill, death and interdiction, with kills over time, when you fight, and who you fought: sessions by kind (AX and other conflict zones, extraction sites, beacons, rings) with Thargoid shutdowns and your wing, Thargoid kills by variant, and the whole page narrowed to one session with a click.
 - **A 3D galaxy map of your travels,** with a time-lapse replay. Every jump in the jump history's filters (time period, jump type, ship, star class, allegiance, economy, government, security, first visits only) is drawn as a glowing trail over the Milky Way, with stars coloured by class; play it back by jump or by the clock, follow a commander, or fly to a system.
 - **BGS reports like BGS-Tally.** Activity per system and faction, with a button that copies a Discord-ready message in BGS-Tally's ANSI format, for one commander or all of them combined. It reads the journals themselves, so nothing is missed: it doesn't matter which games were launched in which order, or whether EDJT was running at the time. Activity the journals don't record can be added as manual adjustments.
 - **BGS tick tracking,** with a tick history, and a warning when your PC's clock is off from the game server's (which throws off carrier jump and cooldown timers).
@@ -119,21 +121,32 @@ A request that came through a proxy (it has `X-Forwarded-For`) is never treated 
 npm install
 npm run client:install
 npm run build          # builds the dashboard into client/dist
-npm start              # serves the dashboard from source with Vite (hot reload)
-npm run start:built    # serves the built dashboard from client/dist (run npm run build first)
+npm start              # the development server: a fresh copy of your data, the dashboard from source with Vite (hot reload)
+npm run start:built    # the same with the built dashboard from client/dist (run npm run build first)
 npm run debug          # same as npm start, with verbose logging (npm run debug:built for the built dashboard)
-npm run restart        # stops the running server (however it was started) and starts it again in the background
-                       # with the same options (or: npm run restart -- <options>), logging to %TEMP%\edjt-dev\dev-server.log
+npm run restart        # restarts it (to pick up server changes), keeping its copy of your data and its options
+npm run stop           # stops it
 npm run dist           # builds dist/ed-journal-tool-<version> (Linux) and .exe (Windows), client included
 ```
 
-Then open http://localhost:4267.
+Then open http://localhost:4269.
 
-### Client development
+### The development server
 
-`npm start` runs Vite inside the server, so the dashboard and API share port 4267 with hot reload. Alternatively, run `npm run start:built` and `npm run client:dev` for a standalone Vite server that proxies `/api` to port 4267 (set `API_SERVER_URL` to change that).
+EDJT you play with is an installed release, on port 4267; it updates only with new releases. The development server runs beside it without touching it:
 
-`npm run restart -- <options>` replaces the server's options rather than adding to them, so give every option it should run with. A plain `npm run restart` then keeps them.
+- **Your live data, copied.** `npm start` copies your database (a consistent snapshot, even while the release is writing to it), `settings.json` and Inara images to a scratch folder, `%TEMP%\edjt-test\edjt` (`$TMPDIR/edjt-test/edjt` on Linux), and runs on that. It reads the same journal folders as the release (EDJT only ever reads journals), so it keeps up with the game as you play. Migrations, resets and settings changes only ever change the copy. `npm start` makes a new copy each time; `npm run restart` keeps the one it has.
+- **Port 4269**, no tray icon (only the release has one), and in the background: it keeps running when the terminal closes. Its log is `%TEMP%\edjt-dev\dev-server.log` (`Get-Content $env:TEMP\edjt-dev\dev-server.log -Wait -Tail 100` follows it across restarts).
+- **Nothing reported for real.** It runs with `--mock-reporting`, which sends every EDDN, Inara and EDSM report to stand-ins it runs on port 4268, logging each request to `%TEMP%\edjt-dev\mock-reporting.jsonl`. `npm run mock-reporting` runs the stand-ins on their own. The stand-ins get EDDN messages on its test schemas.
+- `npm start`, `restart` and `stop` only ever stop an EDJT from this checkout started with `--mock-reporting`, never the release (or any other EDJT).
+
+`npm start -- <options>` and `npm run restart -- <options>` replace the options it runs with (a plain `npm run restart` then keeps them); the test copy's own (port, `--mock-reporting`, `--no-tray`, `--dev-client` unless `--no-dev-client`) are added whatever is given.
+
+The dashboard hot-reloads; server changes need `npm run restart`. Alternatively, run `npm run start:built` and `npm run client:dev` for a standalone Vite server that proxies `/api` to port 4269 (set `API_SERVER_URL` to change that).
+
+### User guide screenshots
+
+`npm run screenshots` retakes the [User Guide](docs/user-guide/README.md)'s screenshots from the development server (`npm start` first), into `docs/user-guide/images`; name shots to retake only those (`npm run screenshots -- galaxy-map chat`). It drives the installed Edge (Windows) or Chrome headless with `playwright-core`, and renames every commander, carrier, ship, squadron and player in the API responses as the browser gets them, so real data can be shown without anything identifying (`scripts/user-guide-screenshots/anonymizer.mjs`). It also makes the development server look like the released app: no "test copy" notice under Reporting, and the usual data folder rather than the copy's. Your own names go in `scripts/user-guide-screenshots/names.local.mjs`, which git ignores (copy `names.example.mjs`). After each shot the page's text is checked for the real names; it lists the shots to look at, some of which are only ordinary words that are also someone's name. The shots are listed in `shots.mjs`. The live combat panel and cargo missions only show while someone is playing, so their shots come from a simulated session (`simulated-session.mjs`): a generated journal of a made-up commander mid-way through a massacre stack, with a `Status.json`, read by a separate EDJT on port 4270 with its own data folder in `%TEMP%\edjt-simulation`, started and stopped by the script.
 
 ### Standalone executables
 
@@ -143,6 +156,8 @@ Then open http://localhost:4267.
 - `ed-journal-tool-<version>` (Linux), and `ed-journal-tool-<version>-linux-x64-install.sh`, which installs it for the current user with its icon and a menu entry (`sh ed-journal-tool-<version>-linux-x64-install.sh --help` for its options).
 
 ### Releases
+
+Work happens on branches made from `develop`, and their pull requests go into `develop`. A release is a pull request from `develop` into `main`.
 
 `main` only changes through pull requests, which have to pass two required checks:
 
@@ -187,7 +202,8 @@ journal files ──▶ JournalIngester ──▶ journal_files / journal_entrie
 - **Settings** (`src/settings/settings-store.mjs`): kept in `settings.json` in the data folder (`%LOCALAPPDATA%\edjt`, or `~/.local/share/edjt`), not in the database, so the SQL tool can't read the password hash and deleting `journals.db` to start afresh keeps them. New settings are added to `SETTING_DEFINITIONS` there, with a default and a check; the dashboard reads them from `GET /api/settings`.
 - **Connections EDJT makes by itself.** Nothing about you or your journals is sent in any of them:
   - **Frontier's server time** (`api.orerve.net`), at startup and hourly, to check this computer's clock (`src/clock-check.mjs`).
-  - **GitHub's latest release** (`api.github.com/repos/Agoknee/ed-journal-tool/releases/latest`), at startup and hourly, unless "Check for updates" is turned off under Settings (`src/github/update-check.mjs`). Drafts and prereleases aren't counted, so a release shows once it's published.
+  - **GitHub's latest release** (`api.github.com/repos/Agoknee/ed-journal-tool/releases/latest`), at startup and hourly unless "Automatically check for updates" is turned off under Settings, and from Settings → Updates → Check Now either way (`src/github/update-check.mjs`). Drafts and prereleases aren't counted, so a release shows once it's published.
+  - **The BGS tick** (`tick.infomancer.uk`, the source BGS-Tally uses), every 5 minutes, to split BGS activity by tick (`src/bgs-ticks.mjs`).
   - **Inara's rank, Powerplay and engineer images**, on first run and whenever some are missing, unless started with `--no-download-images` (`src/assets/inara-assets.mjs`).
   - **The reporting off-switch** (`raw.githubusercontent.com/Agoknee/ed-journal-tool/killswitches/killswitches.json`), at startup and hourly: lets a released version be stopped from sending something to EDDN, Inara or EDSM. If it can't be read, nothing is blocked (`src/github/kill-switches.mjs`).
   - **EDDN, Inara and EDSM**, only for the commanders and services turned on under Settings → Reporting (see below).
@@ -196,14 +212,10 @@ journal files ──▶ JournalIngester ──▶ journal_files / journal_entrie
   - **Inara** (`src/reporting/inara.mjs`): your Inara commander profile, as "ED Journal Tool": credits and game statistics (at session start), pilot, engineer and Powerplay ranks, major and minor faction reputation, materials, cargo and Odyssey ship locker, ships, loadouts and stored modules, the flight log (jumps, docks, carrier jumps, landings) and location, missions, combat (deaths, interdictions, commander kills), friends (added when they accept or come online, once a session; removed when lost), Odyssey suit loadouts, and community goals with your progress in them (your progress when it changes; the goal when its tier or state changes, or its totals at most once an hour). Needs your Inara API key (Inara → Settings → API key). One request per commander at most every 35 seconds with everything waiting; of repeated whole-list updates (materials, cargo, a loadout, ...) only the newest is sent, and a list isn't sent again unchanged. Nothing over 30 days old, nothing from a beta or the Legacy client, nothing while crewing on someone else's ship. If Inara refuses the API key, sending stops for that commander, keeping what's waiting, until the key is entered again.
   - **EDSM** (`src/reporting/edsm.mjs`): your EDSM flight log and commander profile, and the discoveries credited to you. EDSM takes journal lines as the game wrote them, with the system, station and ship you were in added (EDSM asks for them), and decides itself what to keep; events on EDSM's discard list aren't sent (the list is read from EDSM every 2 hours). Needs your EDSM commander name and API key (EDSM → My API Key). Up to 200 events a request, at most every 10 seconds per commander, following EDSM's rate limit. Nothing from a beta, the Legacy client or an unknown game version, nothing while crewing on someone else's ship. If EDSM refuses the name or key, sending stops for that commander until they're entered again; if it refuses EDJT's version, EDSM reporting stops until EDJT is updated. To hold scans back, pause exploration data (that holds them for every service). Separately, EDSM's own account setting "Delay scanned celestial bodies until docked?" makes EDSM keep the bodies it receives off its public map until you dock; EDJT has no part in it.
   - **What's sent:** only journal entries read after a service is turned on. Entries from while EDJT wasn't running (or read more than 10 minutes after they were written) wait until you choose **Send** or **Discard** in the banner; market data from then is dropped, as it's stale.
-  - **Pausing**, from the Reporting button on a commander's card: exploration data, market data, everything else, or everything. While paused, exploration and other data is held, and sent or discarded when you resume; market data is dropped.
+  - **Pausing**, from the Reporting button on a commander's card (shown while the commander is in the game, or while their reporting is paused, waiting on a catch-up, or stopped) or in Settings: exploration data, market data, everything else, or everything. While paused, exploration and other data is held, and sent or discarded when you resume; market data is dropped.
   - **API keys** (Inara, EDSM) are encrypted in `settings.json`: on Windows with Windows' own protected storage (DPAPI), which only your Windows account on this computer can decrypt; on Linux with a random key in `~/.config/edjt/secret.key` (or `$XDG_CONFIG_HOME/edjt`), readable only by you and kept outside the data folder. Copied to another computer, the settings and database work as before except that the API keys have to be entered again. EDJT has to decrypt them to send while you're away, so a program running as you could too. Saved keys are never shown again.
   - **Database reset:** what was waiting to be sent is dropped, and nothing read again is sent.
-  - **Testing changes to EDJT:** run from source (`npm start`), EDJT reports to the real services like the executables, so it can be used for playing. Try changes in a separate test copy instead, which runs in the background beside yours:
-    - `npm run start:test` copies your database and `settings.json` to a scratch folder (`%TEMP%\edjt-test\edjt`) and starts EDJT from source on port 4269, with no tray icon (so only yours has one). It runs with `--mock-reporting`, which sends every report to stand-ins for EDDN, Inara and EDSM that it runs on port 4268, logging each request to `%TEMP%\edjt-dev\mock-reporting.jsonl`. Its own log is `%TEMP%\edjt-dev\test-server.log`.
-    - `npm run restart:test` restarts it to pick up server changes, keeping its copy; `npm run stop:test` stops it. The dashboard hot-reloads as usual.
-    - `npm run restart` and these never touch each other's EDJT.
-    - Restart the one you play with (`npm run restart`) once a change works in the copy. `npm run mock-reporting` runs the stand-ins on their own. The stand-ins get EDDN messages on its test schemas; everything else, from source too, uses the live ones.
+  - **Testing changes to EDJT:** the development server (`npm start`) reports to stand-ins, never the real services ([The development server](#the-development-server)). EDJT run from source directly (`node src/index.mjs`, without `--mock-reporting`) reports to the real services like the executables, on EDDN's live schemas.
 
 ## Adding or removing a stat
 
@@ -220,15 +232,16 @@ On the next launch, a new module processes all stored entries. Bumping `version`
 | `GET /api/settings`, `PATCH /api/settings` | Settings; `PUT /api/settings/password` `{ newPassword, currentPassword? }`, `DELETE /api/settings/password` |
 | `GET /api/database`, `POST /api/database/reset` `{ confirmation: "RESET", currentPassword? }` | Size on disk and what's stored; deleting everything and reading the journals again (secure connections only; the password is needed from other devices) |
 | `GET /api/status` | Scan progress, module status |
+| `POST /api/update/check` | Check GitHub for a newer release now |
 | `GET /api/commanders` | Commander list |
-| `GET /api/journals`, `/api/journals/summary`, `/api/journals/:id/entries` | Journal files, counts, active files, raw entries |
+| `GET /api/journals`, `/api/journals/summary`, `/api/journals/last-entry`, `/api/journals/:id/entries` | Journal files, counts, active files, the newest entry's time, raw entries |
 | `POST /api/sql` `{ query }` | Raw SQL on a read-only connection (max 1000 rows); `GET /api/sql/schema` |
 | `GET /api/events` | Server-sent events: `journals`, `stats`, `scan`, `statsBuild`, `compression`, `clock`, `notes`, `ticks`, `adjustments`, `shipStatus` |
 | `GET /api/stats` / `POST /api/stats/rebuild` `{ module? }` | List or rebuild stat modules |
 | `/api/stats/commanders` | Profiles, ranks, ship, game mode |
 | `/api/stats/travel/{locations,summary,jumps,filters,map,top-systems}` | Location; normal / supercharged / synthesis / taxi / carrier jumps with ship, star class and system details; filter choices; the galaxy map's jumps (systems listed once, oldest first) |
 | `/api/stats/assets`, `/api/stats/assets/:commanderId` | Credits, fleet, modules, materials, locker, cargo |
-| `/api/stats/carriers`, `/jumps`, `/transactions` | FC/SFC details and history, commander carrier status |
+| `/api/stats/carriers`, `/jumps`, `/transactions`, `/orders` | FC/SFC details and history (jumps, bank transfers, every trade order set, changed or cancelled), commander carrier status; trade orders with what was left on them at the last visit to the carrier's commodity market (saved from Market.json as it's written, in `carrier_snapshots`) |
 | `/api/stats/commodities/{trades,totals,list}` | Commodity purchase/sale history and totals |
 | `/api/stats/fuel-deposits/{deposits,totals}` | Carrier depot tritium deposits |
 | `/api/stats/markets` | Known stations/carriers (resolves market ids to names) |

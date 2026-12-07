@@ -1,10 +1,13 @@
 import { useState } from 'react';
+import ChoiceSearch from '../components/ChoiceSearch.jsx';
+import CopyableSystem from '../components/CopyableSystem.jsx';
+import CopyableText from '../components/CopyableText.jsx';
 import DataTable from '../components/DataTable.jsx';
 import FilterBar from '../components/FilterBar.jsx';
 import { useListFilters, useTableState } from '../hooks/use-list-filters.js';
 import { Badge, LoadingState, Section, StatCard, StatGrid } from '../components/ui.jsx';
 import { useApi } from '../hooks/use-api.js';
-import { formatCredits, formatDateTime, formatFullCredits, formatNumber, formatSystemName } from '../format.js';
+import { formatCredits, formatDateTime, formatFullCredits, formatNumber } from '../format.js';
 
 export default function TradePage({ commanderFilter }) {
   const { filters, updateFilter, queryParams } = useListFilters();
@@ -28,12 +31,14 @@ export default function TradePage({ commanderFilter }) {
             <option value="buy">Purchases Only</option>
             <option value="sell">Sales Only</option>
           </select>
-          <select value={commodity} onChange={(changeEvent) => setCommodity(changeEvent.target.value)}>
-            <option value="">All Commodities</option>
-            {(commodityListRequest.data?.commodities ?? []).map((commodityOption) => (
-              <option key={commodityOption.commodity} value={commodityOption.commodity}>{commodityOption.commodity_name}</option>
-            ))}
-          </select>
+          <ChoiceSearch
+            label="All Commodities"
+            value={commodity}
+            choices={(commodityListRequest.data?.commodities ?? []).map((commodityOption) => ({
+              value: commodityOption.commodity, label: commodityOption.commodity_name, count: commodityOption.trade_count,
+            }))}
+            onChange={setCommodity}
+          />
           <label className="checkbox">
             <input type="checkbox" checked={isCarriersOnly} onChange={(changeEvent) => setIsCarriersOnly(changeEvent.target.checked)} />
             Carriers Only
@@ -90,8 +95,8 @@ export default function TradePage({ commanderFilter }) {
             { key: 'unit_price', label: 'Unit price', align: 'right', render: (trade) => formatFullCredits(trade.unit_price) },
             { key: 'total_value', label: 'Total', align: 'right', sortKey: 'value', render: (trade) => formatCredits(trade.total_value) },
             { key: 'profit', label: 'Profit', align: 'right', sortKey: 'profit', render: (trade) => (trade.profit === null ? '—' : formatCredits(trade.profit)) },
-            { key: 'market_name', label: 'Market', sortKey: 'market', render: (trade) => <>{trade.market_name ?? `#${trade.market_id}`} {trade.is_carrier === 1 && <Badge tone="info">FC</Badge>}</> },
-            { key: 'star_system', label: 'System', render: (row) => formatSystemName(row.star_system) ?? '—' },
+            { key: 'market_name', label: 'Market', sortKey: 'market', render: (trade) => <>{trade.market_name ? <CopyableText copyText={trade.market_name}>{trade.market_name}</CopyableText> : `#${trade.market_id}`} {trade.is_carrier === 1 && <Badge tone="info">FC</Badge>}</> },
+            { key: 'star_system', label: 'System', render: (row) => <CopyableSystem starSystem={row.star_system} /> },
           ]}
         />
       </Section>

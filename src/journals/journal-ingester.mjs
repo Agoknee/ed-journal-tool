@@ -4,6 +4,7 @@ import path from 'node:path';
 import { runInTransaction } from '../database/database.mjs';
 import { getEntryCodec } from '../database/entry-compression.mjs';
 import { logger } from '../logger.mjs';
+import { createCarrierSnapshotRecorder } from './carrier-snapshots.mjs';
 import { checkStoredEntryOrderOnce, isStoredOutOfOrder, noteLateJournal, restoreEntryOrderIfNeeded } from './entry-order.mjs';
 import { compareJournalFileNames, getJournalSortKey, isJournalFileName, isLegacyGameVersion } from './journal-files.mjs';
 import { readJournalLines } from './journal-reader.mjs';
@@ -40,6 +41,7 @@ export class JournalIngester {
     this.database = database;
     this.journalDirectories = normalizeJournalDirectories(journalDirectories ?? [journalDirectory]);
     this.statements = prepareStatements(database);
+    this.carrierSnapshots = createCarrierSnapshotRecorder(database);
     this.backfillHeaderHashes();
     checkStoredEntryOrderOnce(database);
   }
@@ -284,7 +286,7 @@ export class JournalIngester {
     const codec = getEntryCodec(this.database);
     const eventCounts = new Map();
     for (const { lineNumber, journalEntry, rawLine } of readResult.parsedLines) {
-      const { changes } = this.statements.insertEntry.run(
+      const { changes, lastInsertRowid } = this.statements.insertEntry.run(
         fileRecord.id,
         commanderId,
         lineNumber,
@@ -293,6 +295,9 @@ export class JournalIngester {
         codec.encode(rawLine),
       );
       if (changes) eventCounts.set(journalEntry.event, (eventCounts.get(journalEntry.event) ?? 0) + 1);
+      // A carrier's Market.json is overwritten by the next market opened, so it's saved now (before
+      // the stats read this entry), while it can still be the file this entry announced.
+      if (changes && journalEntry.event === 'Market') this.carrierSnapshots.recordMarket(journalEntry, Number(lastInsertRowid), fileRecord.directory);
     }
     for (const [eventName, entryCount] of eventCounts) this.statements.addFileEventCount.run(fileRecord.id, eventName, entryCount);
 

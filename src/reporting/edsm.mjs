@@ -1,6 +1,6 @@
 import { appVersion } from '../cli.mjs';
 import { categoryOfEvent } from './categories.mjs';
-import { readCompanionFile } from './companion-files.mjs';
+import { readCompanionFile } from '../journals/companion-files.mjs';
 
 /**
  * EDSM: journal entries sent to EDSM's journal API (https://www.edsm.net/en/api-journal-v1; the

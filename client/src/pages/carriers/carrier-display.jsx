@@ -1,3 +1,4 @@
+import CopyableSystem from '../../components/CopyableSystem.jsx';
 import CopyableText from '../../components/CopyableText.jsx';
 import { formatSystemName } from '../../format.js';
 
@@ -104,9 +105,9 @@ export function renderSystemAndBody(starSystem, body) {
   const bodySuffix = body === starSystem ? 'Star'
     : body?.startsWith(starSystem) ? body.slice(starSystem.length).trim() : body;
   return (
-    <CopyableText copyText={starSystem}>
+    <CopyableSystem starSystem={starSystem}>
       {formatSystemName(starSystem)}
       {bodySuffix && <span className="muted small"> · {bodySuffix}</span>}
-    </CopyableText>
+    </CopyableSystem>
   );
 }

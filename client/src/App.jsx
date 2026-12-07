@@ -43,6 +43,7 @@ const PAGES = [
       { label: 'Details', targetId: 'carrier-details' },
       { label: 'Jump History', targetId: 'carrier-jump-history' },
       { label: 'Bank History', targetId: 'carrier-bank-history' },
+      { label: 'Order History', targetId: 'carrier-order-history' },
     ],
   },
   {
@@ -106,6 +107,7 @@ const PAGES = [
       { label: 'Kills Over Time', targetId: 'combat-timeline' },
       { label: 'When You Fight', targetId: 'combat-heatmap' },
       { label: 'Sessions', targetId: 'combat-sessions' },
+      { label: 'Kills', targetId: 'combat-kills' },
       { label: 'Deaths', targetId: 'combat-deaths' },
       { label: 'Victims', targetId: 'combat-victims' },
     ],
@@ -350,16 +352,16 @@ function useLastTick() {
     isLoaded: Boolean(ticksRequest.data),
     tickTime,
     age: tickTime ? formatRelativeTime(tickTime) : null,
-    shortTime: tickTime ? formatShortTickTime(tickTime) : null,
+    shortTime: tickTime ? formatShortTime(tickTime) : null,
   };
 }
 
-/** The tick's local time of day, or its date when it was more than a day ago. */
-function formatShortTickTime(tickTime) {
-  const tickDate = new Date(tickTime);
-  return Date.now() - tickDate.getTime() < 24 * 60 * 60 * 1000
-    ? tickDate.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-    : tickDate.toLocaleDateString([], { month: 'short', day: 'numeric' });
+/** A local time of day, or the date when it was more than a day ago: short enough for one sidebar line. */
+function formatShortTime(timestamp) {
+  const date = new Date(timestamp);
+  return Date.now() - date.getTime() < 24 * 60 * 60 * 1000
+    ? date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+    : date.toLocaleDateString([], { month: 'short', day: 'numeric' });
 }
 
 const COPIED_MESSAGE_MS = 1200;
@@ -452,18 +454,20 @@ function MobileHeader({ isMenuOpen, onToggleMenu, activeJournalCount }) {
 
 /**
  * Server connection and journal watch state; clicking it opens the Journals page. The count is null
- * until the commander list has loaded.
+ * until the commander list has loaded. Under it, the newest journal entry's time (as the Journals
+ * page lists it): not when the server last sent anything, since the hourly clock check and the like
+ * would make that look like new game data.
  */
 function ConnectionStatus({ activeJournalCount, isActive }) {
-  const { lastUpdate } = useLiveUpdates();
   const { statusTone, statusText } = useConnectionState(activeJournalCount);
+  const lastEntryAt = useApi('/api/journals/last-entry', {}, ['journals']).data?.lastEntryAt;
 
   return (
     <a href="#/journals" className={isActive ? 'connection-status connection-status-active' : 'connection-status'} title="Show Journal Details">
       <span className={`status-dot status-dot-${statusTone}`} />
       <div>
         <div>{statusText}</div>
-        {lastUpdate && <div className="muted small">Last update {new Date(lastUpdate.timestamp).toLocaleTimeString()}</div>}
+        {lastEntryAt && <div className="muted small connection-status-time" title={`Newest journal entry: ${formatDateTime(lastEntryAt)}`}>Last Update: {formatShortTime(lastEntryAt)}</div>}
       </div>
     </a>
   );

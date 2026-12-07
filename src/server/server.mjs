@@ -78,6 +78,22 @@ export function createServer({ database, databasePath, statsEngine, journalMonit
     });
   });
 
+  // POST /api/update/check -> { update } or 502 { error }: checks GitHub for a newer release now
+  // (Settings → Updates → Check Now), rather than waiting for the hourly check. Asked for, so it
+  // checks even with the automatic checks turned off.
+  apiRouter.post('/update/check', async (request, response) => {
+    if (!updateMonitor) {
+      response.status(404).json({ error: 'Update checks aren’t available here.' });
+      return;
+    }
+    const failure = await updateMonitor.check({ isManual: true });
+    if (failure) {
+      response.status(502).json({ error: `Couldn’t reach GitHub: ${failure}` });
+      return;
+    }
+    response.json({ update: updateMonitor.status });
+  });
+
   // GET /api/ship-status -> { commanders: [...] }: the live ship state from the game's Status.json,
   // for each playing commander its writes have been matched to
   apiRouter.get('/ship-status', (request, response) => {
