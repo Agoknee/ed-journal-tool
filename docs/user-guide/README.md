@@ -948,6 +948,8 @@ Each card has buttons:
 - **Mark Finished** (on a current project): takes it off Current Projects. **Reopen** puts it back.
 - **Hide:** for something that isn't a project. **Show Hidden** in History shows hidden projects again, with **Unhide**.
 
+![A colonisation build under Current Projects](images/hauling.png)
+
 ### Your Own Projects
 
 **New Project** makes a project of your own. Give it a title, a commander (or **All Commanders**), a start, and an end (leave the end empty while it's still going). Everything that commander hauled in that time, wherever it went, belongs to your project, and isn't part of any project EDJT finds by itself. Your projects have **Edit** and **Delete** buttons; deleting one gives its hauling back to the projects EDJT finds.
@@ -975,6 +977,10 @@ Narrow the list with:
 - **Search:** the project's title (yours or EDJT's), the stations and carriers in it, their systems, what was carried, or its community goal
 - **Period:** projects hauled in at any point during it
 - **Kind:** Colonization, Booze Cruise, Community Goal, and so on
+
+![Hauling history](images/hauling-history.png)
+
+![A project opened from History](images/hauling-project.png)
 
 Your projects, titles, and finished and hidden projects are kept when stats are rebuilt. A database reset deletes them.
 
