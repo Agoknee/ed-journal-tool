@@ -936,7 +936,7 @@ Projects going on now, each as a card:
 - **The goal** for a community goal: the tier reached, when it ends, and each commander's contribution
 - **Trips,** **Hauled** (tonnes, and per trip), **Time Hauling** (trips less than an hour apart count as one stretch), and **Rate** (tonnes per hour)
 - **Spent,** **Earned,** and **Profit,** where cargo was bought or sold
-- **Carried** (by commodity), **Places** (every station and carrier picked up from or dropped off at, with its trips and tonnes, and how many stations and carriers there were), and **Commanders**
+- **Carried** (by commodity), **Places** (every station and carrier picked up from or dropped off at, with what was picked up or dropped off there, its trips and tonnes, and how many stations and carriers there were; hover over the commodities to see each one's tonnes), and **Commanders**
 - **Show trips:** every trip, with when it was picked up, from where, to where, and what was carried
 
 A project EDJT found stays here while it could still go on: until two days after its last trip (a community goal until it ends), unless it's complete or you mark it finished. Your own projects stay here until their end time.

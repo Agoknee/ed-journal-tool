@@ -713,10 +713,15 @@ export function summarizeProject(project, { includeTrips }) {
       if (!stop) continue;
       (stop.isLoad ? sources : destinations).add(stop);
       const placeKey = `${stop.marketId}|${stop.isLoad}`;
-      const place = places.get(placeKey) ?? { ...stop.market, isLoad: stop.isLoad, tonnes: 0, trips: 0 };
-      // The trip's cargo, picked up or dropped off here.
+      const place = places.get(placeKey) ?? { ...stop.market, isLoad: stop.isLoad, tonnes: 0, trips: 0, commodities: new Map() };
+      // The trip's cargo, picked up or dropped off here, and what it was (a place can have several).
       place.tonnes += trip.tonnes;
       place.trips += 1;
+      for (const item of trip.commodities.values()) {
+        const placeCommodity = place.commodities.get(item.commodity) ?? { commodity: item.commodity, name: item.name, tonnes: 0 };
+        placeCommodity.tonnes += item.tonnes;
+        place.commodities.set(item.commodity, placeCommodity);
+      }
       places.set(placeKey, place);
     }
   }
@@ -774,7 +779,9 @@ export function summarizeProject(project, { includeTrips }) {
     },
     commodities: [...commodities.values()].sort((first, second) => second.tonnes - first.tonnes),
     commanders: [...commanders.values()].sort((first, second) => second.tonnes - first.tonnes),
-    places: [...places.values()].sort((first, second) => second.trips - first.trips),
+    places: [...places.values()]
+      .map((place) => ({ ...place, commodities: [...place.commodities.values()].sort((first, second) => second.tonnes - first.tonnes) }))
+      .sort((first, second) => second.trips - first.trips),
     depot: depot ? {
       progress: depot.progress,
       isComplete: Boolean(depot.isComplete),

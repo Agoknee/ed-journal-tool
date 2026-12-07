@@ -64,6 +64,8 @@ test('hauling: loads delivered to a construction depot are a colonisation build,
     assert.deepEqual([build.depot.progress, build.depot.remaining], [0.5, 2800]);
     assert.deepEqual(build.places.map((place) => [place.name, place.trips, place.tonnes]).sort(), [['Burbank Landing', 4, 2800], ['W5V-50W', 4, 2800]],
       'each place with the tonnes picked up or dropped off there');
+    assert.deepEqual(build.places.map((place) => place.commodities.map((commodity) => [commodity.name, commodity.tonnes])), [[['Steel', 2800]], [['Steel', 2800]]],
+      'and what they were');
     assert.deepEqual(build.commanderIds, [fixture.commanderId()]);
 
     const detail = (await fixture.get(`/api/stats/hauling/projects/${encodeURIComponent(build.key)}`)).body.project;

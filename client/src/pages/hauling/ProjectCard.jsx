@@ -159,6 +159,18 @@ export default function ProjectCard({ project, showCommander, onEdit, onShowProj
             columns={[
               { key: 'name', label: 'Place', wrap: true, render: renderMarket },
               { key: 'isLoad', label: 'Direction', render: (row) => (row.isLoad ? 'Picked Up' : 'Dropped Off') },
+              {
+                key: 'commodities',
+                label: 'Commodity',
+                wrap: true,
+                sortValue: (row) => row.commodities[0]?.name,
+                // Most tonnes first; hover for each one's tonnes.
+                render: (row) => (
+                  <span title={row.commodities.map((commodity) => `${commodity.name}: ${formatTonnes(commodity.tonnes)}`).join('\n')}>
+                    {row.commodities.map((commodity) => commodity.name).join(', ')}
+                  </span>
+                ),
+              },
               { key: 'trips', label: 'Trips', align: 'right' },
               { key: 'tonnes', label: 'Tonnes', align: 'right', render: (row) => formatTonnes(row.tonnes) },
             ]}
