@@ -356,6 +356,7 @@ export function createHaulingProjectSource(database) {
     SELECT hauling_projects.id, hauling_projects.title, hauling_projects.commander_id AS commanderId, commanders.name AS commanderName,
       hauling_projects.start_at AS startAt, hauling_projects.end_at AS endAt
     FROM hauling_projects LEFT JOIN commanders ON commanders.id = hauling_projects.commander_id
+    ORDER BY hauling_projects.id   -- overlapping ones: the hauling goes to the one made first
   `);
   // Goals a commander took part in, with each commander's part.
   const selectCommunityGoals = database.prepare(`

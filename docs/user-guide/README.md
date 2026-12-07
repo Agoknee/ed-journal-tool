@@ -873,49 +873,97 @@ The table lists each mission with when it was accepted, its type, its title (a w
 
 ## Hauling
 
-The Hauling page tracks hauling projects: loads carried again and again to or from one place, such as a colonisation build, a Booze Cruise, or filling a carrier's trade orders. EDJT finds most projects by itself, from your journals. You can also make your own from a start and end time. A project can run across several days and logins.
+The Hauling page tracks hauling projects: loads carried again and again to or from one place, such as a colonisation build, a Booze Cruise, a community goal, or filling a carrier's trade orders. EDJT finds most projects by itself, from your journals, while you're still hauling. You can also make your own from a start and end time, and fix any EDJT got wrong. A project can run across several days and logins.
 
 ### How Projects Are Found
 
-Every time cargo goes onto or off your ship at a market, EDJT records it. That covers buying and selling, delivering to a construction site, moving cargo between your ship and a carrier, and filling a carrier's fuel tank. Then:
+Every time cargo goes onto or off your ship at a market, EDJT records it. That covers buying and selling, delivering to a construction site, and moving cargo between your ship and a carrier. Then:
 
-- **A load** is what you picked up or dropped off at one stop: at least a quarter of your ship's cargo space, and at least 16 t. Smaller trades (gifts, top-ups) don't count.
-- **A trip** joins a load you picked up to where you dropped it off, within a few hours. Cargo that's never dropped off anywhere (tritium kept in the hold for a carrier's tank, say) isn't a trip. In the 2025 colonisation beta the journal didn't record deliveries to construction sites, so the hold emptying there counts as one.
-- **A project** is three or more trips with one end in common: wine bought at one station and sold to many carriers, or a construction site filled from several carriers. A project ends once nothing has happened at that place for 2 days, so it carries on across sessions on the next day or the one after. Each trip belongs to one project only. If EDJT gets one wrong, change its times (below).
-- **Commanders share projects.** Two commanders hauling to the same construction site at the same time are one project, with each commander's share shown.
+- **A load** is what you picked up or dropped off at one docking: at least a quarter of your ship's cargo space, and at least 16 t. Smaller trades (gifts, top-ups) don't count.
+- **A trip** joins a load you picked up to where you dropped it off, within a few hours. A drop-off with no pickup EDJT saw (cargo you mined, or bought long before) is still a trip. A pickup that's never dropped off anywhere isn't.
+- **A project** is three or more trips with one end in common: wine bought at one station and sold to many carriers, or a construction site filled from several carriers. Each trip belongs to one project only. When a trip could belong to either end, it goes to the end with more trips around then (a construction site always wins).
+- **A project ends** once nothing has happened at its place for 2 days, so it carries on across sessions on the next day or the one after. There are three exceptions, grouped by what they're for instead: Booze Cruise prep (by the cruise), community goals (by the goal), and your own projects (by their times).
+
+These are never hauling, so they're never part of a project:
+
+- **Limpets.**
+- **Tritium put in a carrier's fuel tank.** The [Depots](#depots) page has it.
+- **Cargo handed in for a mission,** such as mining or delivery missions. The [Missions](#missions) page has it.
+- **Cargo given to an engineer** to unlock them.
+- **Cargo taken off a carrier and put back on the same carrier.**
+- **Cargo picked up and never delivered,** such as tritium kept in the hold to top up a carrier's tank later.
+
+In the 2025 colonisation beta, the journal didn't record deliveries to construction sites. For those, the hold emptying while docked at the site counts as the delivery, of whatever was loaded for it.
+
+### Kinds of Projects
 
 Projects are named by what they are:
 
-- **Colonization Build *Station* - *System*:** deliveries to a construction site, with how far along the build is and the materials still needed (as of the last time a commander docked there).
-- **Colonization Build *Station* - *System* (Loading):** a carrier filled shortly before it supplied a build. Filled in stretches days apart, it's a project for each stretch; the build links to each of them, and each to the build.
+- **Colonization Build *Station* - *System*:** deliveries to a construction site, with how far along the build is and the materials still needed (as of the last time a commander docked there). In the 2025 beta, the colonisation ship had no station name, so those builds are called "System Colonisation Ship"; rename them with **Edit** if you like.
+- **Colonization Build *Station* - *System* (Loading):** a carrier filled shortly before it supplied a build. Filled in stretches days apart, it's a project for each stretch; the build links to each of them (**Show Carrier Loading**), and each to the build (**Show Build**).
 - **Booze Cruise - *Month Year*:** wine bought from carriers and sold at a station (Rackham's Peak). If you rode a cruise without unloading wine, there's no project for it, but EDJT still knows when it was: your commanders arriving in N0, N1, or N2 aboard the cruise's carriers.
-- **Booze Cruise Prep - *Month Year*:** wine bought at a station and sold to carriers, and wine or tritium carried to or from carriers in a system where the fleet is loaded with wine (Gali, or Col 285 Sector YF-D c13-18 since 2026). Your own carriers are part of the prep when at least two other carriers are being loaded before the same cruise; filling only your own carriers isn't prep, and neither is tritium taken to a carrier anywhere else. It's named for the cruise it came before (or during), and its card says when that cruise began. It links to the cruise's project, if there is one. Prep with no cruise after it yet is named for the month it started.
-- **Community Goal: *Title*:** cargo taken to a community goal's station while the goal ran, however spread out, if one of your commanders contributed to it. Its card shows the tier reached, when the goal ends, and each commander's contribution and top percentage (as of the journal's last report). It's current until the goal ends.
+- **Booze Cruise Prep - *Month Year*:** wine bought at a station and sold to carriers, and wine or tritium carried to or from carriers in a system where the fleet is loaded with wine (Gali, or Col 285 Sector YF-D c13-18 since 2026). Your own carriers are part of the prep when at least two other carriers are being loaded before the same cruise; filling only your own carriers isn't prep, and neither is tritium taken to a carrier anywhere else. All the prep before one cruise is one project, however many stations and carriers it used and however long it paused, named for that cruise (or for one it was hauled during). Its card says when that cruise began, and it links to the cruise's project (**Show Cruise**), if there is one. Prep with no cruise after it yet is named for the month it started, and ends after a 2-day pause like any project.
+- **Community Goal: *Title*:** cargo taken to a community goal's station while the goal ran, however spread out, if one of your commanders contributed to it. That includes extra cargo sold there while the goal was on (for its better prices), so the tonnes hauled can be far more than the goal credits you with. Its card shows the goal's own figures beside what was hauled: the tier reached, when the goal ends, and each commander's contribution and top percentage (as of the journal's last report). It's current until the goal ends.
 - **Trade Orders: *Cargo* to *Carrier*** (selling to a carrier's buy orders), **Loading: *Cargo* to *Carrier*** (moving cargo onto a carrier), and **Buying** or **Unloading *Cargo* from *Carrier***.
 - ***Cargo* from** or **to *Station* - *System*** for everything else.
 
-Limpets are never hauling. Filling a carrier's fuel tank with tritium is never a trip (the [Depots](#depots) page has it), and neither is cargo handed in for a mission (the [Missions](#missions) page has it) or taking cargo off a carrier and putting it back on the same carrier.
+### Several Commanders
+
+Projects are grouped by place, not by commander:
+
+- **Commanders hauling to or from the same place at the same time share one project,** with each commander's trips and tonnes in its **Commanders** table. A project carries on while any of them keeps hauling there.
+- **Commanders hauling for different places are separate projects,** shown side by side under Current Projects.
+- **Booze Cruise prep and community goals** take every commander's hauling for that cruise or goal.
+- **The commander picker** at the top of the page shows the projects that commander took part in, with the whole project's totals.
+
+Your own projects work differently: see [Your Own Projects](#your-own-projects).
+
+### While a Project Is Going On
+
+EDJT works projects out from what the journals say so far, so a project shows up under Current Projects once it has three trips, and keeps growing as you haul. Along the way:
+
+- **EDJT's title can change.** A prep starts out named for what's carried and where ("Tritium from Kawasaki Horizons"), and becomes "Booze Cruise Prep" once several carriers have been loaded. A carrier's loading becomes "Colonization Build … (Loading)" once the build starts. The end the trips have in common can also turn out to be the other one ("Trade Orders: Tritium to *Carrier*" becoming "Tritium from *Station*").
+- **Your changes stay with it.** A title you gave a project is never changed by EDJT, and neither is marking it finished or hidden. They stay with the project even when more hauling changes how EDJT sees it: EDJT finds it again by the trips it had when you made the change. If it splits in two, your change goes with the part that has most of those trips.
+- **Finished and complete aren't the same.** *Complete* is the game's: a build that's done, or a community goal that's over. A complete project leaves Current Projects by itself. *Finished* is yours: **Mark Finished** takes a project off Current Projects when you're done with it, whatever the game says.
+- **Only you hide projects.** EDJT never hides one by itself; it just doesn't list what it doesn't think is a project. (Changing a found project's times hides it, as your own project replaces it.)
 
 ### Current Projects
 
 Projects going on now, each as a card:
 
-- **Title,** its kind, where it's picked up or dropped off, the commanders, and when it started and last had a trip
+- **Title,** its kind, where it's picked up or dropped off, the commanders, and when it started and last had a trip, with links to related projects (a build and its loading, a cruise and its prep)
 - **Build progress** for a colonisation build: how complete it is and the tonnes still needed, with the materials (open while the build is current)
+- **The goal** for a community goal: the tier reached, when it ends, and each commander's contribution
 - **Trips,** **Hauled** (tonnes, and per trip), **Time Hauling** (trips less than an hour apart count as one stretch), and **Rate** (tonnes per hour)
 - **Spent,** **Earned,** and **Profit,** where cargo was bought or sold
 - **Carried** (by commodity), **Places** (every station and carrier picked up from or dropped off at, with its trips and tonnes, and how many stations and carriers there were), and **Commanders**
 - **Show trips:** every trip, with when it was picked up, from where, to where, and what was carried
 
-A project EDJT found stays here while it could still go on: until two days after its last trip, or until it's finished (a colonisation build once it's complete).
+A project EDJT found stays here while it could still go on: until two days after its last trip (a community goal until it ends), unless it's complete or you mark it finished. Your own projects stay here until their end time.
 
 Each card has buttons:
 
-- **Edit:** give the project your own title (leave it empty to go back to EDJT's). Changing its start, end, or commander makes it one of your own projects, with everything hauled in those times, and hides the one EDJT found. That's how to fix a project EDJT got wrong: shorten it to split it (and make another for the rest), or stretch it to join two.
-- **Mark Finished** (on a current project): takes it off Current Projects. **Reopen** puts it back. That's yours to say; a project the game says is done (a complete build, an ended community goal) leaves Current Projects by itself.
+- **Edit:** give the project your own title (leave it empty to go back to EDJT's), or change its times (see [Your Own Projects](#your-own-projects)).
+- **Mark Finished** (on a current project): takes it off Current Projects. **Reopen** puts it back.
 - **Hide:** for something that isn't a project. **Show Hidden** in the Projects list shows hidden projects again, with **Unhide**.
 
-**New Project** makes a project of your own. Give it a title, a commander (or **All Commanders**), a start, and an end (leave the end empty while it's still going). Everything hauled in that time belongs to your project, and isn't part of any project EDJT finds by itself. Your projects have **Edit** and **Delete** buttons.
+### Your Own Projects
+
+**New Project** makes a project of your own. Give it a title, a commander (or **All Commanders**), a start, and an end (leave the end empty while it's still going). Everything that commander hauled in that time, wherever it went, belongs to your project, and isn't part of any project EDJT finds by itself. Your projects have **Edit** and **Delete** buttons; deleting one gives its hauling back to the projects EDJT finds.
+
+**Editing a found project's start, end, or commander** makes it one of your own, with everything hauled in those times, and hides the one EDJT found. That's how to fix one EDJT got wrong:
+
+- **Split it:** shorten it to the first part. EDJT finds the rest as a project of its own, if it has three trips or more; or make it a New Project.
+- **Join two:** stretch one to cover both.
+- **Split a shared project by commander:** change its commander to one of them. The others' trips then make a project of their own, if there are three or more.
+
+Editing starts from the project's first trip to just after its last, and from the commander who hauled it (or All Commanders, when several did).
+
+A few things to know:
+
+- **Your projects come first.** Hauling in their time isn't part of any project EDJT finds, including Booze Cruise prep and community goals.
+- **All Commanders takes everything.** A project for All Commanders takes every commander's hauling in its time, even hauling one of them did for something else at the same time. When your commanders were on different projects, make one project per commander instead.
+- **Overlapping projects of your own:** where two of them cover the same commander and time, the hauling goes to the one you made first.
 
 ### Projects
 
@@ -926,8 +974,6 @@ Narrow the list with:
 - **Search:** the project's title (yours or EDJT's), the stations and carriers in it, their systems, what was carried, or its community goal
 - **Period:** projects hauled in at any point during it
 - **Kind:** Colonization, Booze Cruise, Community Goal, and so on
-
-EDJT's titles change as a project grows (what's carried, or which end the trips have in common), but a title you gave it never does. Your title, and marking it finished or hidden, stay with the project even when more hauling changes how EDJT sees it: EDJT finds it again by the trips it had when you changed it.
 
 Your projects, titles, and finished and hidden projects are kept when stats are rebuilt. A database reset deletes them.
 
