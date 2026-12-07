@@ -6,7 +6,7 @@ EDJT only ever *reads* your journal files. It never changes them.
 
 ## Contents
 
-- [Getting Started](#getting-started): Windows, Linux, Steam Deck, and journal folders
+- [Getting Started](#getting-started): Windows, Linux, Steam Deck, journal folders, and getting accurate starting points
 - [Finding Your Way Around](#finding-your-way-around): the sidebar, the commander picker, banners, and tables
 - [Commanders](#commanders): overview, fleet and loadouts, route planning, inventory, ranks, credits, and engineers
 - [Carriers](#carriers): overview, carrier details, notes, and jump and bank history
@@ -152,6 +152,21 @@ The first time EDJT starts, it reads every journal you have. With years of journ
 After that, EDJT only reads what's new, and the dashboard updates live while you play. EDJT keeps every journal entry in its own database, so you can delete your old journal files once EDJT has read them.
 
 Journals written by the game's Legacy client (the older version of the game, which runs on its own servers) are read, but they're left out of every page's figures.
+
+### Getting Accurate Starting Points
+
+Some things are only written down in full when you open a particular screen in the game. In between, EDJT keeps them up to date from what you do. If your journals don't go back far, or a commander hasn't opened one of these screens in a while, open them once with each commander to give EDJT a fresh starting point:
+
+| Open | Where | What it gives EDJT |
+| --- | --- | --- |
+| **Outfitting** | any station or carrier | every module you have in storage, wherever it's stored ([Stored Modules](#vehicles-and-stored-modules)) |
+| **Shipyard** | any station or carrier | every ship you own besides the one you're flying: where it is and what it's worth. A ship missing from the list is marked as sold or lost ([Fleet](#fleet)). |
+| **Commodity market** | your own carrier, while docked there | what's left on its trade orders ([Trade Orders](#trade-orders)) |
+| **Each ship** | fly it, even just log in with it | its full loadout and engineering ([Ship Loadouts](#ship-loadouts)) |
+
+Your ship's cargo needs nothing: the game lists the whole hold every time you log in.
+
+Opening a screen doesn't always write anything down. If a page still shows the older date afterwards, open that session's journal on the [Journals](#journals) page and type `Market`, `StoredModules`, or `StoredShips` to look for the entry ([Reading a Journal](#reading-a-journal)). If it isn't there, the game didn't write it, so close the screen and open it again.
 
 ---
 
