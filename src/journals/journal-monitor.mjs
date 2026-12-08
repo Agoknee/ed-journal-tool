@@ -126,7 +126,7 @@ export class JournalMonitor {
   async rewatchDirectories(directories) {
     if (directories.length === 0) return;
     if (this.watcher) {
-      await this.watcher.unwatch(directories);
+      this.watcher.unwatch(directories);
       this.watcher.add(directories);
     }
     logger.info(`Journal ${directories.length === 1 ? 'folder' : 'folders'} now there: ${directories.map((directory) => `"${directory}"`).join(', ')}; reading ${directories.length === 1 ? 'it' : 'them'}.`);
