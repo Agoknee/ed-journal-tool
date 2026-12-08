@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLiveUpdates } from '../hooks/live-updates-context.js';
 import { readTableSettings, SETTINGS_CHANGE_EVENT, updateTableSettings } from '../hooks/table-settings.js';
 import TableSettingsDialog from './TableSettingsDialog.jsx';
@@ -15,6 +15,14 @@ import TableSettingsDialog from './TableSettingsDialog.jsx';
  * Server-side: pagination: { total, limit, offset, onOffsetChange }, sorting from useTableState
  * Client-side: pageSize pages the rows here; pageResetKey returns to the first page when it changes;
  *   defaultSort ({ value: column key, order }) applies until a sort is chosen
+ *
+ * Paging doesn't move the columns (the browser sizes them to the rows it's showing):
+ * - Paged here, the other pages' rows stay in the table, collapsed: still counted when sizing
+ *   columns, so the widths suit every page (up to MAX_COLLAPSED_ROWS rows).
+ * - Paged by the server, only one page is ever here, so each column's content width is measured
+ *   after each page and kept as its minimum: columns widen for a page with longer values but don't
+ *   narrow again, until the columns, sort or page size change. Wrapping columns aren't measured:
+ *   they take the spare width and wrap within it.
  */
 export default function DataTable({
   tableId,
@@ -72,9 +80,12 @@ export default function DataTable({
     displayedRows = sortRows(rows, (row) => (sortColumn.sortValue ? sortColumn.sortValue(row) : row[sortColumn.key]), clientSort.order);
   }
 
-  // Client-side paging, after sorting so pages follow the chosen order.
+  // Client-side paging, after sorting so pages follow the chosen order. The other pages' rows are
+  // rendered collapsed (see above), unless there are too many of them.
   const clientPageSize = defaultPageSize ? settings.pageSize ?? defaultPageSize : null;
   let clientPagination = null;
+  let collapsedRowCountBefore = 0;
+  let collapsedRowCountAfter = 0;
   if (clientPageSize) {
     const lastPageOffset = Math.max(0, Math.ceil(displayedRows.length / clientPageSize) - 1) * clientPageSize;
     const offset = Math.min(clientPage.offset, lastPageOffset);
@@ -84,8 +95,15 @@ export default function DataTable({
       offset,
       onOffsetChange: (nextOffset) => setClientPage((currentPage) => ({ ...currentPage, offset: nextOffset })),
     };
-    displayedRows = displayedRows.slice(offset, offset + clientPageSize);
+    if (displayedRows.length <= MAX_COLLAPSED_ROWS) {
+      collapsedRowCountBefore = offset;
+      collapsedRowCountAfter = Math.max(0, displayedRows.length - offset - clientPageSize);
+    } else {
+      displayedRows = displayedRows.slice(offset, offset + clientPageSize);
+    }
   }
+  const pageRowCount = displayedRows.length - collapsedRowCountBefore - collapsedRowCountAfter;
+  const isRowOnPage = (rowIndex) => rowIndex >= collapsedRowCountBefore && rowIndex < displayedRows.length - collapsedRowCountAfter;
 
   const changeSort = (nextSort) => {
     if (isServerSorted) {
@@ -137,10 +155,38 @@ export default function DataTable({
     .map((column) => ({ value: getColumnSortKey(column), label: getColumnLabel(column) }));
   const activePagination = pagination ?? clientPagination;
 
+  // Paged by the server: the widest content seen in each column so far, kept as its minimum width.
+  const tableRef = useRef(null);
+  const isServerPaged = Boolean(pagination);
+  const columnWidthsKey = [visibleColumns.map((column) => column.key).join(','), currentSort?.value, currentSort?.order, activePagination?.limit, pageResetKey].join('|');
+  const [columnMinWidths, setColumnMinWidths] = useState({ key: columnWidthsKey, widths: {} });
+  if (columnMinWidths.key !== columnWidthsKey) setColumnMinWidths({ key: columnWidthsKey, widths: {} });
+  useLayoutEffect(() => {
+    const table = tableRef.current;
+    if (!isServerPaged || !table || rows.length === 0) return;
+    const measuredWidths = measureColumnContentWidths(table, visibleColumns);
+    const grownWidths = Object.entries(measuredWidths).filter(([columnKey, width]) => width > (columnMinWidths.widths[columnKey] ?? 0) + 0.5);
+    if (grownWidths.length > 0) {
+      setColumnMinWidths((current) => ({ ...current, widths: { ...current.widths, ...Object.fromEntries(grownWidths) } }));
+    }
+    // Measured again when another page (or a refresh of this one) is shown, or the minimums change;
+    // not on every render, since measuring lays the table out twice.
+  }, [isServerPaged, rows, activePagination?.offset, columnMinWidths]);
+  // Wrapping columns take the spare width, so it isn't shared out by each page's text lengths (which
+  // would move the other columns); the others keep to their minimums.
+  const wrapColumnCount = visibleColumns.filter((column) => column.wrap).length;
+  const hasMinWidths = Object.keys(columnMinWidths.widths).length > 0;
+  const getHeaderStyle = (column) => {
+    if (!isServerPaged || !hasMinWidths) return undefined;
+    if (column.wrap) return { width: `${100 / wrapColumnCount}%` };
+    const minWidth = columnMinWidths.widths[column.key];
+    return minWidth ? { minWidth: `${Math.ceil(minWidth)}px` } : undefined;
+  };
+
   return (
     <div className={`table-wrapper ${isLoading ? 'is-loading' : ''}`}>
       <div className="table-scroll">
-        <table className="data-table">
+        <table className="data-table" ref={tableRef}>
           <thead>
             <tr>
               {visibleColumns.map((column) => {
@@ -151,7 +197,7 @@ export default function DataTable({
                   <span className={isRightAligned ? 'sort-indicator sort-indicator-leading' : 'sort-indicator'}>{currentSort.order === 'asc' ? '▲' : '▼'}</span>
                 );
                 return (
-                  <th key={column.key} className={getCellClassName(column)}>
+                  <th key={column.key} className={getCellClassName(column)} style={getHeaderStyle(column)}>
                     {columnSortKey ? (
                       <button type="button" className="sort-button" onClick={() => handleHeaderSortClick(column)}>
                         {isRightAligned && sortIndicator}
@@ -165,7 +211,7 @@ export default function DataTable({
             </tr>
           </thead>
           <tbody>
-            {displayedRows.length === 0 && (
+            {pageRowCount === 0 && (
               <tr>
                 <td colSpan={visibleColumns.length} className="empty-cell">
                   {/* An empty table while EDJT can't be reached most likely just hasn't loaded ("No missions yet" would mislead). */}
@@ -176,7 +222,14 @@ export default function DataTable({
             {displayedRows.map((row, rowIndex) => (
               <tr
                 key={row[rowKey] ?? rowIndex}
-                className={[onRowClick && 'clickable-row', rowClassName?.(row)].filter(Boolean).join(' ') || undefined}
+                className={[
+                  onRowClick && 'clickable-row',
+                  rowClassName?.(row),
+                  !isRowOnPage(rowIndex) && 'collapsed-row',
+                  // The last row on the page has no bottom border (the table's own border is below it).
+                  rowIndex === displayedRows.length - collapsedRowCountAfter - 1 && 'last-page-row',
+                ].filter(Boolean).join(' ') || undefined}
+                aria-hidden={isRowOnPage(rowIndex) ? undefined : true}
                 onClick={onRowClick ? () => onRowClick(row) : undefined}
               >
                 {visibleColumns.map((column) => (
@@ -295,6 +348,32 @@ function Pagination({ total, limit, offset, onOffsetChange }) {
       </div>
     </div>
   );
+}
+
+/** Rows rendered collapsed at most, for client-side paging; more and only the page is rendered. */
+const MAX_COLLAPSED_ROWS = 1000;
+
+/**
+ * Each column's content width (its widest cell, unwrapped), by column key, leaving out wrapping
+ * columns, as a min-width for its header cell (so with its padding when the cell is border-box).
+ * Measured with the table briefly at its content width, so the table's spare width isn't counted;
+ * it's put back before the page is painted.
+ */
+function measureColumnContentWidths(table, columns) {
+  const headerCells = [...(table.tHead?.rows[0]?.cells ?? [])];
+  const previousWidth = table.style.width;
+  table.style.width = 'max-content';
+  const widths = {};
+  headerCells.forEach((cell, index) => {
+    const column = columns[index];
+    if (!column || column.wrap) return;
+    const cellStyle = getComputedStyle(cell);
+    const horizontalEdges = cellStyle.boxSizing === 'border-box' ? 0 : ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth']
+      .reduce((sum, property) => sum + (Number.parseFloat(cellStyle[property]) || 0), 0);
+    widths[column.key] = cell.getBoundingClientRect().width - horizontalEdges;
+  });
+  table.style.width = previousWidth;
+  return widths;
 }
 
 function getCellClassName(column) {
