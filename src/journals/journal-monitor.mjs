@@ -41,6 +41,10 @@ export class JournalMonitor {
     this.scanProgress = { isScanning: false, totalFiles: 0, processedFiles: 0, newEntries: 0 };
     /** While a database reset is under way: nothing is read (see pauseForReset). */
     this.isPaused = false;
+    /** From stop() until start(): nothing new is started, so the database can be closed after it. */
+    this.isStopping = false;
+    /** Folders being pointed at again after the watcher saw them come back (handleFolderBack). */
+    this.pendingRewatches = new Set();
   }
 
   /** The journal folders, for log messages. */
@@ -64,6 +68,8 @@ export class JournalMonitor {
     let lastProgressLogTime = Date.now();
     let changedFileCount = 0;
     for (const file of journalFiles) {
+      // Shutting down: the rest are read next time, rather than holding up the shutdown.
+      if (this.isStopping) break;
       const processResult = await this.processFileSafely(file, { skipUnparseable: false });
       if (processResult?.hasChanged) changedFileCount += 1;
       if (processResult?.needsRetry) this.scheduleRetry(file);
@@ -78,6 +84,7 @@ export class JournalMonitor {
     }
 
     this.scanProgress.isScanning = false;
+    if (this.isStopping) return;
     logger.info(`Scan complete: ${changedFileCount} changed files, ${this.scanProgress.newEntries.toLocaleString()} new entries.`);
     this.eventHub.publish('scan', this.scanProgress);
 
@@ -91,6 +98,7 @@ export class JournalMonitor {
   /** Starts watching the journal folders for new and changed journal files. */
   start() {
     const journalDirectories = this.ingester.journalDirectories;
+    this.isStopping = false;
 
     this.watcher = chokidar.watch(journalDirectories, {
       depth: 0,
@@ -133,18 +141,27 @@ export class JournalMonitor {
     logger.info(`Journal ${directories.length === 1 ? 'folder' : 'folders'} now there: ${directories.map((directory) => `"${directory}"`).join(', ')}; reading ${directories.length === 1 ? 'it' : 'them'}.`);
     // A scan under way may have listed the folder while it was gone, so this one waits for it.
     while (this.scanProgress.isScanning) await new Promise((resolve) => setTimeout(resolve, 100));
-    if (this.isPaused) return;
+    if (this.isPaused || this.isStopping) return;
     await this.scanJournalDirectory();
     this.eventHub.publish('journals', { reason: 'folders-back' });
   }
 
+  /**
+   * Stops watching, and waits for what's under way (a file being read and the stats update after
+   * it, a scan, a folder being read again) so the database can be closed straight after.
+   */
   async stop() {
+    this.isStopping = true;
     for (const timer of this.timers) clearInterval(timer);
     for (const timer of this.debounceTimers.values()) clearTimeout(timer);
     this.timers = [];
     this.debounceTimers.clear();
     await this.watcher?.close();
     this.watcher = null;
+    await Promise.allSettled(this.pendingRewatches);
+    while (this.isProcessingQueue || this.scanProgress.isScanning) await new Promise((resolve) => setTimeout(resolve, 50));
+    // A scan's stats update runs after the scan is marked done.
+    await this.statsEngine.runningUpdate?.catch(() => {});
   }
 
   /**
@@ -165,6 +182,8 @@ export class JournalMonitor {
 
   resumeAfterReset() {
     this.isPaused = false;
+    // The journals are scanned again before watching starts again.
+    this.isStopping = false;
   }
 
   /** The journal folder a path is, or undefined. */
@@ -190,8 +209,11 @@ export class JournalMonitor {
    */
   handleFolderBack(directoryPath) {
     const directory = this.findJournalDirectory(directoryPath);
-    if (!directory || this.isPaused) return;
-    this.rewatchDirectories([directory]).catch((error) => logger.error(`Reading journal folder "${directory}" again failed:`, error));
+    if (!directory || this.isPaused || this.isStopping) return;
+    const rewatch = this.rewatchDirectories([directory])
+      .catch((error) => logger.error(`Reading journal folder "${directory}" again failed:`, error))
+      .finally(() => this.pendingRewatches.delete(rewatch));
+    this.pendingRewatches.add(rewatch);
   }
 
   handleFileEvent(changeType, filePath) {
@@ -233,17 +255,17 @@ export class JournalMonitor {
   }
 
   async processQueue() {
-    if (this.isProcessingQueue || this.scanProgress.isScanning || this.isPaused) return;
+    if (this.isProcessingQueue || this.scanProgress.isScanning || this.isPaused || this.isStopping) return;
     this.isProcessingQueue = true;
 
     try {
       let hasAnyChanges = false;
-      while (this.queuedFiles.size > 0 && !this.isPaused) {
+      while (this.queuedFiles.size > 0 && !this.isPaused && !this.isStopping) {
         const nextFiles = [...this.queuedFiles.values()].sort((first, second) => compareJournalFileNames(first.fileName, second.fileName));
         this.queuedFiles.clear();
 
         for (const file of nextFiles) {
-          if (this.isPaused) break;
+          if (this.isPaused || this.isStopping) break;
           const key = fileKey(file.directory, file.fileName);
           const label = this.ingester.describeFile(file.directory, file.fileName);
           const retryCount = this.retryCounts.get(key) ?? 0;
@@ -265,7 +287,8 @@ export class JournalMonitor {
         }
       }
 
-      if (hasAnyChanges && !this.isPaused) {
+      // Stopping, the stats catch up with what was read on the next start.
+      if (hasAnyChanges && !this.isPaused && !this.isStopping) {
         this.refreshActiveFiles();
         await this.updateStats();
         this.eventHub.publish('journals', { reason: 'files-updated' });
@@ -275,7 +298,7 @@ export class JournalMonitor {
     }
 
     // Changes may have queued while stats were updating.
-    if (this.queuedFiles.size > 0 && !this.isPaused) this.processQueue();
+    if (this.queuedFiles.size > 0 && !this.isPaused && !this.isStopping) this.processQueue();
   }
 
   async processFileSafely(file, options) {

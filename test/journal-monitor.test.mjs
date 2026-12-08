@@ -192,6 +192,24 @@ test('journal watcher: a folder that disappears and comes back is watched again 
   });
 });
 
+test('journal watcher: stopping waits for a journal being read, so the database can be closed after it', async () => {
+  // The app closes the database straight after stopping the monitor (and so do these tests).
+  await withMonitor({}, async ({ fixture, monitor }) => {
+    const processFile = fixture.ingester.processFile.bind(fixture.ingester);
+    fixture.ingester.processFile = async (...fileArguments) => {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      return processFile(...fileArguments);
+    };
+    const fileName = newJournalName();
+    writeFileSync(path.join(fixture.journalDirectory, fileName), lines(sessionStart()));
+    await waitUntil(fixture, 'the journal is being read', () => monitor.isProcessingQueue);
+
+    await monitor.stop();
+    assert.equal(monitor.isProcessingQueue, false);
+    assert.equal(storedFile(fixture, fileName)?.entry_count, 3, 'the read under way was finished');
+  });
+});
+
 test('journal watcher: a folder deleted and recreated between checks is still watched', async () => {
   // The check for folders coming back runs once a minute, so one gone and back within that never
   // gets pointed at again. Gone for a moment, as a sync tool might do: chokidar 6 stops watching a
