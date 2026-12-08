@@ -7,8 +7,8 @@ import { createFixture, event, sessionStart } from './helpers/journal-fixture.mj
 
 const T = (hour, minute = 0) => `2026-01-01T${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00Z`;
 const CARRIER_ID = 3708393728;
-const carrierStats = (at) => event('CarrierStats', {
-  CarrierID: CARRIER_ID, CarrierType: 'FleetCarrier', Callsign: 'N8N-09L', Name: 'Test Carrier', SpaceUsage: { Cargo: 20_192, FreeSpace: 1000 },
+const carrierStats = (at, spaceUsage = {}) => event('CarrierStats', {
+  CarrierID: CARRIER_ID, CarrierType: 'FleetCarrier', Callsign: 'N8N-09L', Name: 'Test Carrier', SpaceUsage: { Cargo: 20_192, FreeSpace: 1000, ...spaceUsage },
 }, at);
 const order = (commodity, fields, at) => event('CarrierTradeOrder', { CarrierID: CARRIER_ID, CarrierType: 'FleetCarrier', BlackMarket: false, Commodity: commodity, ...fields }, at);
 const carrierMarket = (at) => event('Market', { MarketID: CARRIER_ID, StationName: 'N8N-09L', StationType: 'FleetCarrier', StarSystem: 'HIP 57784' }, at);
@@ -98,6 +98,27 @@ test('carrier orders: the history keeps every order set, changed and cancelled, 
     assert.equal((await fixture.get(`/api/stats/carriers/orders?commander=${fixture.commanderId()}&search=wine`)).body.total, 2);
     // The order list itself keeps only what wasn't cancelled.
     assert.deepEqual(Object.keys((await getCarrier()).trade_orders), ['tritium']);
+  });
+});
+
+test('carrier orders: stats with no space reserved mean the buy orders set before them are filled', async () => {
+  const ordersBefore = [
+    order('wine', { PurchaseOrder: 22_520, Price: 10_432 }, T(1)),
+    order('tritium', { PurchaseOrder: 1_601, Price: 2_565 }, T(1)),
+    order('steel', { SaleOrder: 500, Price: 209 }, T(1)),
+  ];
+  // The last buy order filled leaves the market empty, so no Market entry ever shows it gone.
+  await withCarrier([
+    ...ordersBefore,
+    carrierStats(T(2), { CargoSpaceReserved: 0 }),
+    // Set after those stats: they say nothing about it.
+    order('gold', { PurchaseOrder: 10, Price: 50_000 }, T(3)),
+  ], null, async (getCarrier) => {
+    assert.deepEqual(Object.keys((await getCarrier()).trade_orders).sort(), ['gold', 'steel'], 'sell orders are kept: the market lists them sold out');
+  });
+  // Some space reserved is a total over all the buy orders: none of them can be said to be filled.
+  await withCarrier([...ordersBefore, carrierStats(T(2), { CargoSpaceReserved: 500 })], null, async (getCarrier) => {
+    assert.deepEqual(Object.keys((await getCarrier()).trade_orders).sort(), ['steel', 'tritium', 'wine']);
   });
 });
 

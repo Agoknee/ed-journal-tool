@@ -461,7 +461,9 @@ export default defineStatModule({
           ...carrierRow,
           body: carrierRow.body ?? lookedUpBodyName ?? null,
           pending_jump: withBodyName(carrierRow.pending_jump),
-          trade_orders: addOrderProgress(carrierRow.trade_orders, snapshots.get(carrierRow.carrier_id)),
+          trade_orders: addOrderProgress(carrierRow.trade_orders, snapshots.get(carrierRow.carrier_id), {
+            takenAt: carrierRow.stats_updated_at, spaceReserved: carrierRow.space_usage?.CargoSpaceReserved,
+          }),
           market_seen_at: snapshots.get(carrierRow.carrier_id)?.takenAt ?? null,
         }))
         .map((carrier) => ({
@@ -655,12 +657,21 @@ export default defineStatModule({
  * order was set gives what's left (a sell order's stock, a buy order's demand). A carrier's market
  * lists every open order, even a sell order sold out (the game keeps those open, at 0), so an order
  * it doesn't list is gone: a filled buy order is removed by the game without a journal entry.
+ *
+ * A market with nothing left to list writes no Market entry (nor Market.json) at all, so a
+ * carrier's last buy order being filled is never seen there. The carrier's stats say it instead:
+ * an open buy order holds cargo space for what it still wants (CargoSpaceReserved), so stats taken
+ * after a buy order was set, with no space reserved, mean it's gone. Any other amount is a total
+ * across the buy orders, which doesn't say which are still open.
  * @param {Record<string, object>} tradeOrders  by commodity
  * @param {{ takenAt: string, commodities: object[] } | undefined} snapshot
+ * @param {{ takenAt: string | null, spaceReserved: number | null | undefined }} [carrierStats]
  */
-export function addOrderProgress(tradeOrders, snapshot) {
+export function addOrderProgress(tradeOrders, snapshot, carrierStats) {
+  const hasNoSpaceReserved = carrierStats?.takenAt && carrierStats.spaceReserved === 0;
   const orders = {};
   for (const [commodityKey, order] of Object.entries(tradeOrders ?? {})) {
+    if (hasNoSpaceReserved && order.orderType === 'buy' && order.updatedAt < carrierStats.takenAt) continue;
     if (!snapshot || snapshot.takenAt < order.updatedAt) {
       orders[commodityKey] = { ...order, left: null, leftAt: null };
       continue;
