@@ -1,4 +1,4 @@
-# ED Journal Tool
+# <img align="left" height="45" width="45" src="packaging/ed-journal-tool.png"> ED Journal Tool
 
 Watches Elite Dangerous journal files, stores every entry in SQLite, parses stats into their own tables, and serves a REST API plus a React dashboard.
 
