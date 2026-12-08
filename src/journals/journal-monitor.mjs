@@ -101,6 +101,7 @@ export class JournalMonitor {
       .on('add', (filePath) => this.handleFileEvent('added', filePath))
       .on('change', (filePath) => this.handleFileEvent('changed', filePath))
       .on('unlink', (filePath) => this.handleFileRemoved(filePath))
+      .on('addDir', (directoryPath) => this.handleFolderBack(directoryPath))
       .on('error', (error) => logger.error('Journal watcher error:', error));
 
     this.timers.push(setInterval(() => this.pollActiveFiles(), ACTIVE_FILE_POLL_MS));
@@ -126,10 +127,13 @@ export class JournalMonitor {
   async rewatchDirectories(directories) {
     if (directories.length === 0) return;
     if (this.watcher) {
-      await this.watcher.unwatch(directories);
+      this.watcher.unwatch(directories);
       this.watcher.add(directories);
     }
     logger.info(`Journal ${directories.length === 1 ? 'folder' : 'folders'} now there: ${directories.map((directory) => `"${directory}"`).join(', ')}; reading ${directories.length === 1 ? 'it' : 'them'}.`);
+    // A scan under way may have listed the folder while it was gone, so this one waits for it.
+    while (this.scanProgress.isScanning) await new Promise((resolve) => setTimeout(resolve, 100));
+    if (this.isPaused) return;
     await this.scanJournalDirectory();
     this.eventHub.publish('journals', { reason: 'folders-back' });
   }
@@ -163,14 +167,31 @@ export class JournalMonitor {
     this.isPaused = false;
   }
 
+  /** The journal folder a path is, or undefined. */
+  findJournalDirectory(folderPath) {
+    const resolved = path.resolve(folderPath);
+    const isSameFolder = (directory) => (process.platform === 'win32' ? directory.toLowerCase() === resolved.toLowerCase() : directory === resolved);
+    return this.ingester.journalDirectories.find(isSameFolder);
+  }
+
   /** The journal folder and file name a watched path belongs to, or null if it's not a journal in one of them. */
   toJournalFile(filePath) {
     const fileName = path.basename(filePath);
     if (!isJournalFileName(fileName)) return null;
-    const parent = path.resolve(path.dirname(filePath));
-    const isSameFolder = (directory) => (process.platform === 'win32' ? directory.toLowerCase() === parent.toLowerCase() : directory === parent);
-    const directory = this.ingester.journalDirectories.find(isSameFolder);
+    const directory = this.findJournalDirectory(path.dirname(filePath));
     return directory ? { directory, fileName } : null;
+  }
+
+  /**
+   * A journal folder deleted and created again (by a sync tool, say). chokidar 6 reports it but
+   * stops watching it, so new journals in it would go unseen: the check for folders coming back
+   * (app.mjs) runs once a minute, and misses one gone and back between two checks. So it's
+   * pointed at again now. chokidar 5 carried on watching and didn't report it.
+   */
+  handleFolderBack(directoryPath) {
+    const directory = this.findJournalDirectory(directoryPath);
+    if (!directory || this.isPaused) return;
+    this.rewatchDirectories([directory]).catch((error) => logger.error(`Reading journal folder "${directory}" again failed:`, error));
   }
 
   handleFileEvent(changeType, filePath) {
