@@ -255,25 +255,18 @@ async function startMockReporting() {
 }
 
 /**
- * Every minute, notices journal folders that weren't there and now are: a -j folder missing at
- * startup (while another was there), or a synced or network folder back after being unavailable.
- * They stay in the list meanwhile (unreadable, so their stored journals aren't marked missing);
- * the file watcher just doesn't notice a folder appearing, so it's pointed at them again. Cheap
- * (it only checks the folders exist), so it runs for as long as the app does. Skipped while the
- * journals are being scanned or a database reset has the watcher paused.
+ * Every minute, notices journal folders that are back (JournalMonitor.checkFolders): a -j folder
+ * missing at startup (while another was there), a synced or network folder back after being
+ * unavailable, or one deleted and created again since the last check. Cheap (it only looks at the
+ * folders themselves), so it runs for as long as the app does.
  */
 function watchForReturningFolders(journalMonitor) {
-  const directories = journalMonitor.ingester.journalDirectories;
-  let missing = new Set(directories.filter((directory) => !existsSync(directory)));
   let isChecking = false;
   return setInterval(async () => {
-    if (isChecking || journalMonitor.isPaused || journalMonitor.scanProgress.isScanning) return;
+    if (isChecking) return;
     isChecking = true;
     try {
-      const nowMissing = new Set(directories.filter((directory) => !existsSync(directory)));
-      const back = [...missing].filter((directory) => !nowMissing.has(directory));
-      missing = nowMissing;
-      await journalMonitor.rewatchDirectories(back);
+      await journalMonitor.checkFolders();
     } catch (error) {
       logger.error('Reading a journal folder that came back failed:', error);
     } finally {

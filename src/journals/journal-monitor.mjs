@@ -1,3 +1,4 @@
+import { statSync } from 'node:fs';
 import path from 'node:path';
 import chokidar from 'chokidar';
 import { logger } from '../logger.mjs';
@@ -41,6 +42,46 @@ export class JournalMonitor {
     this.scanProgress = { isScanning: false, totalFiles: 0, processedFiles: 0, newEntries: 0 };
     /** While a database reset is under way: nothing is read (see pauseForReset). */
     this.isPaused = false;
+    /** From stop() until start(): nothing new is started, so the database can be closed after it. */
+    this.isStopping = false;
+    /** Folders being pointed at again after the watcher saw them come back (handleFolderBack). */
+    this.pendingRewatches = new Set();
+    /** Each journal folder as it was last watched (folderIdentity), to notice one back or made again. */
+    this.watchedFolderIdentities = new Map();
+  }
+
+  /**
+   * What tells a folder apart from one made again in its place (null while it isn't there): a
+   * folder deleted and created again is a new one to the file watcher, which may stop watching it.
+   */
+  static folderIdentity(directory) {
+    try {
+      const folderStats = statSync(directory, { bigint: true });
+      return `${folderStats.dev}:${folderStats.ino}:${folderStats.birthtimeNs}`;
+    } catch {
+      return null;
+    }
+  }
+
+  rememberWatchedFolders(directories) {
+    for (const directory of directories) this.watchedFolderIdentities.set(directory, JournalMonitor.folderIdentity(directory));
+  }
+
+  /**
+   * Run every minute (app.mjs): journal folders back since they were last watched, whether they
+   * were missing (a -j folder created after starting, a synced or network folder available again)
+   * or deleted and created again since. The file watcher doesn't reliably notice either (chokidar 5
+   * on Linux and 6 everywhere stop watching a folder made again), so they're pointed at again and
+   * read. Skipped while scanning (tried again next time) or paused for a database reset.
+   */
+  async checkFolders() {
+    if (this.isPaused || this.isStopping || this.scanProgress.isScanning) return;
+    const back = this.ingester.journalDirectories.filter((directory) => {
+      const identity = JournalMonitor.folderIdentity(directory);
+      if (identity === null) return false;
+      return identity !== this.watchedFolderIdentities.get(directory);
+    });
+    await this.rewatchDirectories(back);
   }
 
   /** The journal folders, for log messages. */
@@ -64,6 +105,8 @@ export class JournalMonitor {
     let lastProgressLogTime = Date.now();
     let changedFileCount = 0;
     for (const file of journalFiles) {
+      // Shutting down: the rest are read next time, rather than holding up the shutdown.
+      if (this.isStopping) break;
       const processResult = await this.processFileSafely(file, { skipUnparseable: false });
       if (processResult?.hasChanged) changedFileCount += 1;
       if (processResult?.needsRetry) this.scheduleRetry(file);
@@ -78,6 +121,7 @@ export class JournalMonitor {
     }
 
     this.scanProgress.isScanning = false;
+    if (this.isStopping) return;
     logger.info(`Scan complete: ${changedFileCount} changed files, ${this.scanProgress.newEntries.toLocaleString()} new entries.`);
     this.eventHub.publish('scan', this.scanProgress);
 
@@ -91,6 +135,8 @@ export class JournalMonitor {
   /** Starts watching the journal folders for new and changed journal files. */
   start() {
     const journalDirectories = this.ingester.journalDirectories;
+    this.isStopping = false;
+    this.rememberWatchedFolders(journalDirectories);
 
     this.watcher = chokidar.watch(journalDirectories, {
       depth: 0,
@@ -114,15 +160,16 @@ export class JournalMonitor {
     const added = this.ingester.addJournalDirectories(directories);
     if (added.length === 0) return added;
     this.watcher?.add(added);
+    this.rememberWatchedFolders(added);
     await this.scanJournalDirectory();
     logger.info(`Watching for journal changes in ${this.describeDirectories()}`);
     return added;
   }
 
   /**
-   * For journal folders that weren't there and now are (a -j folder created after starting, a
-   * synced folder back): the file watcher doesn't notice a folder appearing where there was none,
-   * so it's pointed at them again, and they're read.
+   * For journal folders that weren't there and now are, or were made again (checkFolders,
+   * handleFolderBack): the file watcher doesn't reliably notice either, so it's pointed at them
+   * again, and they're read.
    */
   async rewatchDirectories(directories) {
     if (directories.length === 0) return;
@@ -130,21 +177,31 @@ export class JournalMonitor {
       this.watcher.unwatch(directories);
       this.watcher.add(directories);
     }
+    this.rememberWatchedFolders(directories);
     logger.info(`Journal ${directories.length === 1 ? 'folder' : 'folders'} now there: ${directories.map((directory) => `"${directory}"`).join(', ')}; reading ${directories.length === 1 ? 'it' : 'them'}.`);
     // A scan under way may have listed the folder while it was gone, so this one waits for it.
     while (this.scanProgress.isScanning) await new Promise((resolve) => setTimeout(resolve, 100));
-    if (this.isPaused) return;
+    if (this.isPaused || this.isStopping) return;
     await this.scanJournalDirectory();
     this.eventHub.publish('journals', { reason: 'folders-back' });
   }
 
+  /**
+   * Stops watching, and waits for what's under way (a file being read and the stats update after
+   * it, a scan, a folder being read again) so the database can be closed straight after.
+   */
   async stop() {
+    this.isStopping = true;
     for (const timer of this.timers) clearInterval(timer);
     for (const timer of this.debounceTimers.values()) clearTimeout(timer);
     this.timers = [];
     this.debounceTimers.clear();
     await this.watcher?.close();
     this.watcher = null;
+    await Promise.allSettled(this.pendingRewatches);
+    while (this.isProcessingQueue || this.scanProgress.isScanning) await new Promise((resolve) => setTimeout(resolve, 50));
+    // A scan's stats update runs after the scan is marked done.
+    await this.statsEngine.runningUpdate?.catch(() => {});
   }
 
   /**
@@ -165,6 +222,8 @@ export class JournalMonitor {
 
   resumeAfterReset() {
     this.isPaused = false;
+    // The journals are scanned again before watching starts again.
+    this.isStopping = false;
   }
 
   /** The journal folder a path is, or undefined. */
@@ -183,15 +242,17 @@ export class JournalMonitor {
   }
 
   /**
-   * A journal folder deleted and created again (by a sync tool, say). chokidar 6 reports it but
-   * stops watching it, so new journals in it would go unseen: the check for folders coming back
-   * (app.mjs) runs once a minute, and misses one gone and back between two checks. So it's
-   * pointed at again now. chokidar 5 carried on watching and didn't report it.
+   * A journal folder deleted and created again (by a sync tool, say), as reported by chokidar 6,
+   * which stops watching it: pointed at again now rather than at the next checkFolders. chokidar
+   * 5 doesn't report it (on Windows it carried on watching; on Linux checkFolders catches it).
    */
   handleFolderBack(directoryPath) {
     const directory = this.findJournalDirectory(directoryPath);
-    if (!directory || this.isPaused) return;
-    this.rewatchDirectories([directory]).catch((error) => logger.error(`Reading journal folder "${directory}" again failed:`, error));
+    if (!directory || this.isPaused || this.isStopping) return;
+    const rewatch = this.rewatchDirectories([directory])
+      .catch((error) => logger.error(`Reading journal folder "${directory}" again failed:`, error))
+      .finally(() => this.pendingRewatches.delete(rewatch));
+    this.pendingRewatches.add(rewatch);
   }
 
   handleFileEvent(changeType, filePath) {
@@ -233,17 +294,17 @@ export class JournalMonitor {
   }
 
   async processQueue() {
-    if (this.isProcessingQueue || this.scanProgress.isScanning || this.isPaused) return;
+    if (this.isProcessingQueue || this.scanProgress.isScanning || this.isPaused || this.isStopping) return;
     this.isProcessingQueue = true;
 
     try {
       let hasAnyChanges = false;
-      while (this.queuedFiles.size > 0 && !this.isPaused) {
+      while (this.queuedFiles.size > 0 && !this.isPaused && !this.isStopping) {
         const nextFiles = [...this.queuedFiles.values()].sort((first, second) => compareJournalFileNames(first.fileName, second.fileName));
         this.queuedFiles.clear();
 
         for (const file of nextFiles) {
-          if (this.isPaused) break;
+          if (this.isPaused || this.isStopping) break;
           const key = fileKey(file.directory, file.fileName);
           const label = this.ingester.describeFile(file.directory, file.fileName);
           const retryCount = this.retryCounts.get(key) ?? 0;
@@ -265,7 +326,8 @@ export class JournalMonitor {
         }
       }
 
-      if (hasAnyChanges && !this.isPaused) {
+      // Stopping, the stats catch up with what was read on the next start.
+      if (hasAnyChanges && !this.isPaused && !this.isStopping) {
         this.refreshActiveFiles();
         await this.updateStats();
         this.eventHub.publish('journals', { reason: 'files-updated' });
@@ -275,7 +337,7 @@ export class JournalMonitor {
     }
 
     // Changes may have queued while stats were updating.
-    if (this.queuedFiles.size > 0 && !this.isPaused) this.processQueue();
+    if (this.queuedFiles.size > 0 && !this.isPaused && !this.isStopping) this.processQueue();
   }
 
   async processFileSafely(file, options) {
