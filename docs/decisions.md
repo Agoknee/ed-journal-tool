@@ -50,6 +50,8 @@ When no folder is there at startup, the app starts anyway, says so on the dashbo
 
 Separately, every minute for as long as the app runs, it checks that each journal folder it reads is there (`watchForReturningFolders`): a `-j` folder missing at startup while another is there, or a synced folder that was unavailable, gets the file watcher pointed at it again once it appears, and is read (the watcher doesn't notice a folder appearing where there was none). Such a folder stays in the list meanwhile, unreadable, so the journals stored from it aren't marked missing.
 
+A folder deleted and created again between two of those checks is caught by the watcher instead (`handleFolderBack` in `src/journals/journal-monitor.mjs`): chokidar 6 stops watching a folder gone for 100 ms or more, but reports it coming back, so it's pointed at again and read then. chokidar 5 kept watching and never reported it, so with 5 this did nothing. `test/journal-monitor.test.mjs` drives the real watcher on temporary folders; it's what a chokidar upgrade is tried against.
+
 ### The Windows exe runs in the background with a tray icon
 `src/windows/background.mjs`, `tray.mjs`. Started normally it starts a hidden copy of itself (logging to the data folder) and exits once that's up, so no console window stays open; `--console` keeps it in the console. A packaged exe started from itself runs as plain node, so it's given its entry script first.
 
