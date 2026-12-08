@@ -1,3 +1,4 @@
+import { statSync } from 'node:fs';
 import path from 'node:path';
 import chokidar from 'chokidar';
 import { logger } from '../logger.mjs';
@@ -45,6 +46,42 @@ export class JournalMonitor {
     this.isStopping = false;
     /** Folders being pointed at again after the watcher saw them come back (handleFolderBack). */
     this.pendingRewatches = new Set();
+    /** Each journal folder as it was last watched (folderIdentity), to notice one back or made again. */
+    this.watchedFolderIdentities = new Map();
+  }
+
+  /**
+   * What tells a folder apart from one made again in its place (null while it isn't there): a
+   * folder deleted and created again is a new one to the file watcher, which may stop watching it.
+   */
+  static folderIdentity(directory) {
+    try {
+      const folderStats = statSync(directory, { bigint: true });
+      return `${folderStats.dev}:${folderStats.ino}:${folderStats.birthtimeNs}`;
+    } catch {
+      return null;
+    }
+  }
+
+  rememberWatchedFolders(directories) {
+    for (const directory of directories) this.watchedFolderIdentities.set(directory, JournalMonitor.folderIdentity(directory));
+  }
+
+  /**
+   * Run every minute (app.mjs): journal folders back since they were last watched, whether they
+   * were missing (a -j folder created after starting, a synced or network folder available again)
+   * or deleted and created again since. The file watcher doesn't reliably notice either (chokidar 5
+   * on Linux and 6 everywhere stop watching a folder made again), so they're pointed at again and
+   * read. Skipped while scanning (tried again next time) or paused for a database reset.
+   */
+  async checkFolders() {
+    if (this.isPaused || this.isStopping || this.scanProgress.isScanning) return;
+    const back = this.ingester.journalDirectories.filter((directory) => {
+      const identity = JournalMonitor.folderIdentity(directory);
+      if (identity === null) return false;
+      return identity !== this.watchedFolderIdentities.get(directory);
+    });
+    await this.rewatchDirectories(back);
   }
 
   /** The journal folders, for log messages. */
@@ -99,6 +136,7 @@ export class JournalMonitor {
   start() {
     const journalDirectories = this.ingester.journalDirectories;
     this.isStopping = false;
+    this.rememberWatchedFolders(journalDirectories);
 
     this.watcher = chokidar.watch(journalDirectories, {
       depth: 0,
@@ -122,15 +160,16 @@ export class JournalMonitor {
     const added = this.ingester.addJournalDirectories(directories);
     if (added.length === 0) return added;
     this.watcher?.add(added);
+    this.rememberWatchedFolders(added);
     await this.scanJournalDirectory();
     logger.info(`Watching for journal changes in ${this.describeDirectories()}`);
     return added;
   }
 
   /**
-   * For journal folders that weren't there and now are (a -j folder created after starting, a
-   * synced folder back): the file watcher doesn't notice a folder appearing where there was none,
-   * so it's pointed at them again, and they're read.
+   * For journal folders that weren't there and now are, or were made again (checkFolders,
+   * handleFolderBack): the file watcher doesn't reliably notice either, so it's pointed at them
+   * again, and they're read.
    */
   async rewatchDirectories(directories) {
     if (directories.length === 0) return;
@@ -138,6 +177,7 @@ export class JournalMonitor {
       this.watcher.unwatch(directories);
       this.watcher.add(directories);
     }
+    this.rememberWatchedFolders(directories);
     logger.info(`Journal ${directories.length === 1 ? 'folder' : 'folders'} now there: ${directories.map((directory) => `"${directory}"`).join(', ')}; reading ${directories.length === 1 ? 'it' : 'them'}.`);
     // A scan under way may have listed the folder while it was gone, so this one waits for it.
     while (this.scanProgress.isScanning) await new Promise((resolve) => setTimeout(resolve, 100));
@@ -202,10 +242,9 @@ export class JournalMonitor {
   }
 
   /**
-   * A journal folder deleted and created again (by a sync tool, say). chokidar 6 reports it but
-   * stops watching it, so new journals in it would go unseen: the check for folders coming back
-   * (app.mjs) runs once a minute, and misses one gone and back between two checks. So it's
-   * pointed at again now. chokidar 5 carried on watching and didn't report it.
+   * A journal folder deleted and created again (by a sync tool, say), as reported by chokidar 6,
+   * which stops watching it: pointed at again now rather than at the next checkFolders. chokidar
+   * 5 doesn't report it (on Windows it carried on watching; on Linux checkFolders catches it).
    */
   handleFolderBack(directoryPath) {
     const directory = this.findJournalDirectory(directoryPath);

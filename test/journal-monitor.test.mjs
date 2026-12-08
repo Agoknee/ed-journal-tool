@@ -210,15 +210,35 @@ test('journal watcher: stopping waits for a journal being read, so the database 
   });
 });
 
-test('journal watcher: a folder deleted and recreated between checks is still watched', async () => {
-  // The check for folders coming back runs once a minute, so one gone and back within that never
-  // gets pointed at again. Gone for a moment, as a sync tool might do: chokidar 6 stops watching a
-  // folder gone for 100 ms or more (chokidar 5 carried on).
-  await withMonitor({}, async ({ fixture }) => {
+test('journal watcher: the check for folders notices one made again, and only then', async () => {
+  await withMonitor({}, async ({ fixture, monitor }) => {
+    // Only the check, not the watcher reporting the folder back (chokidar 6 does).
+    monitor.watcher.removeAllListeners('addDir');
+    const rewatched = [];
+    monitor.rewatchDirectories = async (directories) => { rewatched.push(...directories); };
+    await monitor.checkFolders();
+    assert.deepEqual(rewatched, [], 'nothing changed');
+
+    rmSync(fixture.journalDirectory, { recursive: true });
+    await monitor.checkFolders();
+    assert.deepEqual(rewatched, [], 'gone: nothing to watch yet');
+    mkdirSync(fixture.journalDirectory);
+    await monitor.checkFolders();
+    assert.deepEqual(rewatched, [fixture.journalDirectory], 'back');
+  });
+});
+
+test('journal watcher: a folder deleted and made again between checks is watched again', async () => {
+  // Gone for a moment, as a sync tool might do, and back before the once-a-minute check could see
+  // it missing. The file watcher may stop watching it (chokidar 5 on Linux, chokidar 6 everywhere),
+  // so the check notices it's a new folder.
+  await withMonitor({}, async ({ fixture, monitor }) => {
     const folder = fixture.journalDirectory;
     rmSync(folder, { recursive: true });
     await new Promise((resolve) => setTimeout(resolve, 500));
     mkdirSync(folder);
+    await monitor.checkFolders();
+    await waitUntilWatching(monitor, folder);
 
     const fileName = newJournalName();
     writeFileSync(path.join(folder, fileName), lines(sessionStart()));
