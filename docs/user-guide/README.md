@@ -513,7 +513,7 @@ A carrier's **Trade Orders** list each buy and sell order, newest first, with it
 
 The journal never records other players buying from or selling to your carrier, so **Left** comes from the carrier's commodity market instead. Every time you open that market while docked at the carrier, EDJT saves what it shows, and **Left** is as of then. The note under the list says how long ago that was. An order set since then shows **—** until you next open the market. Managing the carrier's orders from elsewhere doesn't update **Left**: the game only writes down what the market shows when someone opens it.
 
-The game keeps a sell order open after it has sold out, until you cancel it. Those show as **Sold out**, greyed out and listed last, and the list's heading counts them ("6 Trade Orders · 3 done"). A buy order that's filled is removed by the game without a journal entry, so once the market no longer lists it, it's no longer shown here. [Carrier History](#carrier-history) still has it.
+The game keeps a sell order open after it has sold out, until you cancel it. Those show as **Sold out**, greyed out and listed last, and the list's heading counts them ("6 Trade Orders · 3 done"). A buy order that's filled is removed by the game without a journal entry, so once the market no longer lists it, it's no longer shown here. A market with nothing left to list writes nothing at all, though, so when the last buy order is filled, carrier management tells EDJT instead: once opening it shows no cargo space reserved for buy orders, every buy order set before then is no longer shown. [Carrier History](#carrier-history) still has them.
 
 The cargo by commodity isn't shown: the journal can't say what other players bought or sold.
 
