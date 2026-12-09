@@ -61,7 +61,8 @@ export default defineStatModule({
   name: 'bgs',
   title: 'BGS Activity',
   description: 'Background simulation contributions per system and faction: influence, bounties, combat bonds, trade, data sales, murders, failed missions and conflict zones.',
-  version: 4,
+  // 5: on-foot murders read the faction from 4.5's CommitCrime Jurisdictions.
+  version: 5,
   events: [
     ...LOCATION_EVENTS, 'Docked', 'Undocked',
     'MissionAccepted', 'MissionCompleted', 'MissionFailed',
@@ -231,8 +232,9 @@ export default defineStatModule({
             const targets = moduleState.get(TARGETS_STATE_KEY) ?? [];
             const victim = targets.findLast((target) => target.pilotName === data.Victim || target.pilotName === data.Victim_Localised);
             if (victim && isSystemFaction(currentSystem, victim.faction)) record(victim.faction, 'murder', 1);
-          } else if (data.CrimeType === 'onFoot_murder' && isSystemFaction(currentSystem, data.Faction)) {
-            record(data.Faction, 'ground_murder', 1);
+          } else if (data.CrimeType === 'onFoot_murder') {
+            const faction = getCrimeFaction(data);
+            if (isSystemFaction(currentSystem, faction)) record(faction, 'ground_murder', 1);
           }
           break;
 
@@ -465,6 +467,14 @@ export default defineStatModule({
 
 function isSystemFaction(system, faction) {
   return Boolean(faction) && Boolean(system?.factionNames?.includes(faction));
+}
+
+/**
+ * The faction a crime is charged against. Before 4.5 CommitCrime named it in Faction; from 4.5 it's
+ * the Faction entry in Jurisdictions, which can also hold a Power entry for Powerplay.
+ */
+function getCrimeFaction(data) {
+  return data.Jurisdictions?.find((jurisdiction) => jurisdiction.Type === 'Faction')?.Name ?? data.Faction;
 }
 
 /** Drops remembered missions old enough that they can't still be open. */
