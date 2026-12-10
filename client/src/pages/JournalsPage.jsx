@@ -6,6 +6,7 @@ import { useListFilters, useTableState } from '../hooks/use-list-filters.js';
 import { Badge, LoadingState, Section, StatCard, StatGrid, StatGroupCard } from '../components/ui.jsx';
 import { useApi } from '../hooks/use-api.js';
 import { formatBytes, formatDateTime, formatNumber, formatRelativeTime } from '../format.js';
+import { formatJournalJson } from '../journal-json.js';
 import RawJournalLines from './journals/RawJournalLines.jsx';
 
 const JOURNAL_TOPICS = ['journals', 'stats'];
@@ -244,8 +245,8 @@ function JournalEntriesSection({ journalFile, onClose }) {
             key: 'data',
             label: 'Data',
             render: (entry) => (expandedEntryId === entry.id
-              ? <pre className="json-block">{JSON.stringify(entry.data, null, 2)}</pre>
-              : <span className="truncate">{JSON.stringify(entry.data)}</span>),
+              ? <pre className="json-block">{formatJournalJson(entry.text)}</pre>
+              : <span className="truncate">{entry.text}</span>),
           },
         ]}
       />

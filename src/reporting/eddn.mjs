@@ -349,7 +349,8 @@ function pick(source, keys) {
 /** A deep copy without any key ending in _Localised. */
 function withoutLocalised(value) {
   if (Array.isArray(value)) return value.map(withoutLocalised);
-  if (!value || typeof value !== 'object') return value;
+  // An exact large integer (journal-json.mjs) is an object only to hold its digits.
+  if (!value || typeof value !== 'object' || JSON.isRawJSON(value)) return value;
   return Object.fromEntries(Object.entries(value).filter(([key]) => !key.endsWith('_Localised')).map(([key, item]) => [key, withoutLocalised(item)]));
 }
 

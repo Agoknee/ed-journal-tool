@@ -254,6 +254,7 @@ export class StatsEngine {
 
       runInTransaction(this.database, () => {
         for (const journalEntry of journalEntries) {
+          // Plain JSON.parse, not parseJournalJson: see journal-json.mjs.
           const entryData = JSON.parse(entryCodec.decode(journalEntry.data));
           const moduleState = this.createModuleState(statModule.name, journalEntry.commanderId);
           try {

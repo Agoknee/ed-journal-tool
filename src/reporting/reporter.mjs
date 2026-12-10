@@ -3,6 +3,7 @@ import { runInTransaction } from '../database/database.mjs';
 import { getEntryCodec } from '../database/entry-compression.mjs';
 import { removeMessageFields } from '../github/kill-switches.mjs';
 import { COMMANDER_IDENTITY_EVENTS } from '../journals/journal-ingester.mjs';
+import { parseJournalJson } from '../journals/journal-json.mjs';
 import { logger } from '../logger.mjs';
 import { DROPPED_WHEN_PAUSED, REPORTING_SERVICES } from './services.mjs';
 
@@ -162,7 +163,7 @@ export class Reporter {
       LIMIT ${ENTRY_CHUNK_SIZE}
     `);
     const entryCodec = getEntryCodec(this.database);
-    const state = JSON.parse(cursor.state);
+    const state = parseJournalJson(cursor.state);
     const paused = new Set(this.reportingSettings.getPaused(commander.key));
     const findLiveTimestamp = this.createLiveTimestampFinder();
     let lastEntryId = cursor.lastEntryId;
@@ -173,7 +174,8 @@ export class Reporter {
       runInTransaction(this.database, () => {
         for (const row of rows) {
           if (this.canSend(service)) {
-            const entry = { id: row.id, journalFileId: row.journalFileId, commanderId: row.commanderId, timestamp: row.timestamp, event: row.event, data: JSON.parse(entryCodec.decode(row.data)) };
+            // Exact numbers (journal-json.mjs): entries are passed on, some whole (EDSM).
+            const entry = { id: row.id, journalFileId: row.journalFileId, commanderId: row.commanderId, timestamp: row.timestamp, event: row.event, data: parseJournalJson(entryCodec.decode(row.data)) };
             const journalFile = { gameVersion: row.gameVersion, gameBuild: row.gameBuild, isOdyssey: row.isOdyssey === null ? null : row.isOdyssey === 1, isLegacy: row.isLegacy === 1, directory: row.directory || null };
             let messages = [];
             try {
@@ -225,7 +227,7 @@ export class Reporter {
       ORDER BY entry.id
     `).all(newest.journalFileId, maxEntryId, commanderId);
     for (const row of rows) {
-      const entry = { id: row.id, journalFileId: row.journalFileId, commanderId: row.commanderId, timestamp: row.timestamp, event: row.event, data: JSON.parse(entryCodec.decode(row.data)) };
+      const entry = { id: row.id, journalFileId: row.journalFileId, commanderId: row.commanderId, timestamp: row.timestamp, event: row.event, data: parseJournalJson(entryCodec.decode(row.data)) };
       try {
         service.primeState(entry, { journalFile: { gameVersion: row.gameVersion, gameBuild: row.gameBuild, isLegacy: row.isLegacy === 1 }, state });
       } catch (error) {
@@ -386,7 +388,7 @@ export class Reporter {
       } else if (killSwitch.isOff) {
         this.finishMessage(row.id, 'skipped', `switched off remotely: ${killSwitch.reason}`);
       } else {
-        batch.push({ id: row.id, event: row.event, category: row.category, timestamp: row.timestamp, attempts: row.attempts, message: removeMessageFields(JSON.parse(row.message), killSwitch.removeFields) });
+        batch.push({ id: row.id, event: row.event, category: row.category, timestamp: row.timestamp, attempts: row.attempts, message: removeMessageFields(parseJournalJson(row.message), killSwitch.removeFields) });
       }
     }
     if (batch.length === 0) return true;

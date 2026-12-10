@@ -4,6 +4,7 @@ import { Router } from 'express';
 import { getEntryCodec } from '../../database/entry-compression.mjs';
 import { isJournalFileName } from '../../journals/journal-files.mjs';
 import { normalizeJournalDirectories } from '../../journals/journal-ingester.mjs';
+import { parseJournalJson } from '../../journals/journal-json.mjs';
 import {
   SqlFilter, addStandardFilters, getCommanderIdFilter, getOrderByClause, getPagination, runPaginatedQuery,
 } from '../../stats/query-helpers.mjs';
@@ -138,7 +139,12 @@ export function createJournalRoutes(database, { journalDirectories, journalDirec
       pagination: getPagination(request.query),
     });
     const entryCodec = getEntryCodec(database);
-    pageResult.rows = pageResult.rows.map((entryRow) => ({ ...entryRow, data: JSON.parse(entryCodec.decode(entryRow.data)) }));
+    // text: the line as the game wrote it, which the dashboard shows (a browser's JSON.parse would
+    // round the response's large integers). data: the same with exact numbers (journal-json.mjs).
+    pageResult.rows = pageResult.rows.map((entryRow) => {
+      const text = entryCodec.decode(entryRow.data);
+      return { ...entryRow, text, data: parseJournalJson(text) };
+    });
     response.json(pageResult);
   });
 
