@@ -249,14 +249,14 @@ button.last-tick:hover { border-color: var(--color-border); }
 .data-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .data-table th, .data-table td { padding: 7px 10px; text-align: left; border-bottom: 1px solid var(--color-border); vertical-align: top; white-space: nowrap; }
 .data-table th { background: var(--color-surface-raised); color: var(--color-text-muted); font-weight: 600; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; position: sticky; top: 0; }
-.data-table tbody tr:last-child td { border-bottom: none; }
+.data-table tbody tr:last-child td, .data-table tbody tr.last-page-row td { border-bottom: none; }
 .data-table .shrink-cell { width: 1%; }
 .jump-status { color: var(--color-warning); }
 .data-table .carrier-id-cell { padding-right: 60px; }
 .data-table .carrier-note-cell { padding-left: 40px; }
 .data-table .overview-gap-cell { padding-right: 28px; }
 .data-table .overview-name-cell { padding-right: 50px; }
-/* Hidden, but still counted when sizing columns. */
+/* Hidden, but still counted when sizing columns (other pages' rows, hidden carrier overview rows). */
 .data-table .collapsed-row { visibility: collapse; }
 .data-table .overview-wide-gap-cell { padding-right: 60px; }
 .data-table .carrier-location-cell { padding-right: 100px; }
