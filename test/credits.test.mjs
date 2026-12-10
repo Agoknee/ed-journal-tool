@@ -79,6 +79,37 @@ test('credits: 4.5 bounty payoffs are spending, and the game\'s payoff totals ar
   }
 });
 
+test('credits: the Statistics smuggling totals, before 4.5 and since', async () => {
+  const fixture = await createFixture();
+  try {
+    fixture.writeJournal([
+      ...sessionStart({ at: T(0) }),
+      event('Statistics', { Smuggling: { Black_Markets_Traded_With: 3, Black_Markets_Profits: 70_000, Resources_Smuggled: 12, Highest_Single_Transaction: 40_000 } }, T(1)),
+      event('Shutdown', {}, T(2)),
+    ]);
+    await fixture.build();
+    const commanderId = fixture.commanderId();
+    const getSmuggling = async () => (await fixture.get(`/api/stats/credits?commander=${commanderId}`)).body.statistics.Smuggling;
+    assert.deepEqual(await getSmuggling(), { Black_Markets_Profits: 70_000, Highest_Single_Transaction: 40_000 }, 'before 4.5');
+
+    fixture.writeJournal([
+      ...sessionStart({ gameVersion: '4.5.0.0', at: T(3) }),
+      event('Statistics', {
+        Smuggling: {
+          Black_Markets_Traded_With: 3,
+          stolenGoods_Profits: 101, stolenGoods_Qty: 1, stolenGoods_Highest_Single_Transaction: 101,
+          illegalGoods_Profits: 47_000_000, illegalGoods_Qty: 1_320, illegalGoods_Highest_Single_Transaction: 47_000_000,
+        },
+      }, T(4)),
+      event('Shutdown', {}, T(5)),
+    ], { fileName: 'Journal.260101000300.01.log' });
+    await fixture.build();
+    assert.deepEqual(await getSmuggling(), { stolenGoods_Profits: 101, illegalGoods_Profits: 47_000_000 }, 'since 4.5');
+  } finally {
+    await fixture.close();
+  }
+});
+
 test('stats leave out journals from the Legacy (3.x) game client', async () => {
   const fixture = await createFixture();
   try {

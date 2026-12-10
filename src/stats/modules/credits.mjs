@@ -21,7 +21,9 @@ const STATISTICS_SECTIONS = {
   // The Payoff_ totals are bounties and fines paid off (4.5): to a ship that scanned you, a contact, or the underworld.
   Crime: ['Total_Fines', 'Total_Bounties', 'Payoff_shipscan_Total', 'Payoff_contact_Total', 'Payoff_underworld_Total'],
   Trading: ['Market_Profits', 'Markets_Traded_With', 'Average_Profit', 'Highest_Single_Transaction', 'Data_Sold', 'Goods_Sold', 'Assets_Sold'],
-  Smuggling: ['Black_Markets_Profits', 'Highest_Single_Transaction'],
+  // 4.5 replaced Black_Markets_Profits with separate stolen and illegal goods totals; the old one
+  // stays for commanders whose latest Statistics is from before 4.5.
+  Smuggling: ['Black_Markets_Profits', 'Highest_Single_Transaction', 'stolenGoods_Profits', 'illegalGoods_Profits'],
   Mining: ['Mining_Profits', 'Quantity_Mined'],
   Exploration: ['Exploration_Profits', 'Highest_Payout'],
   Exobiology: ['Organic_Data_Profits', 'First_Logged_Profits'],
@@ -37,7 +39,8 @@ export default defineStatModule({
   title: 'Credits',
   description: 'Credit balance over time, income and spending by category, and lifetime totals.',
   // 3: 4.5's CrimeBountyPayoff as spending, and the Statistics payoff totals.
-  version: 3,
+  // 4: 4.5's Statistics smuggling totals (stolen and illegal goods).
+  version: 4,
   events: [
     'LoadGame', 'CarrierBankTransfer', 'Statistics', 'MarketSell', 'MarketBuy', 'MissionCompleted', 'RedeemVoucher',
     'SellExplorationData', 'MultiSellExplorationData', 'SellOrganicData', 'CommunityGoalReward', 'SearchAndRescue',
