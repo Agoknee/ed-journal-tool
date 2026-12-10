@@ -2,8 +2,8 @@
  * Journal JSON with every number exactly as the game wrote it, for anything that passes entries on
  * (reporting, the journal entries API).
  *
- * The journal has integers too big for a JavaScript number: 4.5's FactionID and PowerID (18 digits),
- * and 18446744073709551615 (2^64 - 1, the game's "none") for MarketID, MissionID and ShipMarketID.
+ * The journal has integers too big for a JavaScript number: 4.5's FactionID (17 or 18 digits), and
+ * 18446744073709551615 (2^64 - 1, the game's "none") for MarketID, MissionID and ShipMarketID.
  * JSON.parse rounds those (180148742006051554 becomes 180148742006051550), and writing the entry out
  * again would send the rounded number. Here they're kept as JSON.rawJSON values instead: written out
  * by JSON.stringify digit for digit, but objects, not numbers, so Number.isInteger() is false for them
