@@ -45,6 +45,9 @@ const LIFETIME_SPENDING = [
   ['Bank_Account', 'Spent_On_Weapons', 'Weapons'],
   ['Bank_Account', 'Spent_On_Suit_Consumables', 'Suit consumables'],
   ['Crime', 'Total_Fines', 'Fines'],
+  ['Crime', 'Payoff_shipscan_Total', 'Payoffs when scanned'],
+  ['Crime', 'Payoff_contact_Total', 'Payoffs to contacts'],
+  ['Crime', 'Payoff_underworld_Total', 'Underworld payoffs'],
 ];
 
 const EXCLUDE_CARRIER_STORAGE_KEY = 'credits.excludeCarrierTrades';
