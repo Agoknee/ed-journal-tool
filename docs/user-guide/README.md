@@ -1144,7 +1144,7 @@ Turning services on and entering API keys only works on the computer running EDJ
 How sending works:
 
 - **Pausing:** use the **Reporting** button on a commander's card (while they're playing), or the **Paused** column here (any time). You can pause exploration data, market data, everything else, or everything at once. Paused exploration data and everything else is held until you resume, and then you choose whether to send it or discard it. Paused market data is dropped, since it would be stale.
-- **Catching up:** journal entries written while EDJT wasn't running (or read more than 10 minutes after they were written) aren't sent straight away. A banner asks whether to **Send** or **Discard** them. Inara and EDSM send nothing newer until you choose. Market data from then is always dropped.
+- **Catching up:** journal entries written while EDJT wasn't running (or read more than 10 minutes after they were written) aren't sent straight away. Waiting on the main menu doesn't count: EDJT only reads a journal once you load in, so its menu entries count from then. A banner asks whether to **Send** or **Discard** them. Inara and EDSM send nothing newer until you choose. Market data from then is always dropped.
 - **What's never sent:** nothing from the game's beta or the Legacy client is sent, and nothing is sent while you're crewing on another commander's ship.
 
 ![Reporting](images/settings-reporting.png)

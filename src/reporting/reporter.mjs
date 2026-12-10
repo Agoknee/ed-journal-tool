@@ -2,6 +2,7 @@ import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import { runInTransaction } from '../database/database.mjs';
 import { getEntryCodec } from '../database/entry-compression.mjs';
 import { removeMessageFields } from '../github/kill-switches.mjs';
+import { COMMANDER_IDENTITY_EVENTS } from '../journals/journal-ingester.mjs';
 import { logger } from '../logger.mjs';
 import { DROPPED_WHEN_PAUSED, REPORTING_SERVICES } from './services.mjs';
 
@@ -15,7 +16,10 @@ import { DROPPED_WHEN_PAUSED, REPORTING_SERVICES } from './services.mjs';
  * New entries (the monitor's "journals" updates) are turned into messages in report_outbox:
  * - "pending": to be sent;
  * - "held" for a catch-up: entries from before EDJT started, or older than LIVE_MAX_AGE_MS when
- *   read (a journal synced from another computer later, say). The user sends or discards them;
+ *   read (a journal synced from another computer later, say). The user sends or discards them.
+ *   Entries before a file's first Commander event (the game's main menu: Friends, mostly) are only
+ *   stored once it comes (journal-ingester.mjs), so they go by that event's time: a long wait in
+ *   the menu is still live, and a journal synced late still a catch-up;
  * - "held" while paused: the category (exploration, market, everything else) is paused for that
  *   commander. Market data is dropped instead ("skipped"), as it goes stale, also in a catch-up.
  *
@@ -160,6 +164,7 @@ export class Reporter {
     const entryCodec = getEntryCodec(this.database);
     const state = JSON.parse(cursor.state);
     const paused = new Set(this.reportingSettings.getPaused(commander.key));
+    const findLiveTimestamp = this.createLiveTimestampFinder();
     let lastEntryId = cursor.lastEntryId;
     let createdCount = 0;
     for (;;) {
@@ -176,8 +181,9 @@ export class Reporter {
             } catch (error) {
               logger.warn(`Reporting: ${service.title} couldn't build a message from entry ${row.id} (${row.event}):`, error.message);
             }
+            const liveTimestamp = messages.length ? findLiveTimestamp(row) : null;
             for (const message of messages) {
-              this.addMessage(service.name, commander.id, row.id, message, paused);
+              this.addMessage(service.name, commander.id, row.id, message, paused, liveTimestamp);
               createdCount++;
             }
           }
@@ -229,8 +235,28 @@ export class Reporter {
     return state;
   }
 
-  addMessage(serviceName, commanderId, entryId, { category, event, timestamp, message }, paused) {
-    const { state, reason } = this.initialState(category, timestamp, paused);
+  /**
+   * For an entry from before its file's first Commander event, that event's time (see the class
+   * comment); otherwise null. One lookup per file.
+   * @returns {(row: { id: number, journalFileId: number }) => string | null}
+   */
+  createLiveTimestampFinder() {
+    const identityEvents = [...COMMANDER_IDENTITY_EVENTS];
+    const selectFirstIdentity = this.database.prepare(`
+      SELECT id, timestamp FROM journal_entries
+      WHERE journal_file_id = ? AND event IN (${identityEvents.map(() => '?').join(', ')})
+      ORDER BY id LIMIT 1
+    `);
+    const firstIdentityByFile = new Map();
+    return (row) => {
+      if (!firstIdentityByFile.has(row.journalFileId)) firstIdentityByFile.set(row.journalFileId, selectFirstIdentity.get(row.journalFileId, ...identityEvents) ?? null);
+      const firstIdentity = firstIdentityByFile.get(row.journalFileId);
+      return firstIdentity && row.id < firstIdentity.id ? firstIdentity.timestamp : null;
+    };
+  }
+
+  addMessage(serviceName, commanderId, entryId, { category, event, timestamp, message }, paused, liveTimestamp = null) {
+    const { state, reason } = this.initialState(category, liveTimestamp ?? timestamp, paused);
     const now = new Date(this.now()).toISOString();
     this.database.prepare(`
       INSERT INTO report_outbox (service, commander_id, entry_id, event, category, event_timestamp, message, state, reason, created_at, updated_at)
