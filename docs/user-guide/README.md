@@ -633,8 +633,11 @@ The filters at the top choose:
 - **Purchases & Sales**, **Purchases Only**, or **Sales Only**
 - one commodity, or **All Commodities**. Type part of its name to find it. The list shows how many trades each one has.
 - **Carriers Only:** only trades at fleet carrier markets
+- **Smuggled Only:** only smuggled sales: sales to a black market, or of illegal or stolen goods
 
 The **Totals** tiles show the number of purchases (and tonnes bought), what was spent, the number of sales (and tonnes sold), what was earned, and the profit. Profit is each sale's price minus the average price you paid for that commodity. With **All Commanders** chosen, a table breaks the totals down by commander.
+
+When the trades shown include smuggled sales, two more tiles appear: **Smuggled sales** (with tonnes sold, and how many of them were illegal or stolen) and **Smuggling profit** (with what they earned). The game only marks a trade as smuggled when you sell, so purchases of illegal goods count as ordinary purchases.
 
 ![Trade](images/trade.png)
 
@@ -643,7 +646,7 @@ The totals are also broken down:
 - **By Commodity:** tonnes bought, spent, tonnes sold, earned, and profit for each commodity
 - **By Market / Carrier:** the same for each station or carrier market (marked **Carrier**), for the top 100 markets by volume
 
-**Trade History** lists every trade with its time, commander, type (buy or sell), commodity, quantity, unit price, total, profit, market (with **FC** for a fleet carrier), and system. Click a market or system to copy its name.
+**Trade History** lists every trade with its time, commander, type (buy or sell, with **Black market**, **Illegal**, or **Stolen** on smuggled sales), commodity, quantity, unit price, total, profit, market (with **FC** for a fleet carrier), and system. Click a market or system to copy its name.
 
 ![Trade by commodity and by market](images/trade-markets.png)
 
