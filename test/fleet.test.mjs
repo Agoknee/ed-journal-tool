@@ -10,6 +10,12 @@ const LOADOUT = event('Loadout', {
   Rebuy: 500, MaxJumpRange: 9.5, CargoCapacity: 4, FuelCapacity: { Main: 2, Reserve: 0.3 }, UnladenMass: 30,
   Modules: [
     { Slot: 'SmallHardpoint1', Item: 'hpt_pulselaser_gimbal_small', On: true, Priority: 0, Health: 1, Value: 6600 },
+    // Came with the ship, so no names logged: a mount bought before names this one, and the rest
+    // are built in.
+    { Slot: 'SmallHardpoint2', Item: 'hpt_multicannon_turret_small', On: true, Priority: 0, Health: 1 },
+    { Slot: 'MediumHardpoint1', Item: 'hpt_pulselaserburst_turret_medium', On: true, Priority: 0, Health: 1 },
+    { Slot: 'TinyHardpoint1', Item: 'hpt_electroniccountermeasure_tiny', On: true, Priority: 0, Health: 1 },
+    { Slot: 'Hologram', Item: 'explorer_nx_holograma_01', On: true, Priority: 1, Health: 1 },
     { Slot: 'Armour', Item: 'sidewinder_armour_grade3', On: true, Priority: 1, Health: 1 },
     {
       Slot: 'FrameShiftDrive', Item: 'int_hyperdrive_size2_class5', On: true, Priority: 0, Health: 0.95, Value: 160000,
@@ -30,6 +36,7 @@ test('fleet: ships, loadouts, sales, suits, weapons, vehicles and export', async
     fixture.writeJournal([
       ...sessionStart(),
       event('ModuleBuy', { Slot: 'FrameShiftDrive', BuyItem: '$int_hyperdrive_size2_class5_name;', BuyItem_Localised: 'Frame Shift Drive', BuyPrice: 1, Ship: 'sidewinder', ShipID: 1 }, T(1)),
+      event('ModuleBuy', { Slot: 'SmallHardpoint2', BuyItem: '$hpt_multicannon_gimbal_medium_name;', BuyItem_Localised: 'Multi-Cannon', BuyPrice: 1, Ship: 'sidewinder', ShipID: 1 }, T(1)),
       LOADOUT,
       event('Docked', { StationName: 'Home', StationType: 'Coriolis', StarSystem: 'Sol', MarketID: 10 }, T(2)),
       event('StoredShips', {
@@ -78,6 +85,11 @@ test('fleet: ships, loadouts, sales, suits, weapons, vehicles and export', async
     assert.equal((await fixture.get(`/api/stats/fleet/ship?commander=${commanderId}&ship=2`)).body.modules, null, 'an unflown ship has no loadout');
     const modules = Object.fromEntries(loadout.modules.map((module) => [module.slotKey, module]));
     assert.equal(modules.PaintJob, undefined, 'cosmetic slots are left out');
+    assert.equal(modules.Hologram, undefined, 'the Caspian Explorer’s hologram is cosmetic');
+    assert.equal(modules.SmallHardpoint2.name, 'Multi-Cannon', 'named by another mount and size');
+    assert.equal(modules.SmallHardpoint2.mount, 'Turreted');
+    assert.equal(modules.MediumHardpoint1.name, 'Burst Laser');
+    assert.equal(modules.TinyHardpoint1.name, 'Electronic Countermeasure');
     assert.equal(modules.Armour.name, 'Military Grade Composite');
     assert.equal(modules.SmallHardpoint1.mount, 'Gimballed');
     assert.equal(modules.SmallHardpoint1.hardpointSize, 1);
