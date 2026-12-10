@@ -154,6 +154,41 @@ test('reporting: a journal read long after it was written counts as a catch-up t
   }
 });
 
+test('reporting: entries from a long wait in the main menu go by the login, so they stay live', async () => {
+  const setup = await createReportingFixture({ services: [createFakeService({ waitsForCatchUp: true })] });
+  try {
+    setup.fixture.writeJournal(sessionStart());
+    await setup.fixture.build();
+    setup.reporter.start();
+    setup.reporter.setServiceEnabled(setup.commander(), 'fake', true);
+
+    // The game sits in the menu for 20 minutes before loading in. Nothing in the file is stored until
+    // its Commander event, so the menu entries are read 20 minutes old.
+    const menuSession = (menuAt, loginAt, playAt) => [
+      event('Fileheader', { part: 1, Odyssey: true, gameversion: '4.2.0.0', build: 'r1' }, menuAt),
+      event('Music', {}, menuAt),
+      event('Commander', { FID: 'F1', Name: 'TESTER' }, loginAt),
+      event('LoadGame', { FID: 'F1', Commander: 'TESTER', Ship: 'sidewinder', ShipID: 1, Credits: 1000, GameMode: 'Solo' }, loginAt),
+      event('Scan', {}, playAt),
+    ];
+    setup.fixture.writeJournal(menuSession('2026-01-01T00:40:00Z', '2026-01-01T01:00:00Z', '2026-01-01T01:00:30Z'));
+    await setup.fixture.build();
+    await setup.reporter.processNewEntries();
+    assert.deepEqual(setup.outbox().map((row) => [row.event, row.state, row.reason]), [['Music', 'pending', null], ['Scan', 'pending', null]]);
+    await setup.reporter.sendDue();
+    assert.deepEqual(setup.services[0].sent.map((message) => message.message.event), ['Music', 'Scan']);
+
+    // The same, synced from another computer an hour later: the login is old too, so it all waits.
+    setup.clock.now = Date.parse('2026-01-01T03:00:00Z');
+    setup.fixture.writeJournal(menuSession('2026-01-01T01:40:00Z', '2026-01-01T02:00:00Z', '2026-01-01T02:00:30Z'));
+    await setup.fixture.build();
+    await setup.reporter.processNewEntries();
+    assert.deepEqual(setup.outbox().slice(2).map((row) => [row.event, row.state, row.reason]), [['Music', 'held', 'catch-up'], ['Scan', 'held', 'catch-up']]);
+  } finally {
+    await setup.close();
+  }
+});
+
 test('reporting: pausing holds exploration (and other) data, drops market data, and resuming sends or discards', async () => {
   const setup = await createReportingFixture();
   try {

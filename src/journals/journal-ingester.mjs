@@ -18,7 +18,8 @@ const ACTIVE_WINDOW_MS = 60 * 60 * 1000;
 /** How much of a file is read to find its first entry (the Fileheader line is a few hundred bytes). */
 const HEADER_READ_BYTES = 64 * 1024;
 
-const COMMANDER_IDENTITY_EVENTS = new Set(['Commander', 'LoadGame', 'NewCommander']);
+/** The events that say whose journal it is: nothing in a file is stored before one comes. */
+export const COMMANDER_IDENTITY_EVENTS = new Set(['Commander', 'LoadGame', 'NewCommander']);
 const FILE_CLOSING_EVENTS = new Set(['Shutdown', 'Continued']);
 
 /**
