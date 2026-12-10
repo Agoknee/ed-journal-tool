@@ -49,6 +49,36 @@ test('credits: balances, transactions by category and the carrier-trade filter',
   }
 });
 
+test('credits: 4.5 bounty payoffs are spending, and the game\'s payoff totals are kept', async () => {
+  const fixture = await createFixture();
+  try {
+    fixture.writeJournal([
+      ...sessionStart({ gameVersion: '4.5.0.0' }),
+      event('Statistics', { Crime: { Total_Fines: 600, Payoff_shipscan_Count: 2, Payoff_shipscan_Total: 620_000, Payoff_contact_Total: 0, Payoff_underworld_Total: 0 } }, T(1)),
+      event('CrimeBountyPayoff', {
+        WasGlobalPayoff: 0,
+        Jurisdictions: [{ Type: 'Faction', Name: 'Delta Squadron', FactionID: 1, CrimeTier: 2, Bounty: 215_000, Fine: 0 }],
+      }, T(2)),
+      event('CrimeBountyPayoff', {
+        WasGlobalPayoff: 0,
+        Jurisdictions: [
+          { Type: 'Faction', Name: 'Delta Squadron', FactionID: 1, CrimeTier: 2, Bounty: 405_000, Fine: 0 },
+          { Type: 'Power', Name: 'Nakato Kaine', PowerID: 2, CrimeTier: 1, Bounty: 0, Fine: 200 },
+        ],
+      }, T(3)),
+      event('Shutdown', {}, T(4)),
+    ]);
+    await fixture.build();
+
+    const credits = (await fixture.get(`/api/stats/credits?commander=${fixture.commanderId()}`)).body;
+    const fines = credits.categories.find((category) => category.category === 'Fines & bounties');
+    assert.equal(fines.total, -620_200);
+    assert.deepEqual(credits.statistics.Crime, { Total_Fines: 600, Payoff_shipscan_Total: 620_000, Payoff_contact_Total: 0, Payoff_underworld_Total: 0 });
+  } finally {
+    await fixture.close();
+  }
+});
+
 test('stats leave out journals from the Legacy (3.x) game client', async () => {
   const fixture = await createFixture();
   try {

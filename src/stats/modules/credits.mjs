@@ -18,7 +18,8 @@ import { requireCommanderId } from '../query-helpers.mjs';
 const STATISTICS_SECTIONS = {
   Bank_Account: ['Current_Wealth', 'Spent_On_Ships', 'Spent_On_Outfitting', 'Spent_On_Repairs', 'Spent_On_Fuel', 'Spent_On_Ammo_Consumables', 'Spent_On_Insurance', 'Insurance_Claims', 'Spent_On_Suits', 'Spent_On_Weapons', 'Spent_On_Suit_Consumables'],
   Combat: ['Bounty_Hunting_Profit', 'Bounties_Claimed', 'Combat_Bond_Profits', 'Combat_Bonds', 'Assassination_Profits', 'Highest_Single_Reward', 'OnFoot_Combat_Bonds_Profits'],
-  Crime: ['Total_Fines', 'Total_Bounties'],
+  // The Payoff_ totals are bounties and fines paid off (4.5): to a ship that scanned you, a contact, or the underworld.
+  Crime: ['Total_Fines', 'Total_Bounties', 'Payoff_shipscan_Total', 'Payoff_contact_Total', 'Payoff_underworld_Total'],
   Trading: ['Market_Profits', 'Markets_Traded_With', 'Average_Profit', 'Highest_Single_Transaction', 'Data_Sold', 'Goods_Sold', 'Assets_Sold'],
   Smuggling: ['Black_Markets_Profits', 'Highest_Single_Transaction'],
   Mining: ['Mining_Profits', 'Quantity_Mined'],
@@ -35,7 +36,8 @@ export default defineStatModule({
   name: 'credits',
   title: 'Credits',
   description: 'Credit balance over time, income and spending by category, and lifetime totals.',
-  version: 2,
+  // 3: 4.5's CrimeBountyPayoff as spending, and the Statistics payoff totals.
+  version: 3,
   events: [
     'LoadGame', 'CarrierBankTransfer', 'Statistics', 'MarketSell', 'MarketBuy', 'MissionCompleted', 'RedeemVoucher',
     'SellExplorationData', 'MultiSellExplorationData', 'SellOrganicData', 'CommunityGoalReward', 'SearchAndRescue',
@@ -43,7 +45,7 @@ export default defineStatModule({
     'FetchRemoteModule', 'SellSuit', 'SellWeapon', 'BuySuit', 'BuyWeapon', 'UpgradeSuit', 'UpgradeWeapon', 'BuyMicroResources',
     'SellMicroResources', 'SellDrones', 'BuyDrones', 'BuyAmmo', 'RefuelAll', 'RefuelPartial', 'RestockVehicle', 'Repair',
     'RepairAll', 'Resurrect', 'PayFines', 'PayBounties', 'PayLegacyFines', 'NpcCrewPaidWage', 'CrewHire', 'BuyExplorationData',
-    'BuyTradeData', 'CarrierBuy', 'EngineerContribution', 'PowerplaySalary', 'PowerplayFastTrack', ...DOCKING_EVENTS,
+    'BuyTradeData', 'CarrierBuy', 'EngineerContribution', 'PowerplaySalary', 'PowerplayFastTrack', 'CrimeBountyPayoff', ...DOCKING_EVENTS,
   ],
   ownedObjects: [
     { type: 'table', name: 'credit_balances' },
@@ -214,6 +216,15 @@ export default defineStatModule({
         case 'PayLegacyFines':
           spend('Fines & bounties', data.Amount, data.Faction_Localised ?? data.Faction ?? null);
           return;
+        case 'CrimeBountyPayoff': {
+          // 4.5's payoffs (agreed to when a ship scans you, for one): no PayBounties follows, and the
+          // entry has no cost field, so this takes the cost as the bounties and fines it clears.
+          const jurisdictions = data.Jurisdictions ?? [];
+          const cleared = jurisdictions.reduce((total, jurisdiction) => total + (jurisdiction.Bounty ?? 0) + (jurisdiction.Fine ?? 0), 0);
+          const names = jurisdictions.map((jurisdiction) => jurisdiction.Name).filter(Boolean).join(', ');
+          spend('Fines & bounties', cleared, names ? `Paid off: ${names}` : 'Paid off');
+          return;
+        }
         case 'NpcCrewPaidWage':
           spend('Crew wages', data.Amount, data.NpcCrewName ?? null);
           return;
