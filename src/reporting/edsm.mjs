@@ -1,6 +1,7 @@
 import { appVersion } from '../cli.mjs';
 import { categoryOfEvent } from './categories.mjs';
 import { readCompanionFile } from '../journals/companion-files.mjs';
+import { isSystemAddress } from '../journals/journal-json.mjs';
 
 /**
  * EDSM: journal entries sent to EDSM's journal API (https://www.edsm.net/en/api-journal-v1; the
@@ -143,7 +144,8 @@ function trackTransientState({ event, data }, state) {
   if (LOCATION_EVENTS.has(event)) {
     if (data.StarSystem && data.StarSystem !== state.systemName) state.systemCoordinates = null;
     if (data.StarSystem) state.systemName = data.StarSystem;
-    if (Number.isInteger(data.SystemAddress)) state.systemAddress = data.SystemAddress;
+    // Past 2^53 a JSON.rawJSON value, sent digit for digit (journal-json.mjs).
+    if (isSystemAddress(data.SystemAddress)) state.systemAddress = data.SystemAddress;
     if (Array.isArray(data.StarPos)) state.systemCoordinates = data.StarPos;
     if (Number.isInteger(data.MarketID)) state.marketId = data.MarketID;
     if (data.StationName) state.stationName = data.StationName;

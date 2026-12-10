@@ -1,5 +1,5 @@
 import { GITHUB_REPOSITORY } from '../github/github-requests.mjs';
-import { parseJournalJson } from './journal-json.mjs';
+import { hasPossiblyLargeInteger, parseJournalJson } from './journal-json.mjs';
 
 /**
  * Notices journal integers too big for a JavaScript number in fields EDJT doesn't expect them in,
@@ -7,12 +7,11 @@ import { parseJournalJson } from './journal-json.mjs';
  * quietly rounding. See journal-json.mjs for what happens to these numbers.
  *
  * Expected, so not shown: FactionID, and 18446744073709551615 (2^64 - 1, the game's "none") in any
- * field. Lines are only parsed again when they have a number that can be 2^53 or more (17 or more
- * digits, or 16 starting with a 9): every line with a SystemAddress has 16 digits, below that.
+ * field; SystemAddress, which stats and reporting handle past 2^53 (journal-json.mjs). Lines are only
+ * parsed again when they have a number that can be 2^53 or more (hasPossiblyLargeInteger).
  */
-const POSSIBLY_LARGE_NUMBER_PATTERN = /(?<![\d.])(?:\d{17,}|9\d{15})(?![\d.])/;
 const NONE_VALUE = '18446744073709551615';
-const EXPECTED_FIELDS = new Set(['FactionID']);
+const EXPECTED_FIELDS = new Set(['FactionID', 'SystemAddress']);
 
 /** Whether a field path ('Jurisdictions[].FactionID') ends in a field expected to be large. */
 function isExpectedField(path) {
@@ -21,7 +20,7 @@ function isExpectedField(path) {
 
 /** The unexpected large integers in a journal line: [{ field: 'Jurisdictions[].FactionID', value: '…' }]. */
 export function findUnexpectedLargeIntegers(lineText) {
-  if (!POSSIBLY_LARGE_NUMBER_PATTERN.test(lineText)) return [];
+  if (!hasPossiblyLargeInteger(lineText)) return [];
   const found = [];
   const visit = (value, path) => {
     if (JSON.isRawJSON(value)) {

@@ -3,6 +3,7 @@ import { appVersion } from '../cli.mjs';
 import { describeMaterial } from '../game-data/materials.mjs';
 import { categoryOfEvent } from './categories.mjs';
 import { readCompanionFile } from '../journals/companion-files.mjs';
+import { isSameJournalInteger } from '../journals/journal-json.mjs';
 
 /**
  * Inara: turning journal entries into Inara API events, and sending them. Inara's API isn't a
@@ -84,7 +85,8 @@ function trackLocation(entry, state) {
   }
   if (event === 'Docked') {
     state.isUndocked = false;
-    if (state.location?.systemAddress !== data.SystemAddress) state.location = { starSystem: data.StarSystem, systemAddress: data.SystemAddress, starPos: null };
+    // Compared by digits: past 2^53 an address is a JSON.rawJSON value (journal-json.mjs).
+    if (!isSameJournalInteger(state.location?.systemAddress, data.SystemAddress)) state.location ={ starSystem: data.StarSystem, systemAddress: data.SystemAddress, starPos: null };
     state.station = { name: data.StationName, marketId: data.MarketID };
   }
   if (event === 'Undocked') {

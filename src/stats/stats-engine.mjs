@@ -1,6 +1,7 @@
 import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import { runInTransaction } from '../database/database.mjs';
 import { getEntryCodec } from '../database/entry-compression.mjs';
+import { parseEntryForStats } from '../journals/journal-json.mjs';
 import { logger } from '../logger.mjs';
 
 /** Journal entries are processed in id ranges of this size so the server stays responsive. */
@@ -254,8 +255,8 @@ export class StatsEngine {
 
       runInTransaction(this.database, () => {
         for (const journalEntry of journalEntries) {
-          // Plain JSON.parse, not parseJournalJson: see journal-json.mjs.
-          const entryData = JSON.parse(entryCodec.decode(journalEntry.data));
+          // Not parseJournalJson: see parseEntryForStats in journal-json.mjs.
+          const entryData = parseEntryForStats(entryCodec.decode(journalEntry.data));
           const moduleState = this.createModuleState(statModule.name, journalEntry.commanderId);
           try {
             processEntry({ ...journalEntry, data: entryData }, moduleState);

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { runInTransaction } from '../../database/database.mjs';
 import { readLatestCarrierSnapshots } from '../../journals/carrier-snapshots.mjs';
+import { isSystemAddress } from '../../journals/journal-json.mjs';
 import { getCommodityDisplayName, getCommodityKey } from '../commodity-names.mjs';
 import { defineStatModule } from '../define-stat-module.mjs';
 import {
@@ -45,7 +46,8 @@ export default defineStatModule({
   name: 'carriers',
   title: 'Carriers',
   description: 'Fleet carrier and squadron carrier details: location, jumps, finances, crew services and trade orders.',
-  version: 9,
+  // 10: system_address columns without a type (addresses past 2^53 as text: journal-json.mjs).
+  version: 10,
   dependsOn: ['markets', 'commanders'],
   events: [
     'CarrierStats', 'CarrierBuy', 'CarrierLocation', 'CarrierJumpRequest', 'CarrierJumpCancelled', 'CarrierJump',
@@ -82,7 +84,7 @@ export default defineStatModule({
       module_packs          TEXT,
       trade_orders          TEXT NOT NULL DEFAULT '{}',
       star_system           TEXT,
-      system_address        INTEGER,
+      system_address,                              -- no type: past 2^53 it's text (parseEntryForStats)
       body                  TEXT,
       body_id               INTEGER,
       location_updated_at   TEXT,
@@ -150,7 +152,7 @@ export default defineStatModule({
     CREATE INDEX IF NOT EXISTS idx_carrier_order_history_carrier ON carrier_order_history(carrier_id, timestamp);
 
     CREATE TABLE IF NOT EXISTS carrier_body_names (
-      system_address  INTEGER NOT NULL,
+      system_address  NOT NULL,        -- no type: past 2^53 it's text (parseEntryForStats)
       body_id         INTEGER NOT NULL,
       body_name       TEXT NOT NULL,
       PRIMARY KEY (system_address, body_id)
@@ -243,7 +245,7 @@ export default defineStatModule({
 
     return ({ commanderId, event, timestamp, data }, moduleState) => {
       const bodyName = data.BodyName ?? data.Body;
-      if (Number.isInteger(data.SystemAddress) && Number.isInteger(data.BodyID) && typeof bodyName === 'string' && bodyName) {
+      if (isSystemAddress(data.SystemAddress) && Number.isInteger(data.BodyID) && typeof bodyName === 'string' && bodyName) {
         upsertBodyName.run(data.SystemAddress, data.BodyID, bodyName);
       }
       if (event !== 'CarrierJump' && event !== 'CarrierJumpRequest' && BODY_NAME_EVENTS.includes(event)) return;

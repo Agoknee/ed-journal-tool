@@ -249,6 +249,28 @@ test('EDDN: a carrier’s bartender is sent, an unchanged market isn’t sent ag
   }
 });
 
+test('EDDN: a system address past 2^53 goes digit for digit', async () => {
+  const setup = await createEddnFixture();
+  try {
+    await setup.start();
+    // JSON.rawJSON writes it into the journal exactly, as the game does.
+    const far = { StarSystem: 'Far Away AA-A a1-600', SystemAddress: JSON.rawJSON('9007199254740993'), StarPos: [1, 2, 3] };
+    await setup.play([
+      ...sessionStart('2026-01-01T01:00:00Z'),
+      event('FSDJump', { ...far, JumpDist: 10, Factions: [] }, '2026-01-01T01:00:01Z'),
+      event('FSSDiscoveryScan', { Progress: 0.4, BodyCount: 10, NonBodyCount: 3, SystemName: far.StarSystem, SystemAddress: far.SystemAddress }, '2026-01-01T01:00:02Z'),
+    ]);
+    await setup.sendAll();
+
+    const messages = setup.sent().map((body) => body.message);
+    const byEvent = Object.fromEntries(messages.map((message) => [message.event, message]));
+    assert.ok(byEvent.FSDJump && byEvent.FSSDiscoveryScan, `both sent (got ${messages.map((message) => message.event)})`);
+    for (const message of [byEvent.FSDJump, byEvent.FSSDiscoveryScan]) assert.match(JSON.stringify(message), /"SystemAddress":9007199254740993[,}]/);
+  } finally {
+    await setup.close();
+  }
+});
+
 test('EDDN: refused messages aren’t retried, a gateway that’s down is, and an outdated schema stops sending', async () => {
   const setup = await createEddnFixture();
   try {
