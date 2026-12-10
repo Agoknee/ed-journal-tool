@@ -27,6 +27,7 @@ export default function JournalsPage({ commanderFilter }) {
 
   return (
     <>
+      <LargeIntegersNotice />
       <JournalSummarySection commanderFilter={commanderFilter} onSelectFile={selectFile} />
       <JournalFilesSection commanderFilter={commanderFilter} onSelectFile={selectFile} />
       {selection && (
@@ -35,6 +36,29 @@ export default function JournalsPage({ commanderFilter }) {
         </div>
       )}
     </>
+  );
+}
+
+/**
+ * Journal values too large for EDJT to read exactly, in fields it doesn't expect them in (a game
+ * update adding one, say). Stored lines keep them exactly; EDJT itself needs updating, so this asks
+ * for them to be reported instead of showing as a banner on every page.
+ */
+function LargeIntegersNotice() {
+  const request = useApi('/api/journals/large-integers', {}, JOURNAL_TOPICS);
+  const fields = request.data?.fields ?? [];
+  if (fields.length === 0) return null;
+  return (
+    <div className="notice notice-warning">
+      Some journal values are too large for ED Journal Tool to read exactly, so stats and reports may round them:{' '}
+      {fields.map((field, index) => (
+        <span key={`${field.event} ${field.field}`}>
+          {index > 0 && ', '}
+          <code>{field.field}</code> in <code>{field.event}</code> (first seen {formatDateTime(field.firstSeen)}, {formatNumber(field.entryCount)} {field.entryCount === 1 ? 'entry' : 'entries'})
+        </span>
+      ))}
+      . The journals themselves are kept exactly. <a href={request.data.reportUrl} target="_blank" rel="noreferrer">Report it on GitHub</a> so a new version can handle them.
+    </div>
   );
 }
 

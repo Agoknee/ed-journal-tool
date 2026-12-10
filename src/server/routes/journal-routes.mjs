@@ -5,6 +5,7 @@ import { getEntryCodec } from '../../database/entry-compression.mjs';
 import { isJournalFileName } from '../../journals/journal-files.mjs';
 import { normalizeJournalDirectories } from '../../journals/journal-ingester.mjs';
 import { parseJournalJson } from '../../journals/journal-json.mjs';
+import { getLargeIntegerReport } from '../../journals/large-integers.mjs';
 import {
   SqlFilter, addStandardFilters, getCommanderIdFilter, getOrderByClause, getPagination, runPaginatedQuery,
 } from '../../stats/query-helpers.mjs';
@@ -44,6 +45,12 @@ export function createJournalRoutes(database, { journalDirectories, journalDirec
   router.get('/journals/last-entry', (request, response) => {
     const row = database.prepare('SELECT MAX(last_timestamp) AS last_entry_at FROM journal_files').get();
     response.json({ lastEntryAt: row.last_entry_at ?? null });
+  });
+
+  // GET /api/journals/large-integers -> { fields: [{ event, field, exampleValue, firstSeen, lastSeen, entryCount }], reportUrl }
+  // Journal values too large to read exactly, in fields EDJT doesn't expect them (large-integers.mjs).
+  router.get('/journals/large-integers', (request, response) => {
+    response.json(getLargeIntegerReport(database));
   });
 
   // GET /api/journals/summary?commander=

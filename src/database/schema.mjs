@@ -215,6 +215,18 @@ export const coreSchemaSql = `
     UNIQUE (carrier_id, source, taken_at)
   );
 
+  -- Journal integers too big for a JavaScript number, in fields EDJT doesn't expect them in
+  -- (src/journals/large-integers.mjs), for the Journals page. Found again if emptied by a reset.
+  CREATE TABLE IF NOT EXISTS journal_large_integers (
+    event          TEXT NOT NULL,
+    field          TEXT NOT NULL,   -- its path in the entry, e.g. Jurisdictions[].FactionID
+    example_value  TEXT NOT NULL,   -- the first value seen, as written
+    first_seen     TEXT,            -- journal timestamps
+    last_seen      TEXT,
+    entry_count    INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (event, field)
+  );
+
   -- Small key/value store for stat modules that need to remember state between entries.
   CREATE TABLE IF NOT EXISTS stat_state (
     module_name    TEXT NOT NULL,
