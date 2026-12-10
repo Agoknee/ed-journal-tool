@@ -164,13 +164,15 @@ export default function DataTable({
   useLayoutEffect(() => {
     const table = tableRef.current;
     if (!isServerPaged || !table || rows.length === 0) return;
-    const measuredWidths = measureColumnContentWidths(table, visibleColumns);
+    const measuredWidths = measureColumnContentWidths(table);
     const grownWidths = Object.entries(measuredWidths).filter(([columnKey, width]) => width > (columnMinWidths.widths[columnKey] ?? 0) + 0.5);
     if (grownWidths.length > 0) {
       setColumnMinWidths((current) => ({ ...current, widths: { ...current.widths, ...Object.fromEntries(grownWidths) } }));
     }
-    // Measured again when another page (or a refresh of this one) is shown, or the minimums change;
-    // not on every render, since measuring lays the table out twice.
+    // Measured again when another page (or a refresh of this one) is shown, or the minimums change
+    // (they're reset when the visible columns change); not on every render, since measuring lays the
+    // table out twice. That's why it reads the columns from the header rather than taking
+    // visibleColumns, which is a new array each render.
   }, [isServerPaged, rows, activePagination?.offset, columnMinWidths]);
   // Wrapping columns take the spare width, so it isn't shared out by each page's text lengths (which
   // would move the other columns); the others keep to their minimums.
@@ -197,7 +199,7 @@ export default function DataTable({
                   <span className={isRightAligned ? 'sort-indicator sort-indicator-leading' : 'sort-indicator'}>{currentSort.order === 'asc' ? '▲' : '▼'}</span>
                 );
                 return (
-                  <th key={column.key} className={getCellClassName(column)} style={getHeaderStyle(column)}>
+                  <th key={column.key} className={getCellClassName(column)} style={getHeaderStyle(column)} data-column-key={column.key}>
                     {columnSortKey ? (
                       <button type="button" className="sort-button" onClick={() => handleHeaderSortClick(column)}>
                         {isRightAligned && sortIndicator}
@@ -359,18 +361,19 @@ const MAX_COLLAPSED_ROWS = 1000;
  * Measured with the table briefly at its content width, so the table's spare width isn't counted;
  * it's put back before the page is painted.
  */
-function measureColumnContentWidths(table, columns) {
+function measureColumnContentWidths(table) {
   const headerCells = [...(table.tHead?.rows[0]?.cells ?? [])];
   const previousWidth = table.style.width;
   table.style.width = 'max-content';
   const widths = {};
-  headerCells.forEach((cell, index) => {
-    const column = columns[index];
-    if (!column || column.wrap) return;
+  headerCells.forEach((cell) => {
+    const columnKey = cell.dataset.columnKey;
+    // Wrapping columns take the spare width instead of keeping a minimum.
+    if (!columnKey || cell.classList.contains('wrap-cell')) return;
     const cellStyle = getComputedStyle(cell);
     const horizontalEdges = cellStyle.boxSizing === 'border-box' ? 0 : ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth']
       .reduce((sum, property) => sum + (Number.parseFloat(cellStyle[property]) || 0), 0);
-    widths[column.key] = cell.getBoundingClientRect().width - horizontalEdges;
+    widths[columnKey] = cell.getBoundingClientRect().width - horizontalEdges;
   });
   table.style.width = previousWidth;
   return widths;
