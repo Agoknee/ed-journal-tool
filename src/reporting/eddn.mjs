@@ -3,6 +3,7 @@ import { gzipSync } from 'node:zlib';
 import { appVersion } from '../cli.mjs';
 import { categoryOfEvent } from './categories.mjs';
 import { readCompanionFile } from '../journals/companion-files.mjs';
+import { isSameJournalInteger, isSystemAddress } from '../journals/journal-json.mjs';
 
 /**
  * EDDN: turning journal entries into EDDN messages, and sending them. The rules are EDDN's
@@ -99,8 +100,10 @@ function trackLocation(entry, state) {
   if (entry.event === 'LeaveBody') state.body = null;
 }
 
+// A SystemAddress past 2^53 is a JSON.rawJSON value here, sent digit for digit: isSystemAddress and
+// isSameJournalInteger accept it where Number.isInteger and === wouldn't (journal-json.mjs).
 function locationOf(data) {
-  if (!Number.isInteger(data.SystemAddress) || !data.StarSystem || !Array.isArray(data.StarPos) || data.StarPos.length !== 3) return null;
+  if (!isSystemAddress(data.SystemAddress) || !data.StarSystem || !Array.isArray(data.StarPos) || data.StarPos.length !== 3) return null;
   return { systemAddress: data.SystemAddress, starSystem: data.StarSystem, starPos: data.StarPos };
 }
 
@@ -111,7 +114,7 @@ function locationOf(data) {
  */
 function checkedLocation(state, systemAddress, systemName = null) {
   const location = state.location;
-  if (!location || systemAddress !== location.systemAddress) return null;
+  if (!location || !isSameJournalInteger(systemAddress, location.systemAddress)) return null;
   if (systemName && systemName !== location.starSystem) return null;
   return location;
 }
@@ -192,7 +195,7 @@ function buildMessage(entry, { journalFile, state }) {
 
 /** journal/1: the event with personal and localised fields taken out, and the location added where it's missing. */
 function buildJournalMessage({ event, data }, state) {
-  if (!Number.isInteger(data.SystemAddress)) return null;
+  if (!isSystemAddress(data.SystemAddress)) return null;
   const message = withoutLocalised(data);
   for (const key of JOURNAL_DISALLOWED) delete message[key];
   if (Array.isArray(message.Factions)) {
@@ -236,7 +239,7 @@ function buildCodexMessage(data, state) {
 function buildSignalsMessage(signals, location) {
   if (!location) return null;
   const kept = signals
-    .filter((signal) => signal.SystemAddress === location.systemAddress && signal.USSType !== MISSION_TARGET_SIGNAL && signal.SignalName)
+    .filter((signal) => isSameJournalInteger(signal.SystemAddress, location.systemAddress) && signal.USSType !== MISSION_TARGET_SIGNAL && signal.SignalName)
     .map((signal) => pick(signal, ['timestamp', 'SignalName', 'SignalType', 'IsStation', 'USSType', 'SpawningState', 'SpawningFaction', 'SpawningPower', 'OpposingPower', 'ThreatLevel']));
   if (kept.length === 0) return null;
   return { event: 'FSSSignalDiscovered', timestamp: kept[0].timestamp, SystemAddress: location.systemAddress, StarSystem: location.starSystem, StarPos: location.starPos, signals: kept };
@@ -349,7 +352,8 @@ function pick(source, keys) {
 /** A deep copy without any key ending in _Localised. */
 function withoutLocalised(value) {
   if (Array.isArray(value)) return value.map(withoutLocalised);
-  if (!value || typeof value !== 'object') return value;
+  // An exact large integer (journal-json.mjs) is an object only to hold its digits.
+  if (!value || typeof value !== 'object' || JSON.isRawJSON(value)) return value;
   return Object.fromEntries(Object.entries(value).filter(([key]) => !key.endsWith('_Localised')).map(([key, item]) => [key, withoutLocalised(item)]));
 }
 

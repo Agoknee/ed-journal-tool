@@ -68,7 +68,8 @@ export default defineStatModule({
   title: 'Travel',
   description: 'Current location and jump history (normal, supercharged, synthesis-boosted, taxi and carrier jumps).',
   // 2: ship, star class, system details, taxi/multicrew, first visits and where each jump started.
-  version: 2,
+  // 3: system_address columns without a type (addresses past 2^53 as text: journal-json.mjs).
+  version: 3,
   events: [
     'LoadGame', 'Loadout', 'StartJump', 'Location', 'FSDJump', 'CarrierJump', 'Docked', 'Undocked',
     'SupercruiseEntry', 'SupercruiseExit', 'ApproachBody', 'LeaveBody',
@@ -83,7 +84,7 @@ export default defineStatModule({
     CREATE TABLE IF NOT EXISTS travel_locations (
       commander_id    INTEGER PRIMARY KEY REFERENCES commanders(id),
       star_system     TEXT,
-      system_address  INTEGER,
+      system_address,                  -- no type: past 2^53 it's text (parseEntryForStats)
       star_pos        TEXT,
       body            TEXT,
       body_type       TEXT,
@@ -102,7 +103,7 @@ export default defineStatModule({
       jump_type        TEXT NOT NULL,            -- fsd | carrier
       from_system      TEXT,
       star_system      TEXT,
-      system_address   INTEGER,
+      system_address,                            -- no type: past 2^53 it's text (parseEntryForStats)
       star_pos         TEXT,
       jump_distance    REAL,
       fuel_used        REAL,

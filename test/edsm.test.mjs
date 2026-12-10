@@ -134,6 +134,32 @@ test('EDSM: journal lines go as written, with EDSM’s transient state, and with
   }
 });
 
+test('EDSM: integers too big for a JavaScript number go digit for digit', async () => {
+  const setup = await createEdsmFixture();
+  try {
+    await setup.start();
+    // JSON.rawJSON writes these into the test journal exactly, as the game does.
+    const factionId = JSON.rawJSON('180148742006051554');
+    const none = JSON.rawJSON('18446744073709551615');
+    await setup.play([
+      ...sessionStart('2026-01-01T01:00:00Z'),
+      event('Missions', { Active: [{ MissionID: none, Name: '$Mission_Colonisation_Initial_Name;', PassengerMission: false, Expires: 1743013636 }], Failed: [], Complete: [] }, '2026-01-01T01:00:01Z'),
+      event('CommitCrime', {
+        CrimeType: 'assault', Victim: 'John Roger',
+        Jurisdictions: [{ Type: 'Faction', Name: 'Delta Squadron', FactionID: factionId, Bounty: 5000, Confirmed: false, Hostile: true }],
+      }, '2026-01-01T01:00:02Z'),
+    ]);
+    await setup.sendAll();
+
+    const byEvent = Object.fromEntries(setup.sentEvents().map((entry) => [entry.event, entry]));
+    assert.match(JSON.stringify(byEvent.CommitCrime), /"FactionID":180148742006051554,/);
+    assert.match(JSON.stringify(byEvent.Missions), /"MissionID":18446744073709551615,/);
+    assert.equal(byEvent.CommitCrime.Jurisdictions[0].Bounty, 5000, 'other numbers stay numbers');
+  } finally {
+    await setup.close();
+  }
+});
+
 function pickTransient(entry) {
   return Object.fromEntries(Object.entries(entry).filter(([key]) => key.startsWith('_')));
 }

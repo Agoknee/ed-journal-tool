@@ -1,6 +1,7 @@
 import { appendFileSync } from 'node:fs';
 import http from 'node:http';
 import { gunzipSync } from 'node:zlib';
+import { parseJournalJson } from '../journals/journal-json.mjs';
 
 /**
  * Stand-ins for EDDN, Inara and EDSM, so development and tests never send to a real commander
@@ -59,12 +60,13 @@ export async function startMockReportingServers({ port = 0, logFilePath = null }
   };
 }
 
+// Exact numbers (journal-json.mjs), so the log and tests see the digits that were sent.
 function parseBody(text, contentType = '') {
   if (contentType.includes('application/x-www-form-urlencoded')) {
     const fields = Object.fromEntries(new URLSearchParams(text));
     if (fields.message) {
       try {
-        fields.message = JSON.parse(fields.message);
+        fields.message = parseJournalJson(fields.message);
       } catch {
         // Left as text; the answer says it couldn't be read.
       }
@@ -72,7 +74,7 @@ function parseBody(text, contentType = '') {
     return fields;
   }
   try {
-    return JSON.parse(text);
+    return parseJournalJson(text);
   } catch {
     return text;
   }

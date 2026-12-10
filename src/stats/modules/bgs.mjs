@@ -62,7 +62,8 @@ export default defineStatModule({
   title: 'BGS Activity',
   description: 'Background simulation contributions per system and faction: influence, bounties, combat bonds, trade, data sales, murders, failed missions and conflict zones.',
   // 5: on-foot murders read the faction from 4.5's CommitCrime Jurisdictions.
-  version: 5,
+  // 6: system_address columns without a type (addresses past 2^53 as text: journal-json.mjs).
+  version: 6,
   events: [
     ...LOCATION_EVENTS, 'Docked', 'Undocked',
     'MissionAccepted', 'MissionCompleted', 'MissionFailed',
@@ -80,7 +81,7 @@ export default defineStatModule({
       commander_id    INTEGER NOT NULL REFERENCES commanders(id),
       entry_id        INTEGER NOT NULL,
       timestamp       TEXT NOT NULL,
-      system_address  INTEGER,
+      system_address,                  -- no type: past 2^53 it's text (parseEntryForStats)
       star_system     TEXT,
       faction         TEXT NOT NULL,
       activity_type   TEXT NOT NULL,
@@ -91,10 +92,10 @@ export default defineStatModule({
 
     CREATE TABLE IF NOT EXISTS bgs_system_states (
       id              INTEGER PRIMARY KEY,
-      system_address  INTEGER NOT NULL,
+      system_address  NOT NULL,        -- no type: past 2^53 it's text (parseEntryForStats)
       star_system     TEXT NOT NULL,
       timestamp       TEXT NOT NULL,
-      factions        TEXT NOT NULL,   -- JSON [{ name, state }] in the game's order
+      factions       TEXT NOT NULL,   -- JSON [{ name, state }] in the game's order
       conflicts       TEXT NOT NULL    -- JSON [{ type, status, faction1, faction2 }]
     );
     CREATE INDEX IF NOT EXISTS idx_bgs_system_states_system ON bgs_system_states(system_address, timestamp);

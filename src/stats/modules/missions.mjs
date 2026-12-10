@@ -51,7 +51,8 @@ export default defineStatModule({
   name: 'missions',
   title: 'Missions',
   description: 'Every mission taken, with its outcome, plus massacre kill tracking and cargo mission progress.',
-  version: 4,
+  // 5: system address columns without a type (addresses past 2^53 as text: journal-json.mjs).
+  version: 5,
   dependsOn: ['inventory'],
   events: [
     'LoadGame', ...LOCATION_EVENTS, 'Docked', 'Undocked', 'Embark', 'Disembark',
@@ -74,7 +75,7 @@ export default defineStatModule({
       category               TEXT NOT NULL,
       faction                TEXT,                 -- issuing faction
       origin_system          TEXT,
-      origin_system_address  INTEGER,
+      origin_system_address,                       -- no type: past 2^53 it's text (parseEntryForStats)
       origin_station         TEXT,
       origin_market_id       INTEGER,
       destination_system     TEXT,                 -- where to go now: the turn-in system once redirected
@@ -119,7 +120,7 @@ export default defineStatModule({
     CREATE TABLE IF NOT EXISTS mission_locations (
       commander_id    INTEGER PRIMARY KEY REFERENCES commanders(id),
       star_system     TEXT,
-      system_address  INTEGER,
+      system_address,                  -- no type: past 2^53 it's text (parseEntryForStats)
       factions        TEXT NOT NULL,   -- JSON array of faction names
       updated_at      TEXT NOT NULL
     );

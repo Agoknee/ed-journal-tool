@@ -5,18 +5,10 @@ import { Badge, LoadingState } from '../../components/ui.jsx';
 import { formatBytes, formatDateTime, formatNumber } from '../../format.js';
 import { useApi } from '../../hooks/use-api.js';
 import { useTableState } from '../../hooks/use-list-filters.js';
+import { formatJournalJson } from '../../journal-json.js';
 import './journals.css';
 
 const LINES_PER_PAGE = 50;
-
-/** Pretty-printed JSON when the line is JSON, otherwise the line as it is. */
-function formatLineText(text) {
-  try {
-    return JSON.stringify(JSON.parse(text), null, 2);
-  } catch {
-    return text;
-  }
-}
 
 function CommanderBadge({ commander }) {
   return <Badge tone="info" title={commander.fid ? `FID ${commander.fid}` : 'No FID'}>CMDR {commander.name}</Badge>;
@@ -98,7 +90,7 @@ export default function RawJournalLines({ journalFile }) {
                   ? (
                     <>
                       {line.problem && <div className="raw-problem">{line.problem}</div>}
-                      <pre className="json-block">{formatLineText(line.text)}</pre>
+                      <pre className="json-block">{formatJournalJson(line.text)}</pre>
                     </>
                   )
                   : <span className="truncate raw-line">{line.text}</span>),

@@ -8,6 +8,7 @@ import { createCarrierSnapshotRecorder } from './carrier-snapshots.mjs';
 import { checkStoredEntryOrderOnce, isStoredOutOfOrder, noteLateJournal, restoreEntryOrderIfNeeded } from './entry-order.mjs';
 import { compareJournalFileNames, getJournalSortKey, isJournalFileName, isLegacyGameVersion } from './journal-files.mjs';
 import { readJournalLines } from './journal-reader.mjs';
+import { createLargeIntegerRecorder } from './large-integers.mjs';
 
 /** A file that hasn't been modified for this long is assumed to be finished. */
 const SETTLED_AFTER_MS = 2 * 60 * 1000;
@@ -43,6 +44,7 @@ export class JournalIngester {
     this.journalDirectories = normalizeJournalDirectories(journalDirectories ?? [journalDirectory]);
     this.statements = prepareStatements(database);
     this.carrierSnapshots = createCarrierSnapshotRecorder(database);
+    this.recordLargeIntegers = createLargeIntegerRecorder(database);
     this.backfillHeaderHashes();
     checkStoredEntryOrderOnce(database);
   }
@@ -299,6 +301,11 @@ export class JournalIngester {
       // A carrier's Market.json is overwritten by the next market opened, so it's saved now (before
       // the stats read this entry), while it can still be the file this entry announced.
       if (changes && journalEntry.event === 'Market') this.carrierSnapshots.recordMarket(journalEntry, Number(lastInsertRowid), fileRecord.directory);
+      if (changes) {
+        for (const field of this.recordLargeIntegers(rawLine, journalEntry)) {
+          logger.warn(`${journalEntry.event} ${field} has a number too large to read exactly (first in "${fileRecord.file_name}" line ${lineNumber}); see the Journals page.`);
+        }
+      }
     }
     for (const [eventName, entryCount] of eventCounts) this.statements.addFileEventCount.run(fileRecord.id, eventName, entryCount);
 

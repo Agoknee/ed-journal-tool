@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { isSameJournalInteger, parseJournalJson } from './journal-json.mjs';
 
 /**
  * A companion file the game writes beside the journal (Market.json, Cargo.json, ShipLocker.json,
@@ -17,11 +18,12 @@ export function readCompanionFile(entry, journalFile, fileName) {
   if (!existsSync(filePath)) return null;
   let contents;
   try {
-    contents = JSON.parse(readFileSync(filePath, 'utf8'));
+    // Exact numbers (journal-json.mjs): reporting passes these on (NavRoute.json's SystemAddress, say).
+    contents = parseJournalJson(readFileSync(filePath, 'utf8'));
   } catch {
     return null;
   }
   if (contents?.event !== entry.event || contents.timestamp !== entry.data.timestamp) return null;
-  if (entry.data.MarketID !== undefined && contents.MarketID !== entry.data.MarketID) return null;
+  if (entry.data.MarketID !== undefined && !isSameJournalInteger(contents.MarketID, entry.data.MarketID)) return null;
   return contents;
 }
