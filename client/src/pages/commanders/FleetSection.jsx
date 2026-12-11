@@ -5,6 +5,7 @@ import DataTable from '../../components/DataTable.jsx';
 import SearchInput from '../../components/SearchInput.jsx';
 import { Badge, LoadingState, Section, StatCard, StatGrid } from '../../components/ui.jsx';
 import { useApi } from '../../hooks/use-api.js';
+import { STORED_BOOLEAN, useStoredState } from '../../hooks/use-stored-state.js';
 import {
   formatCredits, formatDateTime, formatNumber, formatRelativeTime, formatSystemName,
 } from '../../format.js';
@@ -18,6 +19,9 @@ export default function FleetSection({ commanderId, picker, focusRequest }) {
   const [selectedShipId, setSelectedShipId] = useState(null);
   const [isSoldShown, setIsSoldShown] = useState(false);
   const [storedModuleSearch, setStoredModuleSearch] = useState('');
+  // The loadout is long, so it starts folded away under the ship's name; opened, it stays open in
+  // this browser, for whichever ship is picked.
+  const [isLoadoutShown, setIsLoadoutShown] = useStoredState('commanders.fleet.loadoutShown', false, STORED_BOOLEAN);
 
   // A ship's route starts where it is: the commander's system for the ship being flown.
   const commanderLocation = locationRequest.data?.locations?.find((location) => location.commander_id === commanderId);
@@ -26,7 +30,7 @@ export default function FleetSection({ commanderId, picker, focusRequest }) {
     : ship.location.starSystem && { name: ship.location.starSystem }) || null;
 
   // Asked to show a commander's ship (from their card): once their fleet has loaded, select the
-  // ship they're flying and scroll to its loadout.
+  // ship they're flying, open its loadout and scroll to it.
   const handledFocusRef = useRef(null);
   const isFleetReady = Boolean(fleetRequest.data) && !fleetRequest.isLoading;
   useEffect(() => {
@@ -34,8 +38,9 @@ export default function FleetSection({ commanderId, picker, focusRequest }) {
     if (handledFocusRef.current === focusRequest.nonce) return;
     handledFocusRef.current = focusRequest.nonce;
     setSelectedShipId(null);
+    setIsLoadoutShown(true);
     requestAnimationFrame(() => document.querySelector('#commanders-fleet .ship-loadout')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
-  }, [focusRequest, commanderId, isFleetReady]);
+  }, [focusRequest, commanderId, isFleetReady, setIsLoadoutShown]);
 
   return (
     <Section
@@ -124,9 +129,11 @@ export default function FleetSection({ commanderId, picker, focusRequest }) {
                   },
                 ]}
               />
-              <p className="muted small">Click a ship to see its loadout. Its route buttons plot a route for it on Spansh, or plan a route through several systems from where it is (paste the list when the planner opens).</p>
+              <p className="muted small">Click a ship to pick it, then Show loadout to see its modules. Its route buttons plot a route for it on Spansh, or plan a route through several systems from where it is (paste the list when the planner opens).</p>
 
-              {selectedShip && <ShipLoadout key={selectedShip.shipId} ship={selectedShip} commanderId={commanderId} />}
+              {selectedShip && (
+                <ShipLoadout key={selectedShip.shipId} ship={selectedShip} commanderId={commanderId} isShown={isLoadoutShown} onToggle={() => setIsLoadoutShown(!isLoadoutShown)} />
+              )}
 
               <div className="two-column">
                 <section>
@@ -301,9 +308,10 @@ function classifySlot(module) {
   return { group: 'Built-in', code: '', order: 0 };
 }
 
-function ShipLoadout({ ship, commanderId }) {
+function ShipLoadout({ ship, commanderId, isShown, onToggle }) {
   const [selectedSlot, setSelectedSlot] = useState(null);
-  const loadoutRequest = useApi(ship.hasLoadout ? '/api/stats/fleet/ship' : null, { commander: commanderId, ship: ship.shipId });
+  // Folded away, the modules aren't fetched until the loadout is opened.
+  const loadoutRequest = useApi(ship.hasLoadout && isShown ? '/api/stats/fleet/ship' : null, { commander: commanderId, ship: ship.shipId });
   const modules = (loadoutRequest.data?.modules ?? []).map((module) => ({ ...module, ...classifySlot(module) }));
   const groups = LOADOUT_GROUPS.map((group) => ({
     group,
@@ -355,6 +363,12 @@ function ShipLoadout({ ship, commanderId }) {
         </div>
         {ship.loadoutAt && (
           <div className="ship-loadout-actions">
+            {ship.hasLoadout && (
+              <button type="button" className="ship-loadout-toggle" aria-expanded={isShown} aria-controls="ship-loadout-body" onClick={onToggle}>
+                <span className="ship-loadout-toggle-arrow" aria-hidden="true">▸</span>
+                {isShown ? 'Hide loadout' : 'Show loadout'}
+              </button>
+            )}
             <button type="button" onClick={() => openExternal('edsyUrl')} title="Open this loadout in EDSY for full stats">Open in EDSY</button>
             <button type="button" onClick={() => openExternal('coriolisUrl')} title="Open this loadout in Coriolis for full stats">Open in Coriolis</button>
             <button type="button" onClick={copySlef} title="Copy the loadout to the clipboard in the Ship Loadout Exchange Format (for Inara and other tools)">
@@ -363,8 +377,8 @@ function ShipLoadout({ ship, commanderId }) {
           </div>
         )}
       </header>
-      {ship.hasLoadout && loadoutRequest.data && (
-        <>
+      {isShown && ship.hasLoadout && loadoutRequest.data && (
+        <div id="ship-loadout-body">
           <StatGrid>
             <StatCard label="Hull + modules" value={formatCredits((ship.hullValue ?? 0) + (ship.modulesValue ?? 0))} detail={`Hull ${formatCredits(ship.hullValue)}`} />
             <StatCard label="Rebuy" value={formatCredits(ship.rebuy)} />
@@ -389,7 +403,7 @@ function ShipLoadout({ ship, commanderId }) {
             </div>
             <ModuleDetails module={selected} />
           </div>
-        </>
+        </div>
       )}
     </div>
   );
