@@ -161,17 +161,17 @@ export default function FleetSection({ commanderId, picker, focusRequest }) {
                 </section>
               </div>
 
-              <h3 className="subheading">Stored modules</h3>
-              {/* The search shares the listing line's row, just above the table, so it takes no space of its own. */}
+              {/* The heading and listing line on the left, the search on the right, so it takes no space of its own. */}
               <div className="table-toolbar">
-                <p className="muted small">
+                <div>
+                  <h3 className="subheading">Stored modules</h3>
                   {storedModuleList.updatedAt && (
-                    <>
+                    <p className="muted small">
                       Listed {formatDateTime(storedModuleList.updatedAt)} (when you last visited outfitting)
                       {storedModuleList.changedAt && <>, with modules stored, retrieved, sold and transferred since then, up to {formatDateTime(storedModuleList.changedAt)}</>}
-                    </>
+                    </p>
                   )}
-                </p>
+                </div>
                 {storedModules.length > 0 && (
                   <SearchInput className="toolbar-search" value={storedModuleSearch} onChange={setStoredModuleSearch} placeholder="Search stored modules…" />
                 )}
