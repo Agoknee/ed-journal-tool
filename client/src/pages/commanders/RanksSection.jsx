@@ -2,6 +2,7 @@ import { useState } from 'react';
 import CopyableSystem from '../../components/CopyableSystem.jsx';
 import DataTable from '../../components/DataTable.jsx';
 import RankIcon from '../../components/RankIcon.jsx';
+import SearchInput from '../../components/SearchInput.jsx';
 import { getPowerImageUrl, getRankImageUrl, getSuperpowerImageUrl } from '../../components/inara-images.js';
 import { Badge, LoadingState, Section, StatCard, StatGrid } from '../../components/ui.jsx';
 import { useApi, useDebouncedValue } from '../../hooks/use-api.js';
@@ -164,14 +165,16 @@ function MinorFactions({ commanderId, counts }) {
   const factionsRequest = useApi('/api/stats/reputation/factions', { commander: commanderId, search: debouncedSearch, ...tableState.queryParams });
   return (
     <>
-      <div className="section-toolbar">
-        <h3 className="subheading">Minor factions</h3>
-        <input type="search" className="toolbar-search" placeholder="Search faction or system…" value={search} onChange={(changeEvent) => setSearch(changeEvent.target.value)} />
+      <div className="table-toolbar">
+        <div>
+          <h3 className="subheading">Minor factions</h3>
+          <p className="muted small">
+            {STANDING_ORDER.filter((label) => counts[label]).map((label) => `${formatNumber(counts[label])} ${label.toLowerCase()}`).join(' · ') || 'None yet'}.
+            {' '}Reputation is logged for the factions in each system you visit, as of your last visit.
+          </p>
+        </div>
+        <SearchInput className="toolbar-search" placeholder="Search faction or system…" value={search} onChange={setSearch} />
       </div>
-      <p className="muted small">
-        {STANDING_ORDER.filter((label) => counts[label]).map((label) => `${formatNumber(counts[label])} ${label.toLowerCase()}`).join(' · ') || 'None yet'}.
-        {' '}Reputation is logged for the factions in each system you visit, as of your last visit.
-      </p>
       <DataTable
         tableId="commanders.minorFactions"
         rowKey="faction"
