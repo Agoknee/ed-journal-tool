@@ -316,7 +316,7 @@ The tiles at the top count:
 
 The **Ships** table lists each ship with:
 
-- its type, with badges for **Current** (the ship being flown), **Sold or lost**, and **Hot** (wanted)
+- its type, with badges for **Current** (the ship being flown) and **Sold or lost**. A ship's notoriety (hot, before game version 4.5) isn't shown: the game doesn't write it to the journal.
 - its name and ident
 - where it is: **With you** for the current ship, the system where it's stored, **In transit to** a system while being transferred, or when it was sold or lost. Hover over the system to see the station or carrier, such as *At N.A.C. Slurm Factory (1R9-9JP)*. A ship stored on a carrier is shown where the carrier is now.
 - its value and rebuy cost

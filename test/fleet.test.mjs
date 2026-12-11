@@ -41,7 +41,8 @@ test('fleet: ships, loadouts, sales, suits, weapons, vehicles and export', async
       event('Docked', { StationName: 'Home', StationType: 'Coriolis', StarSystem: 'Sol', MarketID: 10 }, T(2)),
       event('StoredShips', {
         StationName: 'Home', MarketID: 10, StarSystem: 'Sol',
-        ShipsHere: [{ ShipID: 2, ShipType: 'cobramkiii', ShipType_Localised: 'Cobra Mk III', Name: 'Snake', Value: 300000, Hot: false }],
+        // Hot from before 4.5, which isn't kept (docs/decisions.md "Hot ships aren't tracked").
+        ShipsHere: [{ ShipID: 2, ShipType: 'cobramkiii', ShipType_Localised: 'Cobra Mk III', Name: 'Snake', Value: 300000, Hot: true }],
         ShipsRemote: [
           { ShipID: 3, ShipType: 'python', StarSystem: 'Lave', Value: 50000000, Hot: false },
           { ShipID: 4, ShipType: 'hauler', StarSystem: 'Lave', Value: 50000, InTransit: true, Hot: false },
@@ -50,7 +51,7 @@ test('fleet: ships, loadouts, sales, suits, weapons, vehicles and export', async
       event('ShipyardSell', { ShipType: 'python', SellShipID: 3, ShipPrice: 45000000, MarketID: 10 }, T(4)),
       event('StoredShips', { StationName: 'Home', MarketID: 10, StarSystem: 'Sol', ShipsHere: [{ ShipID: 2, ShipType: 'cobramkiii', Value: 300000, Hot: false }], ShipsRemote: [] }, T(5)),
       event('StoredModules', { MarketID: 10, StationName: 'Home', StarSystem: 'Sol', Items: [
-        { Name: '$int_cargorack_size4_class1_name;', Name_Localised: 'Cargo Rack', StorageSlot: 1, StarSystem: 'Sol', MarketID: 10, BuyPrice: 34000, Hot: false, EngineerModifications: 'CargoRack_IncreasedCapacity', Level: 5, Quality: 1 },
+        { Name: '$int_cargorack_size4_class1_name;', Name_Localised: 'Cargo Rack', StorageSlot: 1, StarSystem: 'Sol', MarketID: 10, BuyPrice: 34000, Hot: true, EngineerModifications: 'CargoRack_IncreasedCapacity', Level: 5, Quality: 1 },
         { Name: '$int_shieldgenerator_size3_class5_name;', StorageSlot: 2, InTransit: true, BuyPrice: 500000, Hot: false },
         // The one name 4.5 logs without capitals.
         { Name: '$hpt_fsddestabiliserminelauncher_fixed_large_name;', Name_Localised: 'FSD destabiliser', StorageSlot: 3, StarSystem: 'Sol', MarketID: 10, BuyPrice: 6099736 },
@@ -77,6 +78,8 @@ test('fleet: ships, loadouts, sales, suits, weapons, vehicles and export', async
     assert.equal(ship(1).name, 'Little One');
     assert.equal(ship(2).shipTypeName, 'Cobra Mk III');
     assert.equal(ship(2).location.starSystem, 'Sol');
+    assert.equal('isHot' in ship(2), false, 'hot isn’t tracked');
+    assert.equal(fleet.storedModules.items.some((storedModule) => 'isHot' in storedModule), false, 'nor for stored modules');
 
     assert.equal(ship(1).modules, undefined, 'the ship list leaves loadouts out');
     assert.equal(ship(1).hasLoadout, true);

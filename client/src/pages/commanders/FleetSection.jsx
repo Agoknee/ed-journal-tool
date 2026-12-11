@@ -96,7 +96,7 @@ export default function FleetSection({ commanderId, picker, focusRequest }) {
                     label: 'Ship',
                     render: (ship) => (
                       <>
-                        {ship.shipTypeName} {ship.isCurrent && <Badge tone="live">Current</Badge>} {ship.isSold && <Badge>Sold or lost</Badge>} {ship.isHot && <Badge tone="danger">Hot</Badge>}
+                        {ship.shipTypeName} {ship.isCurrent && <Badge tone="live">Current</Badge>} {ship.isSold && <Badge>Sold or lost</Badge>}
                       </>
                     ),
                   },
