@@ -8,9 +8,12 @@ export function normalizeItem(item) {
   return String(item).replace(/^\$/, '').replace(/_name;$/i, '').replace(/;$/, '').toLowerCase();
 }
 
-/** A localised name, or null when the game logged its untranslated "$..._name;" key instead. */
+/**
+ * A localised name, or null when the game logged its untranslated "$..._name;" key instead. Each
+ * word starts with a capital, as all but one of the game's names do ("FSD destabiliser").
+ */
 export function cleanLocalised(name) {
-  return name && !name.startsWith('$') ? name : null;
+  return name && !name.startsWith('$') ? name.replace(/(^|[\s(])\p{Ll}/gu, (match) => match.toUpperCase()) : null;
 }
 
 /** The class number in an item name ("utilitysuit_class3" -> 3), or null. */
