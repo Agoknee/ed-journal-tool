@@ -128,7 +128,7 @@ export default function FleetSection({ commanderId, picker, focusRequest }) {
                   },
                 ]}
               />
-              <p className="muted small">Click a ship to pick it, then Show loadout to see its modules. Its route buttons plot a route for it on Spansh, or plan a route through several systems from where it is (paste the list when the planner opens).</p>
+              <p className="muted small">Click a ship to pick it, then Show Loadout to see its modules. Its route buttons plot a route for it on Spansh, or plan a route through several systems from where it is (paste the list when the planner opens).</p>
 
               {selectedShip && (
                 <ShipLoadout key={selectedShip.shipId} ship={selectedShip} commanderId={commanderId} isShown={isLoadoutShown} onToggle={() => setIsLoadoutShown(!isLoadoutShown)} />
@@ -365,7 +365,7 @@ function ShipLoadout({ ship, commanderId, isShown, onToggle }) {
             {ship.hasLoadout && (
               <button type="button" className="ship-loadout-toggle" aria-expanded={isShown} aria-controls="ship-loadout-body" onClick={onToggle}>
                 <span className="ship-loadout-toggle-arrow" aria-hidden="true">▸</span>
-                {isShown ? 'Hide loadout' : 'Show loadout'}
+                {isShown ? 'Hide Loadout' : 'Show Loadout'}
               </button>
             )}
             <button type="button" onClick={() => openExternal('edsyUrl')} title="Open this loadout in EDSY for full stats">Open in EDSY</button>
