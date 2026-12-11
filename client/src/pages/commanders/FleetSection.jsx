@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { copyToClipboard } from '../../clipboard.js';
 import CopyableSystem from '../../components/CopyableSystem.jsx';
 import DataTable from '../../components/DataTable.jsx';
+import SearchInput from '../../components/SearchInput.jsx';
 import { Badge, LoadingState, Section, StatCard, StatGrid } from '../../components/ui.jsx';
 import { useApi } from '../../hooks/use-api.js';
 import {
@@ -16,6 +17,7 @@ export default function FleetSection({ commanderId, picker, focusRequest }) {
   const locationRequest = useApi(commanderId ? '/api/stats/travel/locations' : null, { commander: commanderId });
   const [selectedShipId, setSelectedShipId] = useState(null);
   const [isSoldShown, setIsSoldShown] = useState(false);
+  const [storedModuleSearch, setStoredModuleSearch] = useState('');
 
   // A ship's route starts where it is: the commander's system for the ship being flown.
   const commanderLocation = locationRequest.data?.locations?.find((location) => location.commander_id === commanderId);
@@ -49,6 +51,7 @@ export default function FleetSection({ commanderId, picker, focusRequest }) {
           const selectedShip = ships.find((ship) => ship.shipId === selectedShipId) ?? ownedShips.find((ship) => ship.isCurrent) ?? ownedShips[0];
           const fleetValue = ownedShips.reduce((total, ship) => total + (ship.value ?? 0), 0);
           const storedModules = storedModuleList.items;
+          const shownStoredModules = filterStoredModules(storedModules, storedModuleSearch);
           return (
             <>
               <StatGrid>
@@ -158,7 +161,12 @@ export default function FleetSection({ commanderId, picker, focusRequest }) {
                 </section>
               </div>
 
-              <h3 className="subheading">Stored modules</h3>
+              <div className="section-toolbar">
+                <h3 className="subheading">Stored modules</h3>
+                {storedModules.length > 0 && (
+                  <SearchInput className="toolbar-search" value={storedModuleSearch} onChange={setStoredModuleSearch} placeholder="Search stored modules…" />
+                )}
+              </div>
               {storedModuleList.updatedAt && (
                 <p className="muted small">
                   Listed {formatDateTime(storedModuleList.updatedAt)} (when you last visited outfitting)
@@ -168,9 +176,10 @@ export default function FleetSection({ commanderId, picker, focusRequest }) {
               <DataTable
                 tableId="commanders.storedModules"
                 rowKey="key"
-                rows={storedModules.map((item, index) => ({ ...item, key: index }))}
+                rows={shownStoredModules}
                 pageSize={5}
-                emptyMessage="No stored modules recorded."
+                pageResetKey={storedModuleSearch}
+                emptyMessage={storedModuleSearch.trim() ? 'No stored modules match.' : 'No stored modules recorded.'}
                 columns={[
                   { key: 'name', label: 'Module', render: (item) => (item.rating ? `${item.rating} ${item.name}` : item.name) },
                   {
@@ -195,6 +204,23 @@ export default function FleetSection({ commanderId, picker, focusRequest }) {
       </LoadingState>
     </Section>
   );
+}
+
+/**
+ * Stored modules whose name, rating, engineering, station or system contain every word searched for
+ * ("2a fsd kedonen"), keyed by their place in the whole list so rows keep their keys while filtering.
+ */
+function filterStoredModules(storedModules, search) {
+  const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  return storedModules
+    .map((item, index) => ({ ...item, key: index }))
+    .filter((item) => {
+      const text = [
+        item.rating, item.name, item.engineering?.blueprintName, item.engineering && `G${item.engineering.level}`,
+        item.stationName, item.starSystem,
+      ].filter(Boolean).join(' ').toLowerCase();
+      return words.every((word) => text.includes(word));
+    });
 }
 
 /**

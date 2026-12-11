@@ -39,7 +39,8 @@ export default defineStatModule({
   name: 'fleet',
   title: 'Fleet',
   description: 'Ships with their loadouts, suits, weapons, suit loadouts and vehicles.',
-  version: 14,
+  // 15: localised names start each word with a capital ("FSD destabiliser").
+  version: 15,
   events: [
     'LoadGame', 'Loadout', 'StoredShips', 'ShipyardSwap', 'ShipyardNew', 'ShipyardBuy', 'ShipyardSell', 'ShipyardTransfer',
     'SellShipOnRebuy', 'SetUserShipName', 'ModuleBuy', 'ModuleSell', 'ModuleSellRemote', 'ModuleStore', 'ModuleRetrieve',
@@ -276,7 +277,8 @@ export default defineStatModule({
 
     const rememberName = (item, localisedName) => {
       const key = normalizeItem(item);
-      if (key && localisedName && !localisedName.startsWith('$')) upsertName.run(key, localisedName);
+      const name = cleanLocalised(localisedName);
+      if (key && name) upsertName.run(key, name);
     };
 
     // Storage listings don't say whether a module is pre-engineered (no EngineerID), so it's

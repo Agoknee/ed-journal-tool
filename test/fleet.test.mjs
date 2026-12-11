@@ -52,6 +52,8 @@ test('fleet: ships, loadouts, sales, suits, weapons, vehicles and export', async
       event('StoredModules', { MarketID: 10, StationName: 'Home', StarSystem: 'Sol', Items: [
         { Name: '$int_cargorack_size4_class1_name;', Name_Localised: 'Cargo Rack', StorageSlot: 1, StarSystem: 'Sol', MarketID: 10, BuyPrice: 34000, Hot: false, EngineerModifications: 'CargoRack_IncreasedCapacity', Level: 5, Quality: 1 },
         { Name: '$int_shieldgenerator_size3_class5_name;', StorageSlot: 2, InTransit: true, BuyPrice: 500000, Hot: false },
+        // The one name 4.5 logs without capitals.
+        { Name: '$hpt_fsddestabiliserminelauncher_fixed_large_name;', Name_Localised: 'FSD destabiliser', StorageSlot: 3, StarSystem: 'Sol', MarketID: 10, BuyPrice: 6099736 },
       ] }, T(5)),
       event('BuySuit', { Name: 'UtilitySuit_Class1', Name_Localised: 'Maverick Suit', Price: 150000, SuitID: 77, SuitMods: [] }, T(6)),
       event('BuySuit', { Name: 'TacticalSuit_Class1', Price: 150000, SuitID: 78, SuitMods: [] }, T(6)),
@@ -123,7 +125,7 @@ test('fleet: ships, loadouts, sales, suits, weapons, vehicles and export', async
 
     assert.equal(fleet.storedModules.updatedAt, T(5));
     assert.deepEqual(fleet.storedModules.items.map((item) => [item.name, item.rating, item.engineering?.blueprintName ?? null, item.inTransit]),
-      [['Cargo Rack', '4E', 'Increased Capacity', false], ['Shieldgenerator', '3A', null, true]]);
+      [['Cargo Rack', '4E', 'Increased Capacity', false], ['Shieldgenerator', '3A', null, true], ['FSD Destabiliser', null, null, false]]);
 
     // The current ship's value is its loadout's (flown after it was last listed at a shipyard).
     assert.equal(ship(1).value, 10000);
@@ -133,7 +135,7 @@ test('fleet: ships, loadouts, sales, suits, weapons, vehicles and export', async
     const { commanders, combined } = (await fixture.get(`/api/stats/commanders?commander=${commanderId}`)).body;
     assert.deepEqual(
       { shipCount: commanders[0].summary.shipCount, fleetValue: commanders[0].summary.fleetValue, storedModuleCount: commanders[0].summary.storedModuleCount },
-      { shipCount: 2, fleetValue: 310000, storedModuleCount: 2 },
+      { shipCount: 2, fleetValue: 310000, storedModuleCount: 3 },
     );
     assert.deepEqual(commanders[0].summary.currentShip, { shipId: 1, shipTypeName: 'Sidewinder', name: 'Little One', ident: 'AB-01', cargoCapacity: 4, loadoutAt: T(1) });
     assert.equal(combined.shipCount, 2);
