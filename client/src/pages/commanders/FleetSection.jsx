@@ -5,7 +5,6 @@ import DataTable from '../../components/DataTable.jsx';
 import SearchInput from '../../components/SearchInput.jsx';
 import { Badge, LoadingState, Section, StatCard, StatGrid } from '../../components/ui.jsx';
 import { useApi } from '../../hooks/use-api.js';
-import { STORED_BOOLEAN, useStoredState } from '../../hooks/use-stored-state.js';
 import {
   formatCredits, formatDateTime, formatNumber, formatRelativeTime, formatSystemName,
 } from '../../format.js';
@@ -19,9 +18,9 @@ export default function FleetSection({ commanderId, picker, focusRequest }) {
   const [selectedShipId, setSelectedShipId] = useState(null);
   const [isSoldShown, setIsSoldShown] = useState(false);
   const [storedModuleSearch, setStoredModuleSearch] = useState('');
-  // The loadout is long, so it starts folded away under the ship's name; opened, it stays open in
-  // this browser, for whichever ship is picked.
-  const [isLoadoutShown, setIsLoadoutShown] = useStoredState('commanders.fleet.loadoutShown', false, STORED_BOOLEAN);
+  // The loadout is long, so it starts folded away under the ship's name; opened, it stays open for
+  // whichever ship is picked, until the page is left or reloaded.
+  const [isLoadoutShown, setIsLoadoutShown] = useState(false);
 
   // A ship's route starts where it is: the commander's system for the ship being flown.
   const commanderLocation = locationRequest.data?.locations?.find((location) => location.commander_id === commanderId);
@@ -40,7 +39,7 @@ export default function FleetSection({ commanderId, picker, focusRequest }) {
     setSelectedShipId(null);
     setIsLoadoutShown(true);
     requestAnimationFrame(() => document.querySelector('#commanders-fleet .ship-loadout')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
-  }, [focusRequest, commanderId, isFleetReady, setIsLoadoutShown]);
+  }, [focusRequest, commanderId, isFleetReady]);
 
   return (
     <Section

@@ -330,7 +330,7 @@ The table is sorted by when each ship was last flown, newest first. Tick **Show 
 
 #### Ship Loadouts
 
-Below the table is the picked ship: the current ship until you click another. Its loadout starts folded away under the ship's name; **Show loadout** opens it, and **Hide loadout** folds it again. It stays open or folded in this browser, whichever ship you pick, and clicking the ship on a [commander card](#commander-details) opens it. A loadout is as of the last time the ship was flown, and a ship that hasn't been flown since your journals began has no known loadout.
+Below the table is the picked ship: the current ship until you click another. Its loadout starts folded away under the ship's name; **Show loadout** opens it, and **Hide loadout** folds it again. Once open, it stays open whichever ship you pick, until you leave the page or reload it, and clicking the ship on a [commander card](#commander-details) opens it. A loadout is as of the last time the ship was flown, and a ship that hasn't been flown since your journals began has no known loadout.
 
 The loadout starts with tiles for:
 
