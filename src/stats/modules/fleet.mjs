@@ -40,6 +40,7 @@ export default defineStatModule({
   title: 'Fleet',
   description: 'Ships with their loadouts, suits, weapons, suit loadouts and vehicles.',
   // 15: localised names start each word with a capital ("FSD destabiliser").
+  // 15: no hot flag (4.5 stopped logging it; docs/decisions.md).
   version: 15,
   events: [
     'LoadGame', 'Loadout', 'StoredShips', 'ShipyardSwap', 'ShipyardNew', 'ShipyardBuy', 'ShipyardSell', 'ShipyardTransfer',
@@ -82,7 +83,6 @@ export default defineStatModule({
       station_name    TEXT,
       market_id       INTEGER,       -- the station's or carrier's, to name it and follow a carrier
       in_transit      INTEGER NOT NULL DEFAULT 0,
-      is_hot          INTEGER NOT NULL DEFAULT 0,
       location_at     TEXT,
       last_flown_at   TEXT,          -- when the commander last left it (or boarded it, for the ship being flown)
       first_seen_at   TEXT,
@@ -170,7 +170,7 @@ export default defineStatModule({
     `);
     const updateStored = database.prepare(`
       UPDATE fleet_ships SET ship_name = COALESCE(?, ship_name), stored_value = ?, star_system = ?, station_name = ?, market_id = ?,
-        in_transit = ?, is_hot = ?, location_at = ?, sold_at = NULL
+        in_transit = ?, location_at = ?, sold_at = NULL
       WHERE commander_id = ? AND ship_id = ?
     `);
     const updateLocation = database.prepare(`
@@ -321,7 +321,6 @@ export default defineStatModule({
         marketId: storedModule.marketId ?? docked?.marketId ?? null,
         starSystem: docked?.starSystem ?? null,
         value: storedModule.value ?? null,
-        isHot: Boolean(storedModule.isHot),
         inTransit: false,
         blueprint: storedModule.blueprint ?? null,
         level: storedModule.level ?? null,
@@ -403,7 +402,7 @@ export default defineStatModule({
             updateStored.run(
               ship.Name?.trim() || null, ship.Value ?? null,
               isHere ? data.StarSystem ?? null : ship.StarSystem ?? null, isHere ? data.StationName ?? null : null,
-              (isHere ? data.MarketID : ship.ShipMarketID) ?? null, ship.InTransit ? 1 : 0, ship.Hot ? 1 : 0, timestamp, commanderId, ship.ShipID,
+              (isHere ? data.MarketID : ship.ShipMarketID) ?? null, ship.InTransit ? 1 : 0, timestamp, commanderId, ship.ShipID,
             );
           };
           for (const ship of data.ShipsHere ?? []) store(ship, true);
@@ -479,7 +478,7 @@ export default defineStatModule({
           notePreEngineeredStored(commanderId, data.ShipID, data.Slot, moduleState);
           storeFromShip(commanderId, timestamp, moduleState, {
             shipId: data.ShipID, slot: data.Slot, item: data.StoredItem, localisedName: data.StoredItem_Localised, marketId: data.MarketID,
-            blueprint: data.EngineerModifications, level: data.Level, isHot: data.Hot,
+            blueprint: data.EngineerModifications, level: data.Level,
           });
           return;
         case 'MassModuleStore':
@@ -488,7 +487,7 @@ export default defineStatModule({
             notePreEngineeredStored(commanderId, data.ShipID, item.Slot, moduleState);
             storeFromShip(commanderId, timestamp, moduleState, {
               shipId: data.ShipID, slot: item.Slot, item: item.Name, localisedName: item.Name_Localised, marketId: data.MarketID,
-              blueprint: item.EngineerModifications, level: item.Level, isHot: item.Hot,
+              blueprint: item.EngineerModifications, level: item.Level,
             });
           }
           return;
@@ -553,7 +552,6 @@ export default defineStatModule({
               starSystem: item.StarSystem ?? transfer?.starSystem ?? null,
               arrivesAt: transfer?.arrivesAt ?? null,
               value: item.BuyPrice ?? null,
-              isHot: Boolean(item.Hot),
               inTransit: Boolean(item.InTransit),
               blueprint: item.EngineerModifications ?? null,
               level: item.Level ?? null,
@@ -725,7 +723,6 @@ export default defineStatModule({
             isInTransit: Boolean(row.in_transit),
             at: row.location_at,
           },
-          isHot: Boolean(row.is_hot),
           firstSeenAt: row.first_seen_at,
           hasLoadout: modules !== null,
           engineeredCount: modules?.filter((module) => module.engineering).length ?? 0,
@@ -779,7 +776,6 @@ export default defineStatModule({
             rating: described.rating,
             ...describeMarketLocation(storedModule, storedModule.changedAt ?? storedModulesRow.updated_at),
             value: storedModule.value,
-            isHot: storedModule.isHot,
             inTransit: storedModule.inTransit && !hasArrived,
             arrivesAt: storedModule.arrivesAt ?? null,
             changedAt: storedModule.changedAt ?? null,
