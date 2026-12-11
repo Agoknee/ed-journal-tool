@@ -32,6 +32,8 @@ test('commanders, reputation and engineers from one session', async () => {
       ] }, T(5)),
       event('EngineerCraft', { Engineer: 'Felicity Farseer', EngineerID: 300100, BlueprintName: 'FSD_LongRange', Level: 5, Module: 'int_hyperdrive_size5_class5', ApplyExperimentalEffect: 'special_fsd_heavy', Ingredients: [] }, T(6)),
       event('EngineerCraft', { EngineerID: 399999, BlueprintName: 'FSD_LongRange', Level: 5, ApplyExperimentalEffect: 'special_fsd_heavy', Ingredients: [] }, T(7)),
+      event('EngineerCraft', { Engineer: 'Felicity Farseer', EngineerID: 300100, BlueprintName: 'HullReinforcement_HeavyDuty', Level: 2, Module: 'int_hullreinforcement_size4_class2', Ingredients: [] }, T(7)),
+      event('EngineerCraft', { Engineer: 'Felicity Farseer', EngineerID: 300100, BlueprintName: 'Armour_HeavyDuty', Level: 2, Module: 'sidewinder_armour_grade1', Ingredients: [] }, T(8)),
       event('Loadout', { Ship: 'sidewinder', ShipID: 1, Modules: [{ Slot: 'FrameShiftDrive', Item: 'int_hyperdrive_size5_class5', On: true, Priority: 0, Health: 1, Engineering: { Engineer: 'Felicity Farseer', BlueprintName: 'FSD_LongRange', Level: 5, Quality: 1 } }] }, T(8)),
       event('Shutdown', {}, T(9)),
     ]);
@@ -66,8 +68,16 @@ test('commanders, reputation and engineers from one session', async () => {
     const byName = Object.fromEntries(engineers.map((engineer) => [engineer.engineer, engineer]));
     assert.equal(byName['Felicity Farseer'].progress, 'Unlocked');
     assert.equal(byName['Felicity Farseer'].system, 'Deciat');
-    assert.equal(byName['Felicity Farseer'].craftCount, 1);
-    assert.deepEqual(byName['Felicity Farseer'].blueprints.map((blueprint) => [blueprint.blueprint, blueprint.level, blueprint.experimentals]), [['Long Range', 5, 1]]);
+    assert.equal(byName['Felicity Farseer'].craftCount, 3);
+    // Heavy Duty G2 twice, for two kinds of module: told apart by the game's name and the category.
+    assert.deepEqual(
+      byName['Felicity Farseer'].blueprints.map((blueprint) => [blueprint.blueprintId, blueprint.blueprint, blueprint.category, blueprint.level, blueprint.experimentals]),
+      [
+        ['Armour_HeavyDuty', 'Heavy Duty', 'Armour', 2, 0],
+        ['HullReinforcement_HeavyDuty', 'Heavy Duty', 'Hull Reinforcement', 2, 0],
+        ['FSD_LongRange', 'Long Range', 'FSD', 5, 1],
+      ],
+    );
     assert.equal(byName['Felicity Farseer'].modules.length, 1);
     assert.equal(byName['Felicity Farseer'].modules[0].slot, 'Frame Shift Drive');
     assert.equal(byName['Elvira Martuuk'].progress, 'Invited');

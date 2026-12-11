@@ -3,7 +3,7 @@ import { defineStatModule } from '../define-stat-module.mjs';
 import { requireCommanderId } from '../query-helpers.mjs';
 import { getEngineerInfo } from '../../game-data/engineers.mjs';
 import { tidySlot } from '../../game-data/modules.mjs';
-import { tidyBlueprint } from '../../game-data/names.mjs';
+import { tidyBlueprint, tidyBlueprintCategory } from '../../game-data/names.mjs';
 import { getShipTypeName } from '../../game-data/ships.mjs';
 
 /**
@@ -149,8 +149,10 @@ export default defineStatModule({
           updatedAt: row.updated_at,
           craftCount: engineerCrafts.reduce((total, craft) => total + craft.craft_count, 0),
           lastCraftAt: engineerCrafts[0]?.last_at ?? null,
+          // The game's own blueprint name (blueprintId) is what's unique; tidied names repeat across
+          // kinds of module, which the category tells apart.
           blueprints: engineerCrafts.map((craft) => ({
-            blueprint: tidyBlueprint(craft.blueprint), level: craft.level, craftCount: craft.craft_count, experimentals: craft.experimentals, lastAt: craft.last_at,
+            blueprintId: craft.blueprint, blueprint: tidyBlueprint(craft.blueprint), category: tidyBlueprintCategory(craft.blueprint), level: craft.level, craftCount: craft.craft_count, experimentals: craft.experimentals, lastAt: craft.last_at,
           })),
           modules: modulesByEngineer.get(row.engineer) ?? [],
         };
