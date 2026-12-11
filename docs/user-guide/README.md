@@ -372,7 +372,7 @@ Further down, Fleet lists:
 
 - **Vehicle hangars:** the SRV and fighter hangars fitted to your ships
 - **Vehicles used:** every SRV and fighter you've launched, with its loadouts, how many times you launched it, how many times your crew did, and when it was last used
-- **Stored modules:** every module in storage, with its engineering, where it's stored, and its value. **Location** shows the station or carrier, with its system underneath (click the system to copy it). A module stored on a carrier is shown where the carrier is now. A module being transferred shows **In transit, arrives in** the time left, and where it's going. The search box beside the heading finds modules by name, rating, engineering, station, or system; each word you type has to match, so *5a fsd kedonen* finds 5A frame shift drives stored in Kedonen.
+- **Stored modules:** every module in storage, with its engineering, where it's stored, and its value. **Location** shows the station or carrier, with its system underneath (click the system to copy it). A module stored on a carrier is shown where the carrier is now. A module being transferred shows **In transit, arrives in** the time left, and where it's going. The search box above the table finds modules by name, rating, engineering, station, or system; each word you type has to match, so *5a fsd kedonen* finds 5A frame shift drives stored in Kedonen.
 
   The game only lists stored modules when you visit outfitting. EDJT keeps that list up to date from what you do afterwards: modules you store, take out, sell from storage, or send for. The line above the table says when storage was last listed, and when it was last changed since. Your next visit to outfitting replaces it with the game's own list again.
 
