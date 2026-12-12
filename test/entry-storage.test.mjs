@@ -145,6 +145,127 @@ test('compacting entries keeps every stored line, stat and query result exactly 
   }
 });
 
+/** Each stored entry's dictionary id next to the one its event should have, as rows of mismatches. */
+function entriesNotOnTheirDictionary(fixture) {
+  const codec = getEntryCodec(fixture.database);
+  return fixture.database.prepare('SELECT id, event, data FROM journal_entries').all()
+    .filter((entry) => typeof entry.data === 'string' || entry.data[0] !== codec.dictionaryIdFor(entry.event));
+}
+
+test('per-event dictionaries: each busy event gets its own, entries read back exactly and are smaller, and stats are unchanged', async () => {
+  const fixture = await createFixture();
+  const api = await serve(fixture);
+  try {
+    fixture.writeJournal(playSession('2026-01-01T00:00:00Z', 150));
+    fixture.writeJournal(playSession('2026-01-02T00:00:00Z', 150));
+    await fixture.build();
+    const before = await captureViews(fixture, api);
+
+    await compactJournalEntries(fixture.database, { minTrainingEntryCount: 1, minEventEntryCount: 100 });
+    const dictionaries = fixture.database.prepare('SELECT id, event FROM entry_dictionaries ORDER BY id').all().map((row) => ({ ...row }));
+    assert.deepEqual(dictionaries, [
+      { id: 1, event: null },
+      // 300 entries each (most first; level, so by name).
+      { id: 2, event: 'Bounty' },
+      { id: 3, event: 'MarketSell' },
+      { id: 4, event: 'ReceiveText' },
+    ]);
+    assert.deepEqual(entriesNotOnTheirDictionary(fixture), []);
+    const codec = getEntryCodec(fixture.database);
+    assert.equal(codec.dictionaryIdFor('Fileheader'), 1, 'events with few entries use the shared one');
+    assert.equal(assertEntriesMatchFiles(fixture), fixture.database.prepare('SELECT COUNT(*) AS n FROM journal_entries').get().n);
+
+    // Smaller than with the shared dictionary alone.
+    const bounties = fixture.database.prepare("SELECT data FROM journal_entries WHERE event = 'Bounty'").all();
+    const storedBytes = bounties.reduce((total, row) => total + row.data.length, 0);
+    const sharedBytes = bounties.reduce((total, row) => total + codec.encode(codec.decode(row.data)).length, 0);
+    assert.ok(storedBytes < sharedBytes, `${storedBytes} bytes with Bounty's own dictionary, ${sharedBytes} with the shared one`);
+
+    fixture.statsEngine.resetAllModules();
+    await fixture.statsEngine.processNewEntries();
+    assert.deepEqual(await captureViews(fixture, api), before);
+  } finally {
+    await api.close();
+    await fixture.close();
+  }
+});
+
+test('per-event dictionaries: a database compacted with the shared one only rewrites those events, carrying on where it stopped', async () => {
+  const fixture = await createFixture();
+  try {
+    fixture.writeJournal(playSession('2026-01-01T00:00:00Z', 150));
+    fixture.writeJournal(playSession('2026-01-02T00:00:00Z', 150));
+    await fixture.build();
+    await compactJournalEntries(fixture.database, { minTrainingEntryCount: 1 });
+    assert.equal(fixture.database.prepare('SELECT COUNT(*) AS n FROM entry_dictionaries').get().n, 1, 'no event has 500 entries');
+    // As left by an EDJT from before event dictionaries.
+    fixture.database.prepare("DELETE FROM storage_state WHERE key = 'entries_compacted_with_dictionary'").run();
+    const untouched = fixture.database.prepare("SELECT id, data FROM journal_entries WHERE event NOT IN ('Bounty', 'MarketSell', 'ReceiveText')").all();
+
+    // Stopped after the first chunk (quitting, say).
+    const options = { minTrainingEntryCount: 1, minEventEntryCount: 100, chunkSize: 50 };
+    const progress = [];
+    await assert.rejects(compactJournalEntries(fixture.database, {
+      ...options,
+      onProgress: (update) => {
+        progress.push(update);
+        throw new Error('stopped');
+      },
+    }), /stopped/);
+    assert.deepEqual(progress, [{ checkedCount: 50, totalCount: 900, compressedCount: 50 }], 'only the three events are checked');
+
+    const finished = await compactJournalEntries(fixture.database, options);
+    assert.equal(finished.compressedCount, 850);
+    assert.deepEqual(entriesNotOnTheirDictionary(fixture), []);
+    assertEntriesMatchFiles(fixture);
+    const after = new Map(fixture.database.prepare('SELECT id, data FROM journal_entries').all().map((row) => [row.id, row.data]));
+    for (const entry of untouched) assert.deepEqual(after.get(entry.id), entry.data, 'other entries are left as they were');
+    assert.deepEqual(await compactJournalEntries(fixture.database, options), { compressedCount: 0, keptCount: 0 });
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('per-event dictionaries: built while the journals are first read, so later entries are stored with them', async () => {
+  const fixture = await createFixture();
+  try {
+    const thresholds = { minTrainingEntryCount: 100, minEventEntryCount: 100 };
+    fixture.ingester.dictionarySettings = { ...thresholds, checkEveryEntries: 100 };
+    fixture.writeJournal(playSession('2026-01-01T00:00:00Z', 60));
+    fixture.writeJournal(playSession('2026-01-02T00:00:00Z', 60));
+    fixture.writeJournal(playSession('2026-01-03T00:00:00Z', 60));
+    await fixture.build();
+
+    // After the first file: the shared one. After the second: 120 of each busy event, so their own.
+    assert.deepEqual(fixture.database.prepare('SELECT event FROM entry_dictionaries ORDER BY id').all().map((row) => row.event), [null, 'Bounty', 'MarketSell', 'ReceiveText']);
+    const lastFileId = fixture.database.prepare('SELECT MAX(id) AS id FROM journal_files').get().id;
+    const lastFileMismatches = entriesNotOnTheirDictionary(fixture).filter((entry) => fixture.database.prepare('SELECT journal_file_id AS fileId FROM journal_entries WHERE id = ?').get(entry.id).fileId === lastFileId);
+    assert.deepEqual(lastFileMismatches, [], 'the third file was stored with them straight away');
+
+    const entryCount = fixture.database.prepare('SELECT COUNT(*) AS n FROM journal_entries').get().n;
+    const result = await compactJournalEntries(fixture.database, thresholds);
+    assert.ok(result.compressedCount > 0 && result.compressedCount < entryCount * 0.7, `${result.compressedCount} of ${entryCount} rewritten`);
+    assert.deepEqual(entriesNotOnTheirDictionary(fixture), []);
+    assertEntriesMatchFiles(fixture);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('per-event dictionaries: no more are built than the limit', async () => {
+  const fixture = await createFixture();
+  try {
+    fixture.writeJournal(playSession('2026-01-01T00:00:00Z', 150));
+    await fixture.build();
+    await compactJournalEntries(fixture.database, { minTrainingEntryCount: 1, minEventEntryCount: 100, maxEventDictionaries: 2 });
+    assert.deepEqual(fixture.database.prepare('SELECT event FROM entry_dictionaries ORDER BY id').all().map((row) => row.event), [null, 'Bounty', 'MarketSell']);
+    assert.deepEqual(entriesNotOnTheirDictionary(fixture), []);
+    assertEntriesMatchFiles(fixture);
+  } finally {
+    await fixture.close();
+  }
+});
+
 test('an older database is migrated: event counts replace the index, entries are compressed and the file shrinks', async () => {
   const directory = mkdtempSync(path.join(tmpdir(), 'edjt-compress-'));
   const databasePath = path.join(directory, 'old.db');

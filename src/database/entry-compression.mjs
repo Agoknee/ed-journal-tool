@@ -4,12 +4,22 @@ import { runInTransaction } from './database.mjs';
 
 /**
  * Journal entries are stored compressed: each entry's raw journal line is deflated against a
- * dictionary of typical journal text, which shrinks the entries about four times (small JSON lines
- * barely compress on their own). Stored values are one of:
+ * dictionary of typical journal text (small JSON lines barely compress on their own). Stored values
+ * are one of:
  * - a string: an entry stored before compression existed, kept as-is until it's compacted;
  * - bytes: [dictionary id, ...deflated line]. Dictionary id 0 means no dictionary (used until the
  *   database holds enough entries to build one); other ids are rows of entry_dictionaries.
- * A dictionary is never changed or deleted once stored, because entries depend on it.
+ *
+ * There's a shared dictionary, sampled from every kind of entry, and one for each event type with
+ * enough entries (entry_dictionaries.event), built from that event's own entries: the same event's
+ * lines share far more text, so they compress about twice as well again (on a user's 12.8M entries,
+ * 6.3 times against 3.2). Reading is as fast with either. Dictionaries are built as entries are
+ * stored (buildDueDictionaries, from the ingester and compaction), so a new database's entries are
+ * mostly compressed with theirs as they're first stored; compaction rewrites the rest.
+ *
+ * A dictionary is never changed or deleted once stored, because entries depend on it. An older
+ * EDJT reads every entry (it finds dictionaries by id) and compresses what it stores with the
+ * newest dictionary, whichever event that's for: still exact, just smaller with the right one.
  */
 
 const COMPRESSION_LEVEL = 6;
@@ -20,13 +30,28 @@ const COMPRESSION_LEVEL = 6;
 const DICTIONARY_BYTES = 12 * 1024;
 const MAX_SAMPLE_BYTES = 2048;
 const TRAINING_SAMPLE_COUNT = 8000;
-/** Below this many entries there isn't enough variety to build a good dictionary yet. */
+/** Below this many entries there isn't enough variety to build a good shared dictionary yet. */
 const MIN_TRAINING_ENTRY_COUNT = 20000;
+/** An event type gets a dictionary of its own once this many of its entries are stored. */
+const MIN_EVENT_ENTRY_COUNT = 500;
+/** Entries of an event, spread over the time it's been stored, that its dictionary is made from. */
+const EVENT_SAMPLE_COUNT = 200;
+/** Entries keep their dictionary's id in one byte. */
+const MAX_DICTIONARY_ID = 255;
+/** Leaves ids to spare under MAX_DICTIONARY_ID (event types with enough entries are far fewer). */
+const MAX_EVENT_DICTIONARIES = 200;
 const COMPACTION_CHUNK_SIZE = 5000;
+/** Every entry up to this id uses the dictionary it should, as of COMPACTED_WITH_KEY. */
 const COMPACTED_THROUGH_KEY = 'entries_compacted_through';
+/** The newest dictionary when entries were last compacted: events with newer ones are checked again. */
+const COMPACTED_WITH_KEY = 'entries_compacted_with_dictionary';
 const VACUUM_DUE_KEY = 'vacuum_due';
-/** Rewriting this many entries leaves enough slack in the file to be worth a VACUUM. */
+/**
+ * Rewriting this many entries (and at least this share of them) leaves enough slack in the file to
+ * be worth a VACUUM, which rewrites the whole file.
+ */
 const VACUUM_AFTER_COMPRESSED_COUNT = 10000;
+const VACUUM_AFTER_COMPRESSED_SHARE = 0.1;
 
 const codecs = new WeakMap();
 
@@ -57,30 +82,35 @@ export function forgetEntryDictionaries() {
 
 function createEntryCodec(database) {
   const selectDictionary = database.prepare('SELECT dictionary FROM entry_dictionaries WHERE id = ?');
-  const selectNewestDictionary = database.prepare('SELECT id, dictionary FROM entry_dictionaries ORDER BY id DESC LIMIT 1');
+  const selectDictionaries = database.prepare('SELECT id, event, dictionary FROM entry_dictionaries ORDER BY id');
   const dictionaries = new Map();
-  let currentDictionaryId = 0;
+  const eventDictionaryIds = new Map();
+  let sharedDictionaryId = 0;
+  let newestDictionaryId = 0;
   let loadedGeneration = dictionaryGeneration;
 
-  function forgetIfStale() {
-    if (loadedGeneration === dictionaryGeneration) return;
+  function loadDictionaries() {
     loadedGeneration = dictionaryGeneration;
     dictionaries.clear();
-    currentDictionaryId = 0;
-    loadNewestDictionary();
+    eventDictionaryIds.clear();
+    sharedDictionaryId = 0;
+    newestDictionaryId = 0;
+    for (const row of selectDictionaries.all()) {
+      dictionaries.set(row.id, Buffer.from(row.dictionary));
+      if (row.event == null) sharedDictionaryId = row.id;
+      else eventDictionaryIds.set(row.event, row.id);
+      newestDictionaryId = row.id;
+    }
   }
 
-  function loadNewestDictionary() {
-    forgetIfStale();
-    const row = selectNewestDictionary.get();
-    if (!row) return;
-    dictionaries.set(row.id, Buffer.from(row.dictionary));
-    currentDictionaryId = row.id;
+  function forgetIfStale() {
+    if (loadedGeneration !== dictionaryGeneration) loadDictionaries();
   }
 
   function getDictionary(dictionaryId) {
     let dictionary = dictionaries.get(dictionaryId);
     if (!dictionary) {
+      // Built by another connection since this one loaded them (the SQL tool's, say).
       const row = selectDictionary.get(dictionaryId);
       if (!row) throw new Error(`Journal entry dictionary ${dictionaryId} is missing from the database`);
       dictionary = Buffer.from(row.dictionary);
@@ -89,31 +119,49 @@ function createEntryCodec(database) {
     return dictionary;
   }
 
-  loadNewestDictionary();
+  /** The dictionary an event's entries are compressed with: its own, else the shared one (0: none yet). */
+  function dictionaryIdFor(event) {
+    forgetIfStale();
+    return (event !== undefined && eventDictionaryIds.get(event)) || sharedDictionaryId;
+  }
+
+  loadDictionaries();
 
   return {
-    /** The dictionary new entries are compressed with (0: none yet). */
+    /** The shared dictionary (0: none yet). */
     get dictionaryId() {
       forgetIfStale();
-      return currentDictionaryId;
+      return sharedDictionaryId;
     },
-    loadNewestDictionary,
+    get newestDictionaryId() {
+      forgetIfStale();
+      return newestDictionaryId;
+    },
+    /** [event, dictionary id] for each event type with a dictionary of its own. */
+    eventDictionaries() {
+      forgetIfStale();
+      return [...eventDictionaryIds];
+    },
+    dictionaryIdFor,
+    loadDictionaries,
 
     /**
-     * Compresses a raw journal line for storage. A line that UTF-8 can't represent exactly (a
-     * broken surrogate pair) is stored as the original string, so nothing is ever changed.
+     * Compresses a raw journal line for storage, with its event's dictionary. A line that UTF-8
+     * can't represent exactly (a broken surrogate pair) is stored as the original string, so
+     * nothing is ever changed.
      * @param {string} text
+     * @param {string} [event]  the line's event (without one, the shared dictionary is used)
      * @returns {Uint8Array | string}
      */
-    encode(text) {
-      forgetIfStale();
+    encode(text, event) {
       const bytes = Buffer.from(text, 'utf8');
       if (bytes.toString('utf8') !== text) return text;
+      const dictionaryId = dictionaryIdFor(event);
       const options = { level: COMPRESSION_LEVEL };
-      if (currentDictionaryId) options.dictionary = getDictionary(currentDictionaryId);
+      if (dictionaryId) options.dictionary = getDictionary(dictionaryId);
       const compressed = deflateRawSync(bytes, options);
       const stored = new Uint8Array(compressed.length + 1);
-      stored[0] = currentDictionaryId;
+      stored[0] = dictionaryId;
       stored.set(compressed, 1);
       return stored;
     },
@@ -154,68 +202,130 @@ export function exposeEntryTextInSql(database) {
 }
 
 /**
- * Compresses entries stored before compression existed or before the dictionary was built, building
- * the dictionary first once there are enough entries. Every rewritten entry is decompressed and
- * compared with the original before it's saved; an entry that doesn't match exactly is left as it
- * was. Progress is saved per chunk, so an interrupted run carries on where it stopped. Yields between
- * chunks so the server stays responsive.
+ * Builds the dictionaries the stored entries are ready for: the shared one once there are enough
+ * entries, then one for each event type with enough entries of its own (most first, up to the
+ * limit). Entries already stored keep the dictionary they have until compactJournalEntries.
+ * @param {import('node:sqlite').DatabaseSync} database
+ * @param {{ minTrainingEntryCount?: number, minEventEntryCount?: number, maxEventDictionaries?: number }} [options]
+ * @returns {number} how many were built
+ */
+export function buildDueDictionaries(database, { minTrainingEntryCount = MIN_TRAINING_ENTRY_COUNT, minEventEntryCount = MIN_EVENT_ENTRY_COUNT, maxEventDictionaries = MAX_EVENT_DICTIONARIES } = {}) {
+  const codec = getEntryCodec(database);
+  let builtCount = 0;
+  if (!codec.dictionaryId) {
+    const { entryCount } = database.prepare('SELECT COUNT(*) AS entryCount FROM journal_entries').get();
+    if (entryCount < minTrainingEntryCount || !buildSharedDictionary(database, codec)) return 0;
+    builtCount += 1;
+  }
+
+  const eventsWithDictionaries = new Set(codec.eventDictionaries().map(([event]) => event));
+  const dueEvents = database.prepare(`
+    SELECT event FROM journal_file_events GROUP BY event HAVING SUM(entry_count) >= ? ORDER BY SUM(entry_count) DESC, event
+  `).all(minEventEntryCount).map((row) => row.event).filter((event) => !eventsWithDictionaries.has(event));
+  for (const event of dueEvents) {
+    if (codec.eventDictionaries().length >= maxEventDictionaries || codec.newestDictionaryId >= MAX_DICTIONARY_ID) break;
+    if (buildEventDictionary(database, codec, event)) builtCount += 1;
+  }
+  return builtCount;
+}
+
+/**
+ * Compresses entries stored before compression existed, or with another dictionary than their
+ * event's now has (stored before it was built), building the dictionaries that are due first.
+ * Every rewritten entry is decompressed and compared with the original before it's saved; an entry
+ * that doesn't match exactly is left as it was. Progress is saved per chunk, so an interrupted run
+ * carries on where it stopped. Yields between chunks so the server stays responsive.
+ *
+ * Two parts: entries of events whose dictionary is newer than the last run, up to where that run
+ * got (found through the (event, id) index, so only those events are read), then every entry
+ * stored since. A new shared dictionary means every entry is checked again.
  * @param {import('node:sqlite').DatabaseSync} database
  * @param {object} [options]
  * @param {number} [options.minTrainingEntryCount]
+ * @param {number} [options.minEventEntryCount]
+ * @param {number} [options.maxEventDictionaries]
  * @param {number} [options.chunkSize]
  * @param {(progress: { checkedCount: number, totalCount: number, compressedCount: number }) => void} [options.onProgress]
  *   called after each chunk
  * @returns {Promise<{ compressedCount: number, keptCount: number }>}
  */
-export async function compactJournalEntries(database, { minTrainingEntryCount = MIN_TRAINING_ENTRY_COUNT, chunkSize = COMPACTION_CHUNK_SIZE, onProgress } = {}) {
+export async function compactJournalEntries(database, { minTrainingEntryCount, minEventEntryCount, maxEventDictionaries, chunkSize = COMPACTION_CHUNK_SIZE, onProgress } = {}) {
   const codec = getEntryCodec(database);
-  const compactedThroughId = Number(readStorageState(database, COMPACTED_THROUGH_KEY) ?? 0);
-  const maxEntryId = database.prepare('SELECT COALESCE(MAX(id), 0) AS maxEntryId FROM journal_entries').get().maxEntryId;
   const result = { compressedCount: 0, keptCount: 0 };
-  if (maxEntryId <= compactedThroughId) return result;
+  buildDueDictionaries(database, { minTrainingEntryCount, minEventEntryCount, maxEventDictionaries });
+  if (!codec.dictionaryId) return result;
 
-  if (!codec.dictionaryId) {
-    const entryCount = database.prepare('SELECT COUNT(*) AS entryCount FROM journal_entries').get().entryCount;
-    if (entryCount < minTrainingEntryCount) return result;
-    buildDictionary(database, codec, maxEntryId);
+  const maxEntryId = database.prepare('SELECT COALESCE(MAX(id), 0) AS maxEntryId FROM journal_entries').get().maxEntryId;
+  let compactedThroughId = Number(readStorageState(database, COMPACTED_THROUGH_KEY) ?? 0);
+  // Compacted before there were event dictionaries: with the shared one.
+  const compactedWithId = Number(readStorageState(database, COMPACTED_WITH_KEY) ?? (compactedThroughId > 0 ? codec.dictionaryId : 0));
+  if (compactedWithId < codec.dictionaryId) {
+    compactedThroughId = 0;
+    writeStorageState(database, COMPACTED_THROUGH_KEY, 0);
   }
+  const eventsToRecheck = compactedThroughId > 0
+    ? codec.eventDictionaries().filter(([, dictionaryId]) => dictionaryId > compactedWithId).map(([event]) => event)
+    : [];
+  const recheckCount = eventsToRecheck.length === 0 ? 0 : database.prepare(`
+    SELECT COUNT(*) AS entryCount FROM journal_entries WHERE event IN (${eventsToRecheck.map(() => '?').join(', ')}) AND id <= ?
+  `).get(...eventsToRecheck, compactedThroughId).entryCount;
+  const totalCount = recheckCount + Math.max(0, maxEntryId - compactedThroughId);
 
-  const selectChunk = database.prepare('SELECT id, data FROM journal_entries WHERE id > ? AND id <= ? ORDER BY id');
   const updateEntry = database.prepare('UPDATE journal_entries SET data = ? WHERE id = ?');
-  const totalCount = maxEntryId - compactedThroughId;
-  let nextReportAt = Date.now() + 10_000;
-  let isFirstChunk = true;
-
-  for (let chunkStartId = compactedThroughId; chunkStartId < maxEntryId; chunkStartId += chunkSize) {
-    const chunkEndId = Math.min(chunkStartId + chunkSize, maxEntryId);
-    runInTransaction(database, () => {
-      for (const entry of selectChunk.all(chunkStartId, chunkEndId)) {
-        if (typeof entry.data !== 'string' && entry.data[0] === codec.dictionaryId) continue;
-        const text = codec.decode(entry.data);
-        const encoded = codec.encode(text);
-        if (typeof encoded === 'string' || codec.decode(encoded) !== text) {
-          result.keptCount += 1;
-          continue;
-        }
-        updateEntry.run(encoded, entry.id);
-        result.compressedCount += 1;
+  const compactEntries = (entries) => runInTransaction(database, () => {
+    for (const entry of entries) {
+      if (typeof entry.data !== 'string' && entry.data[0] === codec.dictionaryIdFor(entry.event)) continue;
+      const text = codec.decode(entry.data);
+      const encoded = codec.encode(text, entry.event);
+      if (typeof encoded === 'string' || codec.decode(encoded) !== text) {
+        result.keptCount += 1;
+        continue;
       }
-      writeStorageState(database, COMPACTED_THROUGH_KEY, chunkEndId);
-    });
-
-    if (isFirstChunk && result.compressedCount > 0) {
-      logger.info(`Compressing stored journal entries (one-time; up to ${totalCount.toLocaleString()} entries)...`);
+      updateEntry.run(encoded, entry.id);
+      result.compressedCount += 1;
     }
-    isFirstChunk = false;
-    onProgress?.({ checkedCount: chunkEndId - compactedThroughId, totalCount, compressedCount: result.compressedCount });
+  });
+
+  let checkedCount = 0;
+  let hasLoggedStart = false;
+  let nextReportAt = Date.now() + 10_000;
+  const afterChunk = async () => {
+    if (!hasLoggedStart && result.compressedCount > 0) {
+      logger.info(`Compressing stored journal entries (one-time; up to ${totalCount.toLocaleString()} entries)...`);
+      hasLoggedStart = true;
+    }
+    onProgress?.({ checkedCount, totalCount, compressedCount: result.compressedCount });
     if (Date.now() >= nextReportAt) {
-      logger.info(`  ...checked ${(chunkEndId - compactedThroughId).toLocaleString()}/${totalCount.toLocaleString()} entries`);
+      logger.info(`  ...checked ${checkedCount.toLocaleString()}/${totalCount.toLocaleString()} entries`);
       nextReportAt = Date.now() + 10_000;
     }
     await new Promise((resolve) => setImmediate(resolve));
+  };
+
+  const selectEventChunk = database.prepare('SELECT id, event, data FROM journal_entries WHERE event = ? AND id > ? AND id <= ? ORDER BY id LIMIT ?');
+  for (const event of eventsToRecheck) {
+    let lastEntryId = 0;
+    for (;;) {
+      const entries = selectEventChunk.all(event, lastEntryId, compactedThroughId, chunkSize);
+      if (entries.length === 0) break;
+      lastEntryId = entries[entries.length - 1].id;
+      compactEntries(entries);
+      checkedCount += entries.length;
+      await afterChunk();
+    }
+  }
+  if (codec.newestDictionaryId !== compactedWithId) writeStorageState(database, COMPACTED_WITH_KEY, codec.newestDictionaryId);
+
+  const selectChunk = database.prepare('SELECT id, event, data FROM journal_entries WHERE id > ? AND id <= ? ORDER BY id');
+  for (let chunkStartId = compactedThroughId; chunkStartId < maxEntryId; chunkStartId += chunkSize) {
+    const chunkEndId = Math.min(chunkStartId + chunkSize, maxEntryId);
+    compactEntries(selectChunk.all(chunkStartId, chunkEndId));
+    writeStorageState(database, COMPACTED_THROUGH_KEY, chunkEndId);
+    checkedCount += chunkEndId - chunkStartId;
+    await afterChunk();
   }
 
-  if (result.compressedCount >= VACUUM_AFTER_COMPRESSED_COUNT) markVacuumDue(database);
+  if (result.compressedCount >= Math.max(VACUUM_AFTER_COMPRESSED_COUNT, maxEntryId * VACUUM_AFTER_COMPRESSED_SHARE)) markVacuumDue(database);
   if (result.compressedCount > 0) {
     logger.info(`Compressed ${result.compressedCount.toLocaleString()} journal entries.`);
   }
@@ -226,10 +336,13 @@ export async function compactJournalEntries(database, { minTrainingEntryCount = 
 }
 
 /**
- * Builds the dictionary from a spread of stored entries: a mid-sized example of each event type,
- * with the event types taking the most space last (deflate finds the nearest matches cheapest).
+ * Builds the shared dictionary from a spread of stored entries: a mid-sized example of each event
+ * type, with the event types taking the most space last (deflate finds the nearest matches cheapest).
+ * @returns {boolean} whether it was built
  */
-function buildDictionary(database, codec, maxEntryId) {
+function buildSharedDictionary(database, codec) {
+  if (codec.newestDictionaryId >= MAX_DICTIONARY_ID) return false;
+  const maxEntryId = database.prepare('SELECT COALESCE(MAX(id), 0) AS maxEntryId FROM journal_entries').get().maxEntryId;
   const selectEntry = database.prepare('SELECT event, data FROM journal_entries WHERE id >= ? ORDER BY id LIMIT 1');
   const samplesByEvent = new Map();
   const step = Math.max(1, Math.floor(maxEntryId / TRAINING_SAMPLE_COUNT));
@@ -248,11 +361,36 @@ function buildDictionary(database, codec, maxEntryId) {
     .map((samples) => samples.texts[samples.texts.length >> 1].slice(0, MAX_SAMPLE_BYTES))
     .join('');
   const dictionary = Buffer.from(dictionaryText, 'utf8').subarray(-DICTIONARY_BYTES);
-
-  database.prepare('INSERT INTO entry_dictionaries (dictionary, created_at) VALUES (?, ?)').run(dictionary, new Date().toISOString());
-  codec.loadNewestDictionary();
-  if (codec.dictionaryId > 255) throw new Error('Too many journal entry dictionaries');
+  database.prepare('INSERT INTO entry_dictionaries (dictionary, event, created_at) VALUES (?, NULL, ?)').run(dictionary, new Date().toISOString());
+  codec.loadDictionaries();
   logger.debug(`Built journal entry dictionary ${codec.dictionaryId} (${dictionary.length} bytes, ${samplesByEvent.size} event types)`);
+  return true;
+}
+
+/**
+ * Builds an event type's own dictionary from its entries, spread from its first to its last (the
+ * game changes what it writes over the years), newest last.
+ * @returns {boolean} whether it was built
+ */
+function buildEventDictionary(database, codec, event) {
+  // Two queries, as SQLite only reads MIN or MAX straight off the index one at a time.
+  const firstId = database.prepare('SELECT id FROM journal_entries WHERE event = ? ORDER BY id LIMIT 1').get(event)?.id;
+  const lastId = database.prepare('SELECT id FROM journal_entries WHERE event = ? ORDER BY id DESC LIMIT 1').get(event)?.id;
+  if (firstId === undefined) return false;
+  const selectSample = database.prepare('SELECT id, data FROM journal_entries WHERE event = ? AND id >= ? ORDER BY id LIMIT 1');
+  const step = Math.max(1, Math.floor((lastId - firstId) / EVENT_SAMPLE_COUNT));
+  const texts = [];
+  for (let nextId = firstId; nextId <= lastId && texts.length < EVENT_SAMPLE_COUNT;) {
+    const sample = selectSample.get(event, nextId);
+    if (!sample) break;
+    texts.push(codec.decode(sample.data));
+    nextId = Math.max(nextId + step, sample.id + 1);
+  }
+  const dictionary = Buffer.from(texts.join(''), 'utf8').subarray(-DICTIONARY_BYTES);
+  database.prepare('INSERT INTO entry_dictionaries (dictionary, event, created_at) VALUES (?, ?, ?)').run(dictionary, event, new Date().toISOString());
+  codec.loadDictionaries();
+  logger.debug(`Built journal entry dictionary ${codec.dictionaryIdFor(event)} for ${event} (${dictionary.length} bytes, ${texts.length} entries)`);
+  return true;
 }
 
 /**
