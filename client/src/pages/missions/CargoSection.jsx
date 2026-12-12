@@ -3,11 +3,13 @@ import DataTable from '../../components/DataTable.jsx';
 import { Badge, LoadingState, ProgressBar, Section, StatCard, StatGrid } from '../../components/ui.jsx';
 import { formatCredits, formatDateTime, formatFullCredits, formatNumber, formatRelativeTime } from '../../format.js';
 import { useApi } from '../../hooks/use-api.js';
+import { STORED_BOOLEAN, useStoredState } from '../../hooks/use-stored-state.js';
 import { getCategoryLabel, getDestinationText, getStationNames, renderExpiry, renderMissionFaction, renderPlace, renderStatus } from './mission-display.jsx';
 import StackRewardCard from './StackRewardCard.jsx';
 
 export function CargoSection({ commanderFilter }) {
   const [showAllTypes, setShowAllTypes] = useState(false);
+  const [hideFilled, setHideFilled] = useStoredState('missions.cargo.hideFilled', false, STORED_BOOLEAN);
   const cargoRequest = useApi('/api/stats/missions/cargo', { commander: commanderFilter });
   const showCommander = commanderFilter === 'all';
 
@@ -80,10 +82,17 @@ export function CargoSection({ commanderFilter }) {
               {commodities.some((commodity) => !commodity.isInCargoExact) && (
                 <p className="muted small">≈ {APPROXIMATE_TITLE}</p>
               )}
-              <h3 className="subheading">Missions</h3>
+              <div className="section-toolbar">
+                <h3 className="subheading">Missions</h3>
+                <label className="checkbox">
+                  <input type="checkbox" checked={hideFilled} onChange={(changeEvent) => setHideFilled(changeEvent.target.checked)} />
+                  Hide Filled Missions
+                </label>
+              </div>
               <DataTable
                 tableId="missions.cargoMissions"
-                rows={missions}
+                rows={hideFilled ? missions.filter((mission) => !isReady(mission)) : missions}
+                emptyMessage={hideFilled ? 'Every mission is filled.' : undefined}
                 columns={[
                   { key: 'category', label: 'Type', render: (row) => getCategoryLabel(row.category) },
                   ...(showCommander ? [{ key: 'commander_name', label: 'Commander', render: (row) => `CMDR ${row.commander_name}` }] : []),
@@ -124,7 +133,6 @@ export function CargoSection({ commanderFilter }) {
  * and stations, what's ready to hand in, tonnage, reward per tonne, trips left and the next expiry.
  */
 function CargoOverview({ missions, commodities, currentShips }) {
-  const isReady = (mission) => mission.status === 'filled' || mission.status === 'redirected';
   const readyMissions = missions.filter(isReady);
   const stationNames = getStationNames(missions);
   const reward = sumOf(missions, (mission) => mission.reward);
@@ -191,6 +199,11 @@ const APPROXIMATE_TITLE = 'Approximate: worked out from journal events, as the g
 function renderInHold(row) {
   if (row.isInCargoExact) return row.inCargo ? `${formatNumber(row.inCargo)} t` : <span className="muted">—</span>;
   return <span title={APPROXIMATE_TITLE}>≈ {formatNumber(row.inCargo)} t</span>;
+}
+
+/** Delivered in full (or its objective done), waiting to be handed in: shown as Filled. */
+function isReady(mission) {
+  return mission.status === 'filled' || mission.status === 'redirected';
 }
 
 /** Every mission for the commodity is delivered in full, waiting to be handed in. */
