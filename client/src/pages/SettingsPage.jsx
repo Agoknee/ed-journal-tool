@@ -172,12 +172,18 @@ function DatabaseSection({ needsPassword, isSecure, recordChat, onSettingsChange
           <ChatRecordingSetting recordChat={recordChat} onChanged={onSettingsChanged} />
           <div className="settings-actions">
             <a className="button" href="#/journals">Journal Details</a>
-            {database.sizeOnDisk.freeBytes >= SHRINK_WORTHWHILE_BYTES && (
+            {(database.isShrinkDue || database.sizeOnDisk.freeBytes >= SHRINK_WORTHWHILE_BYTES) && (
               <button type="button" disabled={isShrinking} onClick={shrink}>{isShrinking ? 'Shrinking…' : 'Shrink Database File'}</button>
             )}
             {/* Resetting sends the password, so the server only allows it over a secure connection. */}
             {!isResetOpen && isSecure && <button type="button" className="button-danger" onClick={() => setIsResetOpen(true)}>Reset Database…</button>}
           </div>
+          {database.isShrinkDue && !isShrinking && !shrinkMessage && (
+            <p className="muted small">
+              Stored entries were compressed again or removed, so the database file can be made smaller. It’s done by itself the next time EDJT
+              starts, or now with Shrink Database File.
+            </p>
+          )}
           {isShrinking && <p className="muted small">Rewriting the database file without its free space. EDJT does nothing else meanwhile, which can take a minute or two for a large database.</p>}
           {shrinkMessage && <div className={shrinkMessage.isError ? 'notice notice-error' : 'notice notice-info'}>{shrinkMessage.text}</div>}
           {!isSecure && <p className="muted small">The database can only be reset on the computer running EDJT, or over HTTPS.</p>}
@@ -409,9 +415,6 @@ function ChatRecordingSetting({ recordChat, onChanged }) {
             <button type="button" disabled={isSaving} onClick={() => setIsConfirmingOff(false)}>Cancel</button>
           </div>
         </div>
-      )}
-      {!isRecorded && !removal?.isRemoving && (
-        <p className="muted small">The space removed chat took is given back the next time EDJT starts, or now with Shrink Database File.</p>
       )}
       {removal?.isRemoving && (
         <p className="muted small">Removing stored chat: {formatNumber(removal.removedCount)} of {formatNumber(removal.totalCount)} ({removal.percent}%).</p>
