@@ -26,8 +26,9 @@ const FIGHTER_STATUS = {
 
 /**
  * The commander's current combat session, for watching an AFK massacre run: kill and scan rates,
- * time since the last kill, fuel, the fighter, hardpoints and shields. Kills count only the stack's
- * target faction. Shields come from the commander's journal. shipStatus is the live state from the
+ * time since the last kill, fuel, the fighter, hardpoints and shields. The kill rate shown counts
+ * every kill, as does the time since the last kill (as ED AFK Monitor counts them); the time to
+ * finish counts only the stack's target faction, whose own figures are in the tooltips. Shields come from the commander's journal. shipStatus is the live state from the
  * game's Status.json, when the server has matched it to this commander; it gives up-to-the-second
  * fuel and the hardpoints.
  */
@@ -43,9 +44,13 @@ export function CombatSessionPanel({ combat, shipStatus, targetFaction, killsRem
   const hasRate = sessionSeconds >= 60;
   const factionKills = combat.kills.byFaction.find((faction) => faction.faction === targetFaction) ?? { count: 0, lastAt: null };
   const killsPerHour = hasRate ? factionKills.count / (sessionSeconds / 3600) : null;
+  const allKillsPerHour = hasRate ? combat.kills.total / (sessionSeconds / 3600) : null;
   const scansPerHour = hasRate ? combat.scans.total / (sessionSeconds / 3600) : null;
-  // Like the AFK Monitor, time without a kill counts from the session start until the first one.
-  const sinceKillSeconds = Math.max(0, (endMs - Date.parse(factionKills.lastAt ?? session.startedAt)) / 1000);
+  // Like the AFK Monitor, any faction's kill counts, and time without a kill counts from the session
+  // start until the first one. The stack's own faction is in the tooltip.
+  const lastKillAt = combat.kills.lastAt;
+  const sinceKillSeconds = Math.max(0, (endMs - Date.parse(lastKillAt ?? session.startedAt)) / 1000);
+  const sinceFactionKillSeconds = Math.max(0, (endMs - Date.parse(factionKills.lastAt ?? session.startedAt)) / 1000);
 
   const fuelRatio = fuel?.capacity ? fuel.main / fuel.capacity : null;
   const fuelHoursLeft = fuel?.perHour ? fuel.main / fuel.perHour : null;
@@ -105,11 +110,13 @@ export function CombatSessionPanel({ combat, shipStatus, targetFaction, killsRem
       ))}
 
       <div className="combat-metrics">
+        {/* Every kill, as ED AFK Monitor counts them; the stack's own rate (which the time to finish
+            uses) is in the tooltip. */}
         <CombatMetric
           label="Kills / hour"
-          value={killsPerHour === null ? '—' : killsPerHour.toFixed(1)}
-          detail={`${formatNumber(factionKills.count)} ${factionKills.count === 1 ? 'kill' : 'kills'}${otherKills ? ` (+${formatNumber(otherKills)} other)` : ''}`}
-          title={`Kills of ${targetFaction} this session${otherKills ? `; ${otherKills} kills of other factions don’t count toward this stack` : ''}`}
+          value={allKillsPerHour === null ? '—' : allKillsPerHour.toFixed(1)}
+          detail={`${formatNumber(combat.kills.total)} ${combat.kills.total === 1 ? 'kill' : 'kills'}${otherKills ? ` (${formatNumber(factionKills.count)} for the stack)` : ''}`}
+          title={`${targetFaction}: ${killsPerHour === null ? 'no rate yet' : `${killsPerHour.toFixed(1)}/h`} (${formatNumber(factionKills.count)} ${factionKills.count === 1 ? 'kill' : 'kills'}) this session${otherKills ? `. ${formatNumber(otherKills)} ${otherKills === 1 ? 'kill' : 'kills'} of other factions count here but not toward the stack.` : '.'}`}
         />
         <CombatMetric
           label="Scans / hour"
@@ -118,10 +125,13 @@ export function CombatSessionPanel({ combat, shipStatus, targetFaction, killsRem
           title="Pirates scanning your cargo this session (repeat scans by the same pirate count once)"
         />
         <CombatMetric
-          label={factionKills.lastAt ? 'Since last kill' : 'No kills yet'}
+          label={lastKillAt ? 'Since last kill' : 'No kills yet'}
           value={formatElapsed(sinceKillSeconds)}
           tone={session.isActive && sinceKillSeconds >= NO_KILL_WARNING_S ? 'warning' : undefined}
-          detail={factionKills.lastAt ? `at ${new Date(factionKills.lastAt).toLocaleTimeString()}` : 'since the session started'}
+          detail={lastKillAt ? `at ${new Date(lastKillAt).toLocaleTimeString()}` : 'since the session started'}
+          title={factionKills.lastAt
+            ? `Since the last ${targetFaction} kill: ${formatElapsed(sinceFactionKillSeconds)} (at ${new Date(factionKills.lastAt).toLocaleTimeString()})`
+            : `No ${targetFaction} kills yet this session`}
         />
         <CombatMetric
           label="Time to finish"

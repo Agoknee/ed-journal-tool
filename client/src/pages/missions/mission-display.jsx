@@ -28,7 +28,8 @@ const STATUS_BADGES = {
   // Blue is in progress, green ready to hand in, grey done; yellow and red didn't get done.
   active: { tone: 'info', label: 'Active' },
   filled: { tone: 'live', label: 'Filled', title: 'Everything delivered; return to hand in' },
-  redirected: { tone: 'live', label: 'Turn In', title: 'Objective complete; return to hand in' },
+  // Labelled as filled cargo missions are: either way, it's ready to hand in.
+  redirected: { tone: 'live', label: 'Filled', title: 'Objective complete; return to hand in' },
   completed: { tone: 'neutral', label: 'Completed' },
   failed: { tone: 'danger', label: 'Failed' },
   abandoned: { tone: 'warning', label: 'Abandoned' },
