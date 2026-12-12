@@ -462,7 +462,7 @@ The tabs show **Ship Engineers**, **On-Foot Engineers**, or **All**. Each engine
 - the modifications they offer, and the highest grade of each
 - your grade with them (once unlocked), as five pips, and your progress to the next grade
 - how many blueprints you've crafted with them, how many of their modules are fitted to your ships, and when you last crafted with them
-- **Blueprints crafted:** expand it to see each blueprint and grade they've made, how many times, and how many with an experimental effect
+- **Blueprints crafted:** expand it to see each blueprint and grade they've made, how many times, and how many with an experimental effect. Where a blueprint name covers more than one kind of module, such as *Heavy Duty* for armour and for hull reinforcement, each row says which kind it's for.
 - **Modules on your ships:** expand it to see each module they engineered, and which ship and slot it's on
 
 Unlocked engineers come first, then the others by standing. Pinned blueprints aren't written to the journal, so they can't be shown.
