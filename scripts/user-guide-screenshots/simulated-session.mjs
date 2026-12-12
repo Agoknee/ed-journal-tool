@@ -15,6 +15,9 @@
  * Market.json from that visit, as the game writes it, gives what's left on each. A third, from a few
  * hours ago, has him hauling from the carrier to a colonisation build: a current hauling project.
  *
+ * AFK Monitor is set up in its settings (a made-up command, never run), so the combat panel shows
+ * its button ready to start one.
+ *
  * Once EDJT has read the finished ones, reporting is turned on for him (EDDN, Inara and EDSM, with
  * made-up keys) and only then is the session under way written, and sent as a catch-up, so the
  * Reporting button on his card is green with something sent. It goes to the local stand-ins
@@ -339,6 +342,11 @@ export async function startSimulatedEdjt() {
   rmSync(SIMULATION_ROOT, { recursive: true, force: true });
   const journalDirectory = path.join(SIMULATION_ROOT, 'journals');
   writeEarlierJournals(journalDirectory);
+  // AFK Monitor set up, so the combat panel's button offers to start it rather than linking to
+  // Settings. Nothing is started: the screenshots don't click it.
+  const settingsDirectory = path.join(SIMULATION_ROOT, 'data', 'edjt');
+  mkdirSync(settingsDirectory, { recursive: true });
+  writeFileSync(path.join(settingsDirectory, 'settings.json'), JSON.stringify({ afkMonitor: { runIn: SIMULATION_ROOT, command: 'afk_monitor.exe', showWindow: false } }, null, 2));
   const logPath = path.join(SIMULATION_ROOT, 'edjt.log');
   const logFile = openSync(logPath, 'w');
   const child = spawn(process.execPath, [
