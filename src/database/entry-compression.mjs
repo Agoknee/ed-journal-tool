@@ -402,6 +402,11 @@ export function markVacuumDue(database) {
   writeStorageState(database, VACUUM_DUE_KEY, 1);
 }
 
+/** Whether the file is to be shrunk on the next start (markVacuumDue), for the Settings page. */
+export function isVacuumDue(database) {
+  return readStorageState(database, VACUUM_DUE_KEY) === '1';
+}
+
 /**
  * Rewrites the database file when compaction has rewritten many entries, or much of the file is
  * free pages. SQLite reuses the space freed by smaller entries but never shrinks the file on its own.

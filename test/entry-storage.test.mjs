@@ -6,6 +6,7 @@ import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import express from 'express';
 import { openDatabase } from '../src/database/database.mjs';
+import { getDatabaseStats } from '../src/database/database-maintenance.mjs';
 import { compactJournalEntries, getEntryCodec, vacuumIfDue } from '../src/database/entry-compression.mjs';
 import { coreSchemaSql } from '../src/database/schema.mjs';
 import { createJournalRoutes } from '../src/server/routes/journal-routes.mjs';
@@ -307,7 +308,10 @@ test('an older database is migrated: event counts replace the index, entries are
       assert.equal(codec.decode(row.data), originals.get(row.id));
     }
     const sizeBefore = database.prepare('PRAGMA page_count').get().page_count;
+    // Shown on the Settings page, which offers shrinking it now: compressing leaves half-empty pages, not free ones.
+    assert.equal(getDatabaseStats(database, databasePath).isShrinkDue, true);
     assert.equal(vacuumIfDue(database), true);
+    assert.equal(getDatabaseStats(database, databasePath).isShrinkDue, false);
     assert.ok(database.prepare('PRAGMA page_count').get().page_count < sizeBefore / 2);
     for (const row of database.prepare('SELECT id, data FROM journal_entries').all()) assert.equal(codec.decode(row.data), originals.get(row.id));
   } finally {
