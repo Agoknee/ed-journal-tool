@@ -78,14 +78,23 @@ export function addStandardFilters(sqlFilter, query, { commanderColumn, timestam
     if (toTimestamp) sqlFilter.add(`${timestampColumn} <= ?`, toJournalTimestamp(toTimestamp));
   }
 
-  const searchText = typeof query.search === 'string' ? query.search.trim() : '';
-  if (searchText && searchColumns.length > 0) {
-    const likePattern = `%${escapeLikePattern(searchText)}%`;
+  const likePattern = getSearchPattern(query);
+  if (likePattern && searchColumns.length > 0) {
     const searchConditions = searchColumns.map((column) => `${column} LIKE ? ESCAPE '\\'`);
     sqlFilter.add(`(${searchConditions.join(' OR ')})`, ...searchColumns.map(() => likePattern));
   }
 
   return sqlFilter;
+}
+
+/**
+ * The LIKE pattern (with ESCAPE '\') for the text search (?search=), or null without one: for a
+ * search addStandardFilters' columns can't express (chat's, through its texts table).
+ * @returns {string | null}
+ */
+export function getSearchPattern(query) {
+  const searchText = typeof query.search === 'string' ? query.search.trim() : '';
+  return searchText ? `%${escapeLikePattern(searchText)}%` : null;
 }
 
 /** @returns {{ limit: number, offset: number }} */
