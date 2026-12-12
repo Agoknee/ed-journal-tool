@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { getChatRecording } from '../../journals/chat-recording.mjs';
 import { defineStatModule } from '../define-stat-module.mjs';
-import { SqlFilter, addStandardFilters, getOrderByClause, getPagination, runPaginatedQuery } from '../query-helpers.mjs';
+import { SqlFilter, addStandardFilters, getOrderByClause, getPagination, getSearchPattern, runPaginatedQuery } from '../query-helpers.mjs';
 
 /** Sender types: other players, NPCs (ships, stations, crew), system notices, or messages the commander sent. */
 const SENDER_TYPES = ['player', 'npc', 'system', 'sent'];
@@ -17,15 +17,26 @@ const SYSTEM_MESSAGE_PREFIXES = ['$COMMS_', '$STATION_'];
 
 /**
  * Every chat message received (ReceiveText) or sent (SendText).
+ *
+ * Each text is stored once (chat_texts) and messages point to it: NPCs say the same few lines over
+ * and over (a user's 5.4M messages had 182K different texts), so the table is a fraction of the
+ * size, and searching reads the texts once rather than every message.
  */
 export default defineStatModule({
   name: 'chat',
   title: 'Chat',
   description: 'Chat messages received and sent, classified as player, NPC, system or sent (routine "Entered Channel" and "No fire zone" notices are skipped).',
-  version: 3,
+  version: 4,
   events: ['ReceiveText', 'SendText'],
-  ownedObjects: [{ type: 'table', name: 'chat_messages' }],
+  // No foreign key from messages to texts, so the two can be emptied or dropped in any order.
+  ownedObjects: [{ type: 'table', name: 'chat_messages' }, { type: 'table', name: 'chat_texts' }],
   schemaSql: `
+    CREATE TABLE IF NOT EXISTS chat_texts (
+      id            INTEGER PRIMARY KEY,
+      message       TEXT NOT NULL,    -- localised text when available
+      raw_message   TEXT NOT NULL,    -- as the game wrote it (a $token for game messages)
+      UNIQUE (message, raw_message)
+    );
     CREATE TABLE IF NOT EXISTS chat_messages (
       id            INTEGER PRIMARY KEY,
       commander_id  INTEGER NOT NULL REFERENCES commanders(id),
@@ -35,8 +46,7 @@ export default defineStatModule({
       channel       TEXT,             -- npc, local, starsystem, squadron, wing, player, squadleaders, ...
       sender_name   TEXT,             -- readable sender (NULL for sent messages)
       recipient     TEXT,             -- SendText "To" (channel or player name)
-      message       TEXT NOT NULL,    -- localised text when available
-      raw_message   TEXT
+      text_id       INTEGER NOT NULL  -- chat_texts
     );
     CREATE INDEX IF NOT EXISTS idx_chat_messages_time ON chat_messages(timestamp);
     CREATE INDEX IF NOT EXISTS idx_chat_messages_commander_time ON chat_messages(commander_id, timestamp);
@@ -45,10 +55,20 @@ export default defineStatModule({
   `,
 
   createProcessor(database) {
-    const insertMessage = database.prepare(`
-      INSERT INTO chat_messages (commander_id, entry_id, timestamp, sender_type, channel, sender_name, recipient, message, raw_message)
-      VALUES (:commanderId, :entryId, :timestamp, :senderType, :channel, :senderName, :recipient, :message, :rawMessage)
+    // The text's id, adding it if it's new. Not cached here: a rebuild empties the table under the
+    // same processor.
+    const upsertText = database.prepare(`
+      INSERT INTO chat_texts (message, raw_message) VALUES (?, ?)
+      ON CONFLICT (message, raw_message) DO UPDATE SET message = excluded.message
+      RETURNING id
     `);
+    const insertChatMessage = database.prepare(`
+      INSERT INTO chat_messages (commander_id, entry_id, timestamp, sender_type, channel, sender_name, recipient, text_id)
+      VALUES (:commanderId, :entryId, :timestamp, :senderType, :channel, :senderName, :recipient, :textId)
+    `);
+    const insertMessage = ({ message, rawMessage, ...fields }) => {
+      insertChatMessage.run({ ...fields, textId: upsertText.get(message, rawMessage).id });
+    };
 
     return ({ id: entryId, commanderId, event, timestamp, data }) => {
       // Off: nothing is recorded. Turned back on: only chat from then on (see chat-recording.mjs).
@@ -59,7 +79,7 @@ export default defineStatModule({
       const message = data.Message_Localised ?? cleanGameToken(rawMessage);
 
       if (event === 'SendText') {
-        insertMessage.run({
+        insertMessage({
           commanderId, entryId, timestamp,
           senderType: 'sent',
           channel: getSentChannel(data.To),
@@ -73,7 +93,7 @@ export default defineStatModule({
 
       const channel = data.Channel ?? null;
       const senderName = data.From_Localised ?? cleanGameToken(data.From ?? '');
-      insertMessage.run({
+      insertMessage({
         commanderId, entryId, timestamp,
         senderType: getSenderType(channel, data.From, rawMessage),
         channel,
@@ -92,8 +112,15 @@ export default defineStatModule({
       const sqlFilter = addStandardFilters(new SqlFilter(), query, {
         commanderColumn: 'messages.commander_id',
         timestampColumn: 'messages.timestamp',
-        searchColumns: ['messages.message', 'messages.sender_name', 'messages.recipient'],
       });
+      // The message text is matched among the texts (each once), then their messages.
+      const likePattern = getSearchPattern(query);
+      if (likePattern) {
+        sqlFilter.add(
+          `(messages.text_id IN (SELECT id FROM chat_texts WHERE message LIKE ? ESCAPE '\\') OR messages.sender_name LIKE ? ESCAPE '\\' OR messages.recipient LIKE ? ESCAPE '\\')`,
+          likePattern, likePattern, likePattern,
+        );
+      }
 
       // senderType accepts a comma-separated list, e.g. "player,sent".
       const senderTypes = String(query.senderType ?? '').split(',').filter((senderType) => SENDER_TYPES.includes(senderType));
@@ -110,9 +137,10 @@ export default defineStatModule({
       response.json(runPaginatedQuery(database, {
         selectSql: `
           SELECT messages.id, messages.commander_id, commanders.name AS commander_name, messages.timestamp,
-            messages.sender_type, messages.channel, messages.sender_name, messages.recipient, messages.message
+            messages.sender_type, messages.channel, messages.sender_name, messages.recipient, texts.message
           FROM chat_messages AS messages
           JOIN commanders ON commanders.id = messages.commander_id
+          JOIN chat_texts AS texts ON texts.id = messages.text_id
         `,
         sqlFilter: buildMessageFilter(request.query),
         orderByClause: getOrderByClause(request.query, {
