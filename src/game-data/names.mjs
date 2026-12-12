@@ -8,9 +8,12 @@ export function normalizeItem(item) {
   return String(item).replace(/^\$/, '').replace(/_name;$/i, '').replace(/;$/, '').toLowerCase();
 }
 
-/** A localised name, or null when the game logged its untranslated "$..._name;" key instead. */
+/**
+ * A localised name, or null when the game logged its untranslated "$..._name;" key instead. Each
+ * word starts with a capital, as all but one of the game's names do ("FSD destabiliser").
+ */
 export function cleanLocalised(name) {
-  return name && !name.startsWith('$') ? name : null;
+  return name && !name.startsWith('$') ? name.replace(/(^|[\s(])\p{Ll}/gu, (match) => match.toUpperCase()) : null;
 }
 
 /** The class number in an item name ("utilitysuit_class3" -> 3), or null. */
@@ -30,6 +33,27 @@ export function tidyBlueprint(blueprint) {
   if (!blueprint) return null;
   const withoutCategory = blueprint.includes('_') ? blueprint.slice(blueprint.indexOf('_') + 1) : blueprint;
   return withoutCategory.replace(/_/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').trim();
+}
+
+// What a blueprint's prefix covers, where splitting the prefix doesn't say it well. "Misc" blueprints
+// (Light Weight, Reinforced, Shielded) go on many kinds of module.
+const BLUEPRINT_CATEGORIES = {
+  Engine: 'Thrusters',
+  FSD: 'FSD',
+  FSDinterdictor: 'FSD Interdictor',
+  Misc: 'Other Modules',
+  Sensor: 'Sensors & Scanners',
+  Weapon: 'Weapons',
+};
+
+/**
+ * The kind of module a blueprint is for, from its prefix ("Armour_HeavyDuty" -> "Armour"): it tells
+ * apart blueprints with the same name, such as Heavy Duty for armour and for hull reinforcement.
+ */
+export function tidyBlueprintCategory(blueprint) {
+  if (!blueprint?.includes('_')) return null;
+  const prefix = blueprint.slice(0, blueprint.indexOf('_'));
+  return BLUEPRINT_CATEGORIES[prefix] ?? prefix.replace(/([a-z])([A-Z])/g, '$1 $2');
 }
 
 /** Internal names like "ruthenium" or "chemicalprocessors" read better capitalised; proper names are kept. */

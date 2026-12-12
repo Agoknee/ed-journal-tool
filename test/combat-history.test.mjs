@@ -114,6 +114,47 @@ test('combat history: dying forfeits unclaimed bounties and bonds, but not Tharg
   });
 });
 
+// Since game 4.5 a Bounty's Rewards often lists several factions (the victim was wanted by more
+// than one); seen on 202 of 256 kills in a 2026-12-12 AFK massacre run.
+test('combat history and missions: a bounty paid by several factions is one kill, worth its TotalReward', async () => {
+  const multiFactionBounty = (at) => event('Bounty', {
+    Rewards: [{ Faction: 'Earls of Anana', Reward: 1_000 }, { Faction: 'Confederation of Anana', Reward: 300 }, { Faction: 'Denton Patreus', Reward: 50 }],
+    PilotName: '$npc_name_decorate:#name=Vigus;', PilotName_Localised: 'Vigus', Target: 'empire_eagle', TotalReward: 1_350, VictimFaction: 'Anana Brotherhood',
+  }, at);
+  const massacreMission = (missionId, faction, killCount) => event('MissionAccepted', {
+    Name: 'Mission_MassacreWing', LocalisedName: 'Kill Anana Brotherhood pirates', MissionID: missionId, Faction: faction,
+    TargetFaction: 'Anana Brotherhood', TargetType: '$MissionUtil_FactionTag_Pirate;', TargetType_Localised: 'Pirates', KillCount: killCount,
+    DestinationSystem: 'Anana', Reward: 10_000_000, Wing: true, Expiry: '2099-01-01T00:00:00Z', // still open now
+  }, T(0, 2));
+  await withCombatHistory([
+    event('Location', { StarSystem: 'Anana' }, T(0, 1)),
+    massacreMission(1, 'Pilots Trade Network', 2),
+    massacreMission(2, 'Crimson Armada', 3),
+    event('SupercruiseDestinationDrop', RES_DROP, T(1)),
+    multiFactionBounty(T(1, 1)),
+    multiFactionBounty(T(1, 2)),
+    event('SupercruiseEntry', { StarSystem: 'Anana' }, T(1, 3)),
+    // Claiming one faction's share leaves the others' owed, and lost on dying.
+    event('RedeemVoucher', { Type: 'bounty', Amount: 2_000, Factions: [{ Faction: 'Earls of Anana', Amount: 2_000 }] }, T(1, 4)),
+    event('Died', { KillerName: 'Stanley Lenox', KillerShip: 'ferdelance', KillerRank: 'Novice' }, T(1, 5)),
+  ], async (get, fixture) => {
+    const [session] = (await get('/sessions')).rows;
+    assert.equal(session.kills, 2, 'one kill per Bounty, however many factions pay for it');
+    assert.equal(session.credits, 2 * 1_350, 'TotalReward, counted once');
+    assert.equal((await get('/summary')).kills.bountyCredits, 2 * 1_350);
+    const [death] = (await get('/deaths')).rows;
+    assert.equal(death.vouchers_lost, 2 * (300 + 50), 'the unclaimed factions’ shares');
+
+    const commanderId = fixture.commanderId();
+    const [stack] = (await fixture.get(`/api/stats/missions/massacre?commander=${commanderId}`)).body.stacks;
+    assert.deepEqual(stack.factions.map((faction) => [faction.faction, faction.kills]), [['Crimson Armada', 2], ['Pilots Trade Network', 2]],
+      'each kill counts once for every issuing faction');
+    assert.equal(stack.totals.killsRemaining, 1);
+    const [combat] = (await fixture.get(`/api/stats/combat/status?commander=${commanderId}`)).body.commanders;
+    assert.equal(combat.kills.total, 2);
+  });
+});
+
 const thargoidBond = (reward, at) => event('FactionKillBond', {
   Reward: reward, AwardingFaction: '$faction_PilotsFederation;', AwardingFaction_Localised: 'Pilots\' Federation',
   VictimFaction: '$faction_Thargoid;', VictimFaction_Localised: 'Thargoids',

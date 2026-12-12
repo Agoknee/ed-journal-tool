@@ -7,13 +7,17 @@ const CLASS_LETTERS = ['', 'E', 'D', 'C', 'B', 'A'];
 const ARMOUR_NAMES = { grade1: 'Lightweight Alloy', grade2: 'Reinforced Alloy', grade3: 'Military Grade Composite', mirrored: 'Mirrored Surface Composite', reactive: 'Reactive Surface Composite' };
 const HARDPOINT_SIZES = ['small', 'medium', 'large', 'huge'];
 const HARDPOINT_MOUNTS = { fixed: 'Fixed', gimbal: 'Gimballed', turret: 'Turreted' };
-// Names for items the game doesn't always log a localised name for.
+// Names for modules seen without a localised name: ones that came with a ship and were never
+// bought, sold or stored, so no event logged their name. Keyed by base item (any size or mount).
+// Only add one when it's been seen showing a tidied name; otherwise the logged names cover it.
 const ITEM_NAMES = {
   int_fighterbay: 'Fighter Hangar', int_fighterbaymk2: 'Fighter Hangar', int_buggybay: 'Planetary Vehicle Hangar',
   int_planetapproachsuite: 'Planetary Approach Suite', int_planetapproachsuite_advanced: 'Advanced Planetary Approach Suite',
+  // The Type-10 Defender's and Panther Mk II's stock weapons and utility.
+  hpt_pulselaserburst: 'Burst Laser', hpt_electroniccountermeasure: 'Electronic Countermeasure',
 };
-// Cosmetic slots, left out of loadouts.
-const COSMETIC_SLOT_PATTERN = /^(PaintJob|Decal\d|ShipName\d|ShipID\d|Bobble\d+|VesselVoice|WeaponColour|EngineColour|ShipKit|StringLights|ShipCockpit|CargoHatch$)/i;
+// Cosmetic slots, left out of loadouts. Hologram is the Caspian Explorer's.
+const COSMETIC_SLOT_PATTERN = /^(PaintJob|Decal\d|ShipName\d|ShipID\d|Bobble\d+|VesselVoice|WeaponColour|EngineColour|ShipKit|StringLights|ShipCockpit|CargoHatch$|Hologram$)/i;
 const SIZED_ITEM_PATTERN = /_size(\d+)_class(\d+)/;
 
 export function isCosmeticSlot(slot) {
@@ -39,21 +43,31 @@ export function tidyStatLabel(label) {
   return sentence.charAt(0).toUpperCase() + sentence.slice(1);
 }
 
+/**
+ * The module without its size, class or mount: "int_cargorack_size4_class1" -> "int_cargorack",
+ * "hpt_multicannon_turret_medium" -> "hpt_multicannon". Variants named after the size stay apart
+ * ("hpt_multicannon_fixed_medium_advanced" is a different weapon).
+ */
+function getBaseItem(item) {
+  return item.replace(/_size\d+_class\d+.*$/, '').replace(/^(hpt_.+?)_(?:(?:fixed|gimbal|turret)_)?(?:tiny|small|medium|large|huge)$/, '$1');
+}
+
 function tidyModuleName(item) {
   if (!item) return '—';
-  return tidyName(item.replace(/^(hpt|int|ext)_/, '').replace(/_size\d+_class\d+.*$/, '').replace(/_(fixed|gimbal|turret)?_?(tiny|small|medium|large|huge)$/, ''));
+  return tidyName(getBaseItem(item).replace(/^(hpt|int|ext)_/, '').replace(/_(fixed|gimbal|turret)?_?(tiny|small|medium|large|huge)$/, ''));
 }
 
 /**
  * A describer for modules, given the localised names the game has logged (item -> name). A
- * localised name for one size of a module names the others too ("Cargo Rack" for every rack).
+ * localised name for one size or mount of a module names the others too ("Cargo Rack" for every
+ * rack, "Multi-Cannon" for turreted ones when only gimballed ones were bought).
  * @param {Map<string, string>} localisedNames
  */
 export function createModuleDescriber(localisedNames) {
   const namesByBaseItem = new Map();
   for (const [item, name] of localisedNames) {
-    // The first name logged for any size of the module, as the names come in.
-    const baseItem = item.replace(/_size\d+_class\d+.*$/, '');
+    // The first name logged for any size or mount of the module, as the names come in.
+    const baseItem = getBaseItem(item);
     if (baseItem !== item && !namesByBaseItem.has(baseItem)) namesByBaseItem.set(baseItem, name);
   }
 
@@ -65,7 +79,7 @@ export function createModuleDescriber(localisedNames) {
   return function describeModule(module) {
     const item = module.item ?? '';
     const sizeMatch = SIZED_ITEM_PATTERN.exec(item);
-    const baseItem = item.replace(/_size\d+_class\d+.*$/, '');
+    const baseItem = getBaseItem(item);
     const armourMatch = /_armour_(\w+)$/.exec(item);
     const hardpointMatch = /^hpt_.*?_(fixed|gimbal|turret)_(small|medium|large|huge)/.exec(item);
     const localised = localisedNames.get(item) ?? ITEM_NAMES[baseItem] ?? namesByBaseItem.get(baseItem);

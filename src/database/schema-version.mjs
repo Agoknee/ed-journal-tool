@@ -22,8 +22,11 @@
  * 3: carrier_snapshots. A new table only, so the oldest compatible version stays.
  * 4: hauling_projects and hauling_project_overrides. New tables only, so the oldest compatible
  *    version stays.
+ * 5: journal_large_integers. A new table only, so the oldest compatible version stays.
+ * 6: entry_dictionaries.event (a dictionary for each event type). A nullable column, and older
+ *    code finds dictionaries by id, so it reads every entry: the oldest compatible version stays.
  */
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 6;
 
 /**
  * Set to the new SCHEMA_VERSION when a migration makes the database unusable for older code;

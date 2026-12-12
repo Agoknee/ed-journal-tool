@@ -2,12 +2,14 @@ import { createHash } from 'node:crypto';
 import { lstat, open, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { runInTransaction } from '../database/database.mjs';
-import { getEntryCodec } from '../database/entry-compression.mjs';
+import { buildDueDictionaries, getEntryCodec } from '../database/entry-compression.mjs';
 import { logger } from '../logger.mjs';
 import { createCarrierSnapshotRecorder } from './carrier-snapshots.mjs';
+import { getChatRecording, isStoredWithoutChat } from './chat-recording.mjs';
 import { checkStoredEntryOrderOnce, isStoredOutOfOrder, noteLateJournal, restoreEntryOrderIfNeeded } from './entry-order.mjs';
 import { compareJournalFileNames, getJournalSortKey, isJournalFileName, isLegacyGameVersion } from './journal-files.mjs';
 import { readJournalLines } from './journal-reader.mjs';
+import { createLargeIntegerRecorder } from './large-integers.mjs';
 
 /** A file that hasn't been modified for this long is assumed to be finished. */
 const SETTLED_AFTER_MS = 2 * 60 * 1000;
@@ -15,10 +17,17 @@ const SETTLED_AFTER_MS = 2 * 60 * 1000;
 /** An unclosed journal modified within this window may still be in use by the game. */
 const ACTIVE_WINDOW_MS = 60 * 60 * 1000;
 
+/**
+ * Entries stored between checks for compression dictionaries that are due (a check groups the
+ * per-file event counts, a tenth of a second on a very large database).
+ */
+const DICTIONARY_CHECK_ENTRY_COUNT = 50_000;
+
 /** How much of a file is read to find its first entry (the Fileheader line is a few hundred bytes). */
 const HEADER_READ_BYTES = 64 * 1024;
 
-const COMMANDER_IDENTITY_EVENTS = new Set(['Commander', 'LoadGame', 'NewCommander']);
+/** The events that say whose journal it is: nothing in a file is stored before one comes. */
+export const COMMANDER_IDENTITY_EVENTS = new Set(['Commander', 'LoadGame', 'NewCommander']);
 const FILE_CLOSING_EVENTS = new Set(['Shutdown', 'Continued']);
 
 /**
@@ -42,6 +51,13 @@ export class JournalIngester {
     this.journalDirectories = normalizeJournalDirectories(journalDirectories ?? [journalDirectory]);
     this.statements = prepareStatements(database);
     this.carrierSnapshots = createCarrierSnapshotRecorder(database);
+    this.recordLargeIntegers = createLargeIntegerRecorder(database);
+    /**
+     * How often (in entries stored) to check for compression dictionaries that are due, and the
+     * thresholds for them (buildDueDictionaries' defaults; tests lower them).
+     */
+    this.dictionarySettings = { checkEveryEntries: DICTIONARY_CHECK_ENTRY_COUNT };
+    this.entriesSinceDictionaryCheck = 0;
     this.backfillHeaderHashes();
     checkStoredEntryOrderOnce(database);
   }
@@ -180,7 +196,22 @@ export class JournalIngester {
 
     this.statements.updateFileSize.run(fileSize, modifiedMs, fileRecord.id);
     result.hasChanged = true;
+    this.buildDictionariesIfDue(result.newEntryCount);
     return result;
+  }
+
+  /**
+   * Every so many entries stored, builds the compression dictionaries they're ready for (see
+   * buildDueDictionaries), so the rest of a large first read is stored with them rather than all
+   * rewritten afterwards. Outside any transaction: a write rolled back mustn't leave the codec using
+   * a dictionary that isn't stored.
+   * @param {number} storedCount  entries just stored
+   */
+  buildDictionariesIfDue(storedCount) {
+    this.entriesSinceDictionaryCheck += storedCount;
+    if (this.entriesSinceDictionaryCheck < this.dictionarySettings.checkEveryEntries) return;
+    this.entriesSinceDictionaryCheck = 0;
+    buildDueDictionaries(this.database, this.dictionarySettings);
   }
 
   /** Reads new lines from a file already associated with a commander. */
@@ -204,11 +235,9 @@ export class JournalIngester {
       return { newEntryCount: 0, needsRetry: false, requiresStatsRebuild: true };
     }
 
-    runInTransaction(this.database, () => {
-      this.storeEntries(fileRecord, commanderRecord.id, readResult);
-    });
+    const storedCount = runInTransaction(this.database, () => this.storeEntries(fileRecord, commanderRecord.id, readResult));
 
-    return { newEntryCount: readResult.parsedLines.length, needsRetry: readResult.isBlockedByBadLine };
+    return { newEntryCount: storedCount, needsRetry: readResult.isBlockedByBadLine };
   }
 
   /** Reads a whole file that has no commander yet, and assigns it if exactly one commander is found. */
@@ -237,6 +266,7 @@ export class JournalIngester {
 
     let originalFile = null;
     let wasMoved = false;
+    let storedCount = 0;
     runInTransaction(this.database, () => {
       const commanderId = this.upsertCommander(commanderIdentities[0]);
       // The same journal already read for this commander (one still in its folder first).
@@ -261,7 +291,7 @@ export class JournalIngester {
         return;
       }
       this.statements.updateFileStatus.run('ok', null, commanderId, fileRecord.id);
-      this.storeEntries({ ...fileRecord, bytes_read: 0, line_count: 0, entry_count: 0, skipped_line_count: 0 }, commanderId, readResult);
+      storedCount = this.storeEntries({ ...fileRecord, bytes_read: 0, line_count: 0, entry_count: 0, skipped_line_count: 0 }, commanderId, readResult);
     });
     if (wasMoved) {
       const isOtherFolder = originalFile.directory !== fileRecord.directory;
@@ -279,34 +309,48 @@ export class JournalIngester {
       noteLateJournal(this.database, this.statements.selectFileById.get(fileRecord.id).first_timestamp);
     }
 
-    return { newEntryCount: readResult.parsedLines.length, needsRetry: readResult.isBlockedByBadLine };
+    return { newEntryCount: storedCount, needsRetry: readResult.isBlockedByBadLine };
   }
 
+  /**
+   * Stores the lines read (without chat while chat recording is off; see chat-recording.mjs) and
+   * how far the file has been read.
+   * @returns {number} how many entries were stored
+   */
   storeEntries(fileRecord, commanderId, readResult) {
     const codec = getEntryCodec(this.database);
     const eventCounts = new Map();
-    for (const { lineNumber, journalEntry, rawLine } of readResult.parsedLines) {
+    const storedLines = getChatRecording(this.database).isRecorded
+      ? readResult.parsedLines
+      : readResult.parsedLines.filter(({ journalEntry }) => isStoredWithoutChat(journalEntry));
+    for (const { lineNumber, journalEntry, rawLine } of storedLines) {
       const { changes, lastInsertRowid } = this.statements.insertEntry.run(
         fileRecord.id,
         commanderId,
         lineNumber,
         journalEntry.timestamp ?? null,
         journalEntry.event,
-        codec.encode(rawLine),
+        codec.encode(rawLine, journalEntry.event),
       );
       if (changes) eventCounts.set(journalEntry.event, (eventCounts.get(journalEntry.event) ?? 0) + 1);
       // A carrier's Market.json is overwritten by the next market opened, so it's saved now (before
       // the stats read this entry), while it can still be the file this entry announced.
       if (changes && journalEntry.event === 'Market') this.carrierSnapshots.recordMarket(journalEntry, Number(lastInsertRowid), fileRecord.directory);
+      if (changes) {
+        for (const field of this.recordLargeIntegers(rawLine, journalEntry)) {
+          logger.warn(`${journalEntry.event} ${field} has a number too large to read exactly (first in "${fileRecord.file_name}" line ${lineNumber}); see the Journals page.`);
+        }
+      }
     }
     for (const [eventName, entryCount] of eventCounts) this.statements.addFileEventCount.run(fileRecord.id, eventName, entryCount);
 
+    // From every line read, chat or not (the times, the game version, whether it's closed).
     const fileDetails = summarizeFileDetails(readResult.parsedLines, fileRecord);
     this.statements.updateFileProgress.run({
       fileId: fileRecord.id,
       bytesRead: fileRecord.bytes_read + readResult.bytesConsumed,
       lineCount: fileRecord.line_count + readResult.linesConsumed,
-      entryCount: fileRecord.entry_count + readResult.parsedLines.length,
+      entryCount: fileRecord.entry_count + storedLines.length,
       skippedLineCount: fileRecord.skipped_line_count + readResult.skippedLineCount,
       ...fileDetails,
     });
@@ -314,6 +358,7 @@ export class JournalIngester {
     if (fileDetails.lastTimestamp) {
       this.statements.updateCommanderSeen.run(fileDetails.firstTimestamp, fileDetails.lastTimestamp, commanderId);
     }
+    return storedLines.length;
   }
 
   updateUnassignedFileDetails(fileId, readResult, fileDetails) {

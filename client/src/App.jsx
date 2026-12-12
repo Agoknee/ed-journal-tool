@@ -20,7 +20,8 @@ import MissionsPage from './pages/MissionsPage.jsx';
 import SettingsPage from './pages/SettingsPage.jsx';
 
 // Sub-sections are listed under the active page in the sidebar. Each scrolls to the element with
-// its targetId, or to the top of the page when there's none.
+// its targetId, or to the top of the page when there's none. Every section a page has gets an
+// entry here, in page order: a new section isn't finished until it's listed.
 const PAGES = [
   {
     id: 'commanders',
@@ -122,11 +123,13 @@ const PAGES = [
       { label: 'Victims', targetId: 'combat-victims' },
     ],
   },
-  { id: 'chat', label: 'Chat', component: ChatPage },
+  // Left out of the sidebar while chat recording is off (Settings → Database).
+  { id: 'chat', label: 'Chat', component: ChatPage, needsChatRecording: true },
   { id: 'settings', label: 'Settings', component: SettingsPage, subSections: [
     { label: 'Password' },
     { label: 'Updates', targetId: 'settings-updates' },
     { label: 'Reporting', targetId: 'settings-reporting' },
+    { label: 'AFK Monitor', targetId: 'settings-afk-monitor' },
     { label: 'Database', targetId: 'settings-database' },
     { label: 'SQL Query', targetId: 'settings-sql' },
     { label: 'Stat Modules', targetId: 'settings-stat-modules' },
@@ -208,6 +211,9 @@ export default function App() {
   const [selectedCommander, selectCommander] = useStoredState(COMMANDER_STORAGE_KEY, 'all');
   const commandersRequest = useApi('/api/commanders', {}, ['journals', 'stats']);
   const commanders = commandersRequest.data?.commanders ?? [];
+  const statusRequest = useApi('/api/status', {}, ['chat']);
+  // Shown until the status says otherwise, so the sidebar doesn't change as the page loads for most people.
+  const isChatRecorded = statusRequest.data?.chat?.isRecorded !== false;
   // The sidebar is a slide-in menu on narrow screens; this is whether it's open there.
   const [isMenuOpen, setIsMenuOpen] = useState(false);
 
@@ -255,7 +261,7 @@ export default function App() {
           </div>
         </div>
         <nav className="nav">
-          {PAGES.filter((page) => !page.isHiddenFromNav).map((page) => (
+          {PAGES.filter((page) => !page.isHiddenFromNav && (isChatRecorded || !page.needsChatRecording)).map((page) => (
             <Fragment key={page.id}>
               <a href={`#/${page.id}`} className={page.id === activePageId ? 'nav-link nav-link-active' : 'nav-link'}>
                 <NavIcon name={page.id} />
@@ -300,6 +306,7 @@ export default function App() {
         <ScanBanner />
         <StatsBuildBanner />
         <CompressionBanner />
+        <ChatRemovalBanner />
         <ClockBanner />
         <UpdateBanner />
         <ReportingBanner commanders={commanders} commanderFilter={commanderFilter} />
@@ -583,6 +590,19 @@ function CompressionBanner() {
     <div className="notice notice-info">
       Compressing stored journal entries to save space (only done once): {compression.checkedCount.toLocaleString()} /{' '}
       {compression.totalCount.toLocaleString()} ({compression.percent}%). The dashboard works meanwhile, if a little slower.
+    </div>
+  );
+}
+
+/** While the chat stored before chat recording was turned off is removed. */
+function ChatRemovalBanner() {
+  const statusRequest = useApi('/api/status', {}, ['chat']);
+  const removal = statusRequest.data?.chat?.removal;
+  if (!removal?.isRemoving) return null;
+  return (
+    <div className="notice notice-info">
+      Removing stored chat (chat recording is off): {removal.removedCount.toLocaleString()} /{' '}
+      {removal.totalCount.toLocaleString()} ({removal.percent}%). The dashboard works meanwhile, if a little slower.
     </div>
   );
 }

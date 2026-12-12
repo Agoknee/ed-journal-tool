@@ -66,7 +66,8 @@ export async function fetchJsonWithSize(path, { signal, method = 'GET', body } =
   if (responseData.code === 'auth-required' || responseData.code === 'remote-access-off') window.dispatchEvent(new Event(AUTH_REQUIRED_EVENT));
   if (!response.ok) {
     if (GATEWAY_STATUSES.has(response.status) && !responseData.error) throw new UnreachableError();
-    throw new Error(responseData.error ?? `Request failed (${response.status})`);
+    // With what EDJT sent beside its message (a form's problems field by field, say).
+    throw Object.assign(new Error(responseData.error ?? `Request failed (${response.status})`), { status: response.status, data: responseData });
   }
   return { data: responseData, size: text.length };
 }

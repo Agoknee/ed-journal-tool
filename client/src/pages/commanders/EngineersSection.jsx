@@ -64,6 +64,11 @@ export default function EngineersSection({ commanderId, picker }) {
 function EngineerCard({ engineer }) {
   const isUnlocked = engineer.progress === 'Unlocked';
   const topBlueprints = [...engineer.blueprints].sort((first, second) => second.craftCount - first.craftCount);
+  // Blueprint names this engineer has for more than one kind of module (Heavy Duty for armour and for
+  // hull reinforcement): only those rows say which kind they're for.
+  const categoriesByName = new Map();
+  for (const blueprint of engineer.blueprints) categoriesByName.set(blueprint.blueprint, new Set(categoriesByName.get(blueprint.blueprint)).add(blueprint.category));
+  const isNameShared = (blueprint) => categoriesByName.get(blueprint.blueprint).size > 1;
   const inaraUrl = getEngineerInaraUrl(engineer.imageId);
   const inaraTitle = `${engineer.engineer} on Inara (opens a new tab)`;
   return (
@@ -111,8 +116,11 @@ function EngineerCard({ engineer }) {
           <summary className="small">Blueprints crafted ({topBlueprints.length})</summary>
           <ul className="engineer-list">
             {topBlueprints.map((blueprint) => (
-              <li key={`${blueprint.blueprint}-${blueprint.level}`}>
-                <span>{blueprint.blueprint} <span className="muted">G{blueprint.level}</span></span>
+              <li key={`${blueprint.blueprintId}-${blueprint.level}`}>
+                <span>
+                  {blueprint.blueprint} <span className="muted">G{blueprint.level}</span>
+                  {blueprint.category && isNameShared(blueprint) && <span className="muted"> · {blueprint.category}</span>}
+                </span>
                 <span className="muted">{formatNumber(blueprint.craftCount)}×{blueprint.experimentals ? ` · ${blueprint.experimentals} experimental` : ''}</span>
               </li>
             ))}

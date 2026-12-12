@@ -2,13 +2,14 @@ import { existsSync, mkdirSync } from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { AfkMonitorLauncher } from './afk-monitor/afk-monitor-launcher.mjs';
 import { ensureInaraAssets } from './assets/inara-assets.mjs';
 import { appVersion, parseCommandLineOptions, projectRootPath } from './cli.mjs';
 import { TickMonitor } from './bgs-ticks.mjs';
 import { ClockMonitor } from './clock-check.mjs';
 import { openDatabase } from './database/database.mjs';
 import { clearDatabase, keepResetCopy } from './database/database-maintenance.mjs';
-import { compactJournalEntries, vacuumIfDue } from './database/entry-compression.mjs';
+import { compactJournalEntries, shrinkDatabaseFile, vacuumIfDue } from './database/entry-compression.mjs';
 import { IncompatibleDatabaseError } from './database/schema-version.mjs';
 import { ensureDataDirectory, inaraAssetDirectory } from './data-paths.mjs';
 import { EventHub } from './events/event-hub.mjs';
@@ -19,6 +20,7 @@ import { startMockReportingServers } from './reporting/mock-servers.mjs';
 import { Reporter } from './reporting/reporter.mjs';
 import { ReportingSettings } from './reporting/reporting-settings.mjs';
 import { SecretStore } from './settings/secret-store.mjs';
+import { getChatRecording, reloadChatRecording, removeStoredChat, setChatRecording } from './journals/chat-recording.mjs';
 import { JournalIngester } from './journals/journal-ingester.mjs';
 import { SettingsStore } from './settings/settings-store.mjs';
 import { defaultJournalDirectories, describeJournalSearch } from './journals/journal-locations.mjs';
@@ -87,9 +89,6 @@ export async function startApp() {
     logger.error(`Can't use the database "${databasePath}": ${error.message}`);
     process.exit(1);
   }
-  await compactJournalEntries(database);
-  vacuumIfDue(database);
-
   const eventHub = new EventHub();
   const statsEngine = new StatsEngine({ database, statModules, eventHub });
   statsEngine.initialize();
@@ -106,6 +105,10 @@ export async function startApp() {
 
   const compression = createCompressionProgress(eventHub);
   const settings = new SettingsStore();
+  // --no-chat (or --chat) is saved, so it holds on later starts without it.
+  if (options.chat !== undefined && settings.getSettings().recordChat !== options.chat) settings.updateSettings({ recordChat: options.chat });
+  const chatRecording = createChatRecording({ database, settings, statsEngine, eventHub });
+  await chatRecording.applySetting();
   const updateMonitor = new UpdateMonitor({ eventHub, settings });
   // Reporting to EDDN, Inara and EDSM: off until turned on in Settings. --mock-reporting (the
   // development server, npm start) sends to local stand-ins instead (reporting/endpoints.mjs).
@@ -118,7 +121,10 @@ export async function startApp() {
     endpoints: reportingEndpoints({ useMocks: options.mockReporting }),
   });
   const mockReportingServers = options.mockReporting ? await startMockReporting() : null;
-  const databaseReset = createDatabaseReset({ database, databasePath, statsEngine, journalMonitor, statusMonitor, eventHub, compression, reporter });
+  // Starting ED AFK Monitor from the combat panel. The development server has it write its Discord
+  // messages to its console (-t) rather than send them, as with reporting.
+  const afkMonitorLauncher = new AfkMonitorLauncher({ settings, database, eventHub, isTestMode: options.mockReporting });
+  const databaseReset = createDatabaseReset({ database, databasePath, statsEngine, journalMonitor, statusMonitor, eventHub, compression, reporter, chatRecording });
 
   const app = createServer({
     database,
@@ -133,10 +139,12 @@ export async function startApp() {
     journalDirectories: ingester.journalDirectories,
     journalSearch,
     compression,
+    chatRecording,
     inaraAssetDirectory,
     settings,
     databaseReset,
     trustedProxies: options.trustProxy,
+    afkMonitorLauncher,
   });
 
   const httpServer = http.createServer(app);
@@ -163,7 +171,9 @@ export async function startApp() {
     clearInterval(journalSearchTimer);
     clearInterval(missingFolderTimer);
     await journalMonitor.stop();
+    await chatRecording.stop();
     await reporter.stop();
+    await afkMonitorLauncher.stopHidden();
     await mockReportingServers?.close();
     clockMonitor.stop();
     updateMonitor.stop();
@@ -183,15 +193,20 @@ export async function startApp() {
     logger.error(`Web server failed to start: ${error.message}`);
     process.exit(1);
   });
-  httpServer.listen(options.port, options.bind, () => {
-    logger.info(`Dashboard and API available at ${dashboardUrl} (bound to ${options.bind})`);
-    if (options.bind !== '127.0.0.1' && options.bind !== 'localhost') {
-      logger.info(settings.getInternal('passwordHash')
-        ? 'Other devices log in with the password set in Settings.'
-        : `Other devices can't use the dashboard until a password is set in Settings (at ${dashboardUrl}, on this computer).`);
-    }
-    reportBackgroundReady();
-    if (showsTray) {
+  // Settled once the web server is up and the tray icon's program started (or that failed).
+  const serverAndTrayStarted = new Promise((resolve) => {
+    httpServer.listen(options.port, options.bind, () => {
+      logger.info(`Dashboard and API available at ${dashboardUrl} (bound to ${options.bind})`);
+      if (options.bind !== '127.0.0.1' && options.bind !== 'localhost') {
+        logger.info(settings.getInternal('passwordHash')
+          ? 'Other devices log in with the password set in Settings.'
+          : `Other devices can't use the dashboard until a password is set in Settings (at ${dashboardUrl}, on this computer).`);
+      }
+      reportBackgroundReady();
+      if (!showsTray) {
+        resolve();
+        return;
+      }
       startTrayIcon({
         title: APP_NAME,
         dashboardUrl,
@@ -201,8 +216,8 @@ export async function startApp() {
         onQuit: shutDown,
         // Without its icon, a background copy would be out of sight: show the dashboard instead.
         onFailure: () => { if (isInBackground && !isShuttingDown) openInBrowser(dashboardUrl); },
-      }).catch((error) => logger.warn(`Couldn't show the tray icon: ${error.message}`));
-    }
+      }).catch((error) => logger.warn(`Couldn't show the tray icon: ${error.message}`)).finally(resolve);
+    });
   });
 
   clockMonitor.start();
@@ -215,14 +230,24 @@ export async function startApp() {
     ensureInaraAssets({ directory: inaraAssetDirectory, log: logger })
       .catch((error) => logger.warn(`Couldn't download the Inara images: ${error.message}`));
   }
+  // Shrinking a large database holds everything up for a minute or two (nothing else runs during
+  // a VACUUM), so it waits until the server answers and the tray icon is there, rather than
+  // leaving no sign EDJT is running.
+  await serverAndTrayStarted;
+  vacuumIfDue(database);
   await journalMonitor.scanJournalDirectory();
-  // A new database gets its compression dictionary once the first scan has stored enough entries;
-  // then all of them are compressed, which the dashboard shows.
+  // Entries stored before the compression dictionaries they now have (a new database's first ones,
+  // or all of them when a new kind of dictionary comes in an update) are compressed again, in the
+  // background with the dashboard showing how far along it is. After the server is up: on a large
+  // database it's minutes of work.
   try {
     await compactJournalEntries(database, { onProgress: compression.onProgress });
   } finally {
     compression.finish();
   }
+  // Chat stored before chat recording was turned off (in the background; it carries on where it
+  // stopped if EDJT was quit before it finished).
+  chatRecording.startRemoval();
   journalMonitor.start();
   statusMonitor.start();
   // After the startup scan: entries read in it are from before EDJT started, so they're a catch-up.
@@ -255,25 +280,18 @@ async function startMockReporting() {
 }
 
 /**
- * Every minute, notices journal folders that weren't there and now are: a -j folder missing at
- * startup (while another was there), or a synced or network folder back after being unavailable.
- * They stay in the list meanwhile (unreadable, so their stored journals aren't marked missing);
- * the file watcher just doesn't notice a folder appearing, so it's pointed at them again. Cheap
- * (it only checks the folders exist), so it runs for as long as the app does. Skipped while the
- * journals are being scanned or a database reset has the watcher paused.
+ * Every minute, notices journal folders that are back (JournalMonitor.checkFolders): a -j folder
+ * missing at startup (while another was there), a synced or network folder back after being
+ * unavailable, or one deleted and created again since the last check. Cheap (it only looks at the
+ * folders themselves), so it runs for as long as the app does.
  */
 function watchForReturningFolders(journalMonitor) {
-  const directories = journalMonitor.ingester.journalDirectories;
-  let missing = new Set(directories.filter((directory) => !existsSync(directory)));
   let isChecking = false;
   return setInterval(async () => {
-    if (isChecking || journalMonitor.isPaused || journalMonitor.scanProgress.isScanning) return;
+    if (isChecking) return;
     isChecking = true;
     try {
-      const nowMissing = new Set(directories.filter((directory) => !existsSync(directory)));
-      const back = [...missing].filter((directory) => !nowMissing.has(directory));
-      missing = nowMissing;
-      await journalMonitor.rewatchDirectories(back);
+      await journalMonitor.checkFolders();
     } catch (error) {
       logger.error('Reading a journal folder that came back failed:', error);
     } finally {
@@ -312,6 +330,84 @@ function createCompressionProgress(eventHub) {
 }
 
 /**
+ * Chat recording (Settings → Database, or --no-chat): applies the recordChat setting to the database
+ * on startup and whenever it changes, and removes the stored chat once it's off (see
+ * journals/chat-recording.mjs). Its `status` is in /api/status, and changes are sent as "chat"
+ * updates (removal progress at most every second).
+ */
+function createChatRecording({ database, settings, statsEngine, eventHub }) {
+  const idleRemoval = { isRemoving: false, removedCount: 0, totalCount: 0, percent: 100 };
+  let removalProgress = idleRemoval;
+  let runningRemoval = null;
+  let isStopping = false;
+  let lastPublishTime = 0;
+
+  const controller = {
+    get status() {
+      return { isRecorded: getChatRecording(database).isRecorded, removal: removalProgress };
+    },
+
+    /** Brings the database in line with the setting (after startup, a change, or a reset). */
+    async applySetting() {
+      const isRecorded = settings.getSettings().recordChat;
+      if (!setChatRecording(database, isRecorded)) return;
+      logger.info(isRecorded
+        ? 'Chat recording is on; chat is recorded from now on.'
+        : 'Chat recording is off; chat already stored will be removed.');
+      if (!isRecorded) await statsEngine.emptyModuleTables('chat');
+      eventHub.publish('chat', controller.status);
+    },
+
+    /** Removes the stored chat if that's still to be done, in the background. */
+    startRemoval() {
+      if (runningRemoval || isStopping || !getChatRecording(database).isRemovalPending) return runningRemoval;
+      runningRemoval = (async () => {
+        try {
+          await removeStoredChat(database, {
+            shouldStop: () => isStopping,
+            onProgress({ removedCount, totalCount }) {
+              removalProgress = { isRemoving: true, removedCount, totalCount, percent: Math.min(99, Math.floor((100 * removedCount) / Math.max(totalCount, 1))) };
+              if (Date.now() - lastPublishTime >= 1000) {
+                lastPublishTime = Date.now();
+                eventHub.publish('chat', controller.status);
+              }
+            },
+          });
+        } catch (error) {
+          logger.error('Removing the stored chat failed:', error);
+        } finally {
+          runningRemoval = null;
+          removalProgress = idleRemoval;
+          eventHub.publish('chat', controller.status);
+          // The Journals page's entry counts changed.
+          eventHub.publish('journals', { reason: 'chat-removed' });
+        }
+      })();
+      return runningRemoval;
+    },
+
+    isRemoving: () => runningRemoval !== null,
+
+    /** Stops a removal between chunks (shutting down); it carries on next start. */
+    async stop() {
+      isStopping = true;
+      await runningRemoval;
+    },
+  };
+
+  settings.onChange(async (changedKeys) => {
+    if (!changedKeys.includes('recordChat')) return;
+    try {
+      await controller.applySetting();
+      controller.startRemoval();
+    } catch (error) {
+      logger.error('Changing chat recording failed:', error);
+    }
+  });
+  return controller;
+}
+
+/**
  * Resetting the database from the Settings page: everything in it is deleted, then the journals
  * still in the journal folders are read again from scratch, as on a new system.
  *
@@ -322,17 +418,39 @@ function createCompressionProgress(eventHub) {
  * journals are scanned again. Refused while the app is busy (starting, scanning, building stats,
  * compressing, or already resetting).
  */
-function createDatabaseReset({ database, databasePath, statsEngine, journalMonitor, statusMonitor, eventHub, compression, reporter }) {
+function createDatabaseReset({ database, databasePath, statsEngine, journalMonitor, statusMonitor, eventHub, compression, reporter, chatRecording }) {
   let hasStarted = false;
   let isResetting = false;
+  let isShrinking = false;
 
-  /** Why a reset can't be done now, or null. */
+  /** Why a reset (or shrinking the file) can't be done now, or null. */
   function busyReason() {
     if (isResetting) return 'The database is being reset.';
+    if (isShrinking) return 'The database file is being shrunk.';
     if (!hasStarted || journalMonitor.scanProgress.isScanning) return 'Journals are being scanned. Try again once that’s finished.';
     if (statsEngine.buildProgress.isBuilding) return 'Stats are being built. Try again once that’s finished.';
     if (compression.status.isCompressing) return 'Journal entries are being compressed. Try again once that’s finished.';
+    if (chatRecording.isRemoving()) return 'Stored chat is being removed. Try again once that’s finished.';
     return null;
+  }
+
+  /**
+   * Shrinks the database file to what it holds (Settings → Database). Everything waits meanwhile,
+   * a minute or two for a database of several gigabytes.
+   * @returns {Promise<{ beforeBytes: number, afterBytes: number }>}
+   */
+  async function shrink() {
+    const reason = busyReason();
+    if (reason) throw Object.assign(new Error(reason), { status: 409 });
+    isShrinking = true;
+    try {
+      await statsEngine.runningUpdate;
+      const { beforeBytes, afterBytes, error } = shrinkDatabaseFile(database);
+      if (error) throw Object.assign(new Error(`Couldn’t shrink the database file (${error}); it’s unchanged.`), { status: 500 });
+      return { beforeBytes, afterBytes };
+    } finally {
+      isShrinking = false;
+    }
   }
 
   /**
@@ -376,6 +494,9 @@ function createDatabaseReset({ database, databasePath, statsEngine, journalMonit
       logger.warn('Deleting everything in the database...');
       clearDatabase(database);
       statsEngine.initialize();
+      // Emptied with the rest: chat recording (off, say) is set again from the setting.
+      reloadChatRecording(database);
+      await chatRecording.applySetting();
       statusMonitor.forgetCommanders();
       logger.info('The database is empty; reading the journals again.');
       eventHub.publish('journals', { reason: 'database-reset' });
@@ -395,6 +516,7 @@ function createDatabaseReset({ database, databasePath, statsEngine, journalMonit
         } finally {
           compression.finish();
         }
+        chatRecording.startRemoval();
       } catch (error) {
         logger.error('Reading the journals again after the reset failed:', error);
       } finally {
@@ -408,7 +530,7 @@ function createDatabaseReset({ database, databasePath, statsEngine, journalMonit
     return { copy };
   }
 
-  return { busyReason, reset, markStarted: () => { hasStarted = true; } };
+  return { busyReason, reset, shrink, markStarted: () => { hasStarted = true; } };
 }
 
 /**

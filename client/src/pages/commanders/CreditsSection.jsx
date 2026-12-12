@@ -20,7 +20,10 @@ const MONTHLY_SERIES = [
 const LIFETIME_EARNINGS = [
   ['Trading', 'Market_Profits', 'Market trading profit'],
   ['Mining', 'Mining_Profits', 'Mining'],
+  // Before 4.5 one black market total; since, stolen and illegal goods separately.
   ['Smuggling', 'Black_Markets_Profits', 'Black markets'],
+  ['Smuggling', 'stolenGoods_Profits', 'Stolen goods'],
+  ['Smuggling', 'illegalGoods_Profits', 'Illegal goods'],
   ['Combat', 'Bounty_Hunting_Profit', 'Bounty hunting'],
   ['Combat', 'Combat_Bond_Profits', 'Combat bonds'],
   ['Combat', 'Assassination_Profits', 'Assassinations'],
@@ -45,6 +48,9 @@ const LIFETIME_SPENDING = [
   ['Bank_Account', 'Spent_On_Weapons', 'Weapons'],
   ['Bank_Account', 'Spent_On_Suit_Consumables', 'Suit consumables'],
   ['Crime', 'Total_Fines', 'Fines'],
+  ['Crime', 'Payoff_shipscan_Total', 'Payoffs when scanned'],
+  ['Crime', 'Payoff_contact_Total', 'Payoffs to contacts'],
+  ['Crime', 'Payoff_underworld_Total', 'Underworld payoffs'],
 ];
 
 const EXCLUDE_CARRIER_STORAGE_KEY = 'credits.excludeCarrierTrades';

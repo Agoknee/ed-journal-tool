@@ -6,7 +6,7 @@ EDJT only ever *reads* your journal files. It never changes them.
 
 ## Contents
 
-- [Getting Started](#getting-started): Windows, Linux, Steam Deck, and journal folders
+- [Getting Started](#getting-started): Windows, Linux, Steam Deck, journal folders, and getting accurate starting points
 - [Finding Your Way Around](#finding-your-way-around): the sidebar, the commander picker, banners, and tables
 - [Commanders](#commanders): overview, fleet and loadouts, route planning, inventory, ranks, credits, and engineers
 - [Carriers](#carriers): overview, carrier details, notes, and jump and bank history
@@ -18,7 +18,7 @@ EDJT only ever *reads* your journal files. It never changes them.
 - [Hauling](#hauling): colonisation builds, Booze Cruises, trade orders, and projects of your own
 - [Combat](#combat)
 - [Chat](#chat)
-- [Settings](#settings): password, updates, reporting to EDDN, Inara, and EDSM, database, SQL, and stat modules
+- [Settings](#settings): password, updates, reporting to EDDN, Inara, and EDSM, AFK Monitor, database, SQL, and stat modules
 - [Journals](#journals)
 - [Using EDJT from Your Phone or Another Computer](#using-edjt-from-your-phone-or-another-computer)
 - [Where Your Data Is Kept](#where-your-data-is-kept)
@@ -153,6 +153,21 @@ After that, EDJT only reads what's new, and the dashboard updates live while you
 
 Journals written by the game's Legacy client (the older version of the game, which runs on its own servers) are read, but they're left out of every page's figures.
 
+### Getting Accurate Starting Points
+
+Some things are only written down in full when you open a particular screen in the game. In between, EDJT keeps them up to date from what you do. If your journals don't go back far, or a commander hasn't opened one of these screens in a while, open them once with each commander to give EDJT a fresh starting point:
+
+| Open | Where | What it gives EDJT |
+| --- | --- | --- |
+| **Outfitting** | any station or carrier | every module you have in storage, wherever it's stored ([Stored Modules](#vehicles-and-stored-modules)) |
+| **Shipyard** | any station or carrier | every ship you own besides the one you're flying: where it is and what it's worth. A ship missing from the list is marked as sold or lost ([Fleet](#fleet)). |
+| **Commodity market** | your own carrier, while docked there | what's left on its trade orders ([Trade Orders](#trade-orders)) |
+| **Each ship** | fly it, even just log in with it | its full loadout and engineering ([Ship Loadouts](#ship-loadouts)) |
+
+A carrier's commodity market writes nothing at all when it has nothing to list (no trade orders and no cargo for sale), so there's nothing to record until it has an order again. A sold-out sell order the game hasn't cleared still counts as something to list.
+
+If a page still shows the older date after you've opened a screen, open that session's journal on the [Journals](#journals) page and type `Market`, `StoredModules`, or `StoredShips` to look for the entry ([Reading a Journal](#reading-a-journal)).
+
 ---
 
 ## Finding Your Way Around
@@ -205,6 +220,8 @@ Many values show more when you hover over them (or long-press them on a touch sc
 ### Live Updates
 
 Pages refresh by themselves as new journal entries come in, so there's no need to reload them. If EDJT stops or restarts, the dashboard keeps showing what it had, and catches up by itself as soon as EDJT is back.
+
+If the page does reload, it scrolls back to where you were once its sections have filled in. Phones do this on their own: Safari on an iPhone, for one, reloads a tab you return to after a while in another app. Scrolling or tapping while it loads leaves you where you are.
 
 ### Banners
 
@@ -301,7 +318,7 @@ The tiles at the top count:
 
 The **Ships** table lists each ship with:
 
-- its type, with badges for **Current** (the ship being flown), **Sold or lost**, and **Hot** (wanted)
+- its type, with badges for **Current** (the ship being flown) and **Sold or lost**. A ship's notoriety (hot, before game version 4.5) isn't shown: the game doesn't write it to the journal.
 - its name and ident
 - where it is: **With you** for the current ship, the system where it's stored, **In transit to** a system while being transferred, or when it was sold or lost. Hover over the system to see the station or carrier, such as *At N.A.C. Slurm Factory (1R9-9JP)*. A ship stored on a carrier is shown where the carrier is now.
 - its value and rebuy cost
@@ -315,7 +332,7 @@ The table is sorted by when each ship was last flown, newest first. Tick **Show 
 
 #### Ship Loadouts
 
-Click a ship to see its loadout below the table. The current ship's loadout is shown until you choose another. A loadout is as of the last time the ship was flown, and a ship that hasn't been flown since your journals began has no known loadout.
+Below the table is the picked ship: the current ship until you click another. Its loadout starts folded away under the ship's name; **Show Loadout** opens it, and **Hide Loadout** folds it again. Once open, it stays open whichever ship you pick, until you leave the page or reload it, and clicking the ship on a [commander card](#commander-details) opens it. A loadout is as of the last time the ship was flown, and a ship that hasn't been flown since your journals began has no known loadout.
 
 The loadout starts with tiles for:
 
@@ -343,7 +360,7 @@ Below the tiles, every module is listed in groups: **Core internals**, **Optiona
 - the engineer who made it, or a note that it was bought pre-engineered
 - a table of every stat the engineering changed, with its base value, its value now, and the change as a percentage: green where the change is an improvement, red where it's worse
 
-From the loadout you can also:
+Beside the ship's name, open or folded, you can also:
 
 - **Open in EDSY:** opens the ship in EDSY, a ship builder that shows full stats
 - **Open in Coriolis:** opens the ship in Coriolis, another ship builder
@@ -357,7 +374,7 @@ Further down, Fleet lists:
 
 - **Vehicle hangars:** the SRV and fighter hangars fitted to your ships
 - **Vehicles used:** every SRV and fighter you've launched, with its loadouts, how many times you launched it, how many times your crew did, and when it was last used
-- **Stored modules:** every module in storage, with its engineering, where it's stored, and its value. **Location** shows the station or carrier, with its system underneath (click the system to copy it). A module stored on a carrier is shown where the carrier is now. A module being transferred shows **In transit, arrives in** the time left, and where it's going.
+- **Stored modules:** every module in storage, with its engineering, where it's stored, and its value. **Location** shows the station or carrier, with its system underneath (click the system to copy it). A module stored on a carrier is shown where the carrier is now. A module being transferred shows **In transit, arrives in** the time left, and where it's going. The search box at the right of the heading finds modules by name, rating, engineering, station, or system; each word you type has to match, so *5a fsd kedonen* finds 5A frame shift drives stored in Kedonen.
 
   The game only lists stored modules when you visit outfitting. EDJT keeps that list up to date from what you do afterwards: modules you store, take out, sell from storage, or send for. The line above the table says when storage was last listed, and when it was last changed since. Your next visit to outfitting replaces it with the game's own list again.
 
@@ -447,7 +464,7 @@ The tabs show **Ship Engineers**, **On-Foot Engineers**, or **All**. Each engine
 - the modifications they offer, and the highest grade of each
 - your grade with them (once unlocked), as five pips, and your progress to the next grade
 - how many blueprints you've crafted with them, how many of their modules are fitted to your ships, and when you last crafted with them
-- **Blueprints crafted:** expand it to see each blueprint and grade they've made, how many times, and how many with an experimental effect
+- **Blueprints crafted:** expand it to see each blueprint and grade they've made, how many times, and how many with an experimental effect. Where a blueprint name covers more than one kind of module, such as *Heavy Duty* for armour and for hull reinforcement, each row says which kind it's for.
 - **Modules on your ships:** expand it to see each module they engineered, and which ship and slot it's on
 
 Unlocked engineers come first, then the others by standing. Pinned blueprints aren't written to the journal, so they can't be shown.
@@ -513,7 +530,7 @@ A carrier's **Trade Orders** list each buy and sell order, newest first, with it
 
 The journal never records other players buying from or selling to your carrier, so **Left** comes from the carrier's commodity market instead. Every time you open that market while docked at the carrier, EDJT saves what it shows, and **Left** is as of then. The note under the list says how long ago that was. An order set since then shows **—** until you next open the market. Managing the carrier's orders from elsewhere doesn't update **Left**: the game only writes down what the market shows when someone opens it.
 
-The game keeps a sell order open after it has sold out, until you cancel it. Those show as **Sold out**, greyed out and listed last, and the list's heading counts them ("6 Trade Orders · 3 done"). A buy order that's filled is removed by the game without a journal entry, so once the market no longer lists it, it's no longer shown here. [Carrier History](#carrier-history) still has it.
+The game keeps a sell order open after it has sold out, until you cancel it. Those show as **Sold out**, greyed out and listed last, and the list's heading counts them ("6 Trade Orders · 3 done"). A buy order that's filled is removed by the game without a journal entry, so once the market no longer lists it, it's no longer shown here. A market with nothing left to list writes nothing at all, though, so when the last buy order is filled, carrier management tells EDJT instead: once opening it shows no cargo space reserved for buy orders, every buy order set before then is no longer shown. [Carrier History](#carrier-history) still has them.
 
 The cargo by commodity isn't shown: the journal can't say what other players bought or sold.
 
@@ -618,8 +635,11 @@ The filters at the top choose:
 - **Purchases & Sales**, **Purchases Only**, or **Sales Only**
 - one commodity, or **All Commodities**. Type part of its name to find it. The list shows how many trades each one has.
 - **Carriers Only:** only trades at fleet carrier markets
+- **Smuggled Only:** only smuggled sales: sales to a black market, or of illegal or stolen goods
 
 The **Totals** tiles show the number of purchases (and tonnes bought), what was spent, the number of sales (and tonnes sold), what was earned, and the profit. Profit is each sale's price minus the average price you paid for that commodity. With **All Commanders** chosen, a table breaks the totals down by commander.
+
+When the trades shown include smuggled sales, two more tiles appear: **Smuggled sales** (with tonnes sold, and how many of them were illegal or stolen) and **Smuggling profit** (with what they earned). The game only marks a trade as smuggled when you sell, so purchases of illegal goods count as ordinary purchases.
 
 ![Trade](images/trade.png)
 
@@ -628,7 +648,7 @@ The totals are also broken down:
 - **By Commodity:** tonnes bought, spent, tonnes sold, earned, and profit for each commodity
 - **By Market / Carrier:** the same for each station or carrier market (marked **Carrier**), for the top 100 markets by volume
 
-**Trade History** lists every trade with its time, commander, type (buy or sell), commodity, quantity, unit price, total, profit, market (with **FC** for a fleet carrier), and system. Click a market or system to copy its name.
+**Trade History** lists every trade with its time, commander, type (buy or sell, with **Black market**, **Illegal**, or **Stolen** on smuggled sales), commodity, quantity, unit price, total, profit, market (with **FC** for a fleet carrier), and system. Click a market or system to copy its name.
 
 ![Trade by commodity and by market](images/trade-markets.png)
 
@@ -734,7 +754,7 @@ The overview shows the missions open right now, and how the missions accepted in
 
 The tiles show:
 
-- **Open missions,** and how many are ready to turn in (marked **Turn In** or **Filled**; see [Mining & Cargo](#mining--cargo))
+- **Open missions,** and how many are ready to turn in (marked **Filled**)
 - **Open value:** what the open missions pay, and how much of that comes from wing missions, which can be shared with your wing
 - **Next expiry:** when the next open mission expires
 - **Earned:** what completed missions paid in the period, and how many were completed
@@ -787,10 +807,10 @@ The badges at the top right show the state of your shields (**Shields up** or **
 
 The figures underneath are:
 
-- **Kills / hour:** this session's kill rate, from the kills of the stack's target faction. Kills of other factions are shown as "(+2 other)", because they don't count toward the stack.
+- **Kills / hour:** this session's kill rate, counting every kill, as ED AFK Monitor does. When some were of other factions, the note says how many were for the stack, as in "120 kills (118 for the stack)". Hover over it to see the rate for the stack's target faction alone.
 - **Scans / hour:** how often pirates scan your cargo. Repeat scans by the same pirate count once.
-- **Since last kill:** the time since your last kill (or since the session started, before the first kill)
-- **Time to finish:** how long the stack's remaining kills will take at this session's kill rate, and the time it'll be done. Kills made by your wingmates aren't in your journal, so the stack may finish sooner. It shows **Done** once every kill is made.
+- **Since last kill:** the time since your last kill of any faction (or since the session started, before the first kill). Hover over it to see the time since your last kill of the stack's target faction.
+- **Time to finish:** how long the stack's remaining kills will take at this session's kill rate for the target faction, and the time it'll be done. Kills made by your wingmates aren't in your journal, so the stack may finish sooner. It shows **Done** once every kill is made.
 - **Fuel:** your fuel level, in percent and tonnes, and how long it'll last. EDJT works out how fast you're burning fuel from the fuel transfers between your tanks during the session. On the computer running the game, the level comes from the game's live status file, so it's up to the second. Otherwise, the journal reports fuel every few minutes.
 - **Hull:** your ship's hull, and your fighter's hull while it's deployed. The game only writes hull damage to the journal as it falls past 80%, 60%, 40%, and 20%, so this is the last level it reported. After repair limpets fix your hull, the hull is unknown until it takes damage again, since limpets don't report how much they repaired.
 
@@ -810,13 +830,24 @@ The figures themselves turn amber or red when:
 
 The warning levels follow [Pab's AFK Monitor](https://github.com/PsiPab/ED-AFK-Monitor).
 
+#### Starting AFK Monitor
+
+Once AFK Monitor is set up under [Settings → AFK Monitor](#afk-monitor), the **AFK Monitor** button after the badges starts it for that commander's journal. (Until then, it says **Set up…** and links there.) EDJT tells AFK Monitor which journal to watch, so with two game clients running, each commander's monitor watches the right one. The button's light and the word after its name show the state:
+
+- **Start** (light off): none is watching this journal. Click to start one.
+- **Starting…** (amber light, blinking): it's just been started.
+- **On** (green light): one is watching it, whether EDJT started it or you did yourself (as long as it was given the journal with `-s`). Click for **Stop** and, if EDJT runs it hidden, **Show Console**, which shows its screen as it would appear in a terminal. **Open in New Window** there moves the console to a window of its own (a tab on a phone), to keep beside the game; it carries on with the next one if AFK Monitor is started again.
+- **Ended** (amber light): the one EDJT ran hidden stopped by itself. Click for **Show Console** (it may say why) and **Start Again**.
+
+EDJT won't start a second monitor for a journal that already has one.
+
 ![The live combat panel on a massacre stack](images/combat-panel.png)
 
 ### Mining & Cargo
 
 Open mining missions, with what's been delivered and what's in your hold now. Tick **Include Delivery and Source Missions** to include missions that ask you to deliver or find other commodities too.
 
-A mission is **Filled** once everything it asks for has been delivered. The game doesn't send you back to the mission giver as it does for a massacre stack, so the mission just waits until you hand it in at the station you took it from. Until then, EDJT marks it **Filled**, in green like **Turn In**.
+A mission is **Filled** once everything it asks for has been delivered. The game doesn't send you back to the mission giver as it does for a massacre stack, so the mission just waits until you hand it in at the station you took it from. Until then, EDJT marks it **Filled**, in green, as it does a massacre mission whose kills are done.
 
 The tiles at the top sum up the missions shown, like a [massacre stack's](#massacre-stacks):
 
@@ -841,7 +872,7 @@ The first table has a row for each commodity (and commander), with:
 
 Commodities with every mission filled go to the bottom of the table, faded. When your cargo had to be worked out from journal events (see [Inventory](#inventory)), the hold and still-needed amounts are marked with ≈.
 
-The **Missions** table lists each mission with its type, commodity, progress, faction (a wing icon marks a wing mission), where to deliver it, reward, status, and expiry. The status is **Active** (blue) while there's more to deliver, then **Filled** (green) until it's handed in, or **Turn In** (green) when the game has sent you back to the mission giver.
+The **Missions** table lists each mission with its type, commodity, progress, faction (a wing icon marks a wing mission), where to deliver it, reward, status, and expiry. The status is **Active** (blue) while there's more to deliver, then **Filled** (green) until it's handed in, whether everything's been delivered or the game has sent you back to the mission giver.
 
 ![Mining and delivery missions](images/cargo-missions.png)
 
@@ -1129,12 +1160,24 @@ Turning services on and entering API keys only works on the computer running EDJ
 How sending works:
 
 - **Pausing:** use the **Reporting** button on a commander's card (while they're playing), or the **Paused** column here (any time). You can pause exploration data, market data, everything else, or everything at once. Paused exploration data and everything else is held until you resume, and then you choose whether to send it or discard it. Paused market data is dropped, since it would be stale.
-- **Catching up:** journal entries written while EDJT wasn't running (or read more than 10 minutes after they were written) aren't sent straight away. A banner asks whether to **Send** or **Discard** them. Inara and EDSM send nothing newer until you choose. Market data from then is always dropped.
+- **Catching up:** journal entries written while EDJT wasn't running (or read more than 10 minutes after they were written) aren't sent straight away. Waiting on the main menu doesn't count: EDJT only reads a journal once you load in, so its menu entries count from then. A banner asks whether to **Send** or **Discard** them. Inara and EDSM send nothing newer until you choose. Market data from then is always dropped.
 - **What's never sent:** nothing from the game's beta or the Legacy client is sent, and nothing is sent while you're crewing on another commander's ship.
 
 ![Reporting](images/settings-reporting.png)
 
 The main [README](../../README.md#how-it-works) lists exactly what's sent to each service.
+
+### AFK Monitor
+
+Sets up the button on the [live combat panel](#starting-afk-monitor) that starts [Pab's AFK Monitor](https://github.com/PsiPab/ED-AFK-Monitor) for a commander's journal. AFK Monitor itself is a separate download (its standalone EXE, or its Python version).
+
+- **Run in:** the folder AFK Monitor is in. **Browse…** opens a picker for the folders on the computer running EDJT, or type or paste the path.
+- **Command:** the program, such as `afk_monitor.exe` (or `py afk_monitor.py` for the Python version), and any options of your own after it, such as `-p` and a profile name. **Browse…** picks the program, and fills in **Run in** too if it's empty. Leave out `-j`, `-s`, and `-f`: EDJT adds the journal itself (`-j` with its folder and `-s` with the file). Clear the command to stop offering AFK Monitor.
+- **Window Mode** (Windows only): on, AFK Monitor opens in a terminal window of its own on the PC running EDJT, just as if you'd started it, and it keeps running if EDJT stops. Off (the default), it runs hidden, and the combat panel's **Show Console** shows its screen on any device. A hidden monitor stops when EDJT does.
+
+This section only works on the computer running EDJT, or over HTTPS, since it names a program for EDJT to run. From another device it also asks for the password. Starting and stopping AFK Monitor from the combat panel works from any device that's logged in.
+
+![AFK Monitor](images/settings-afk-monitor.png)
 
 ### Database
 

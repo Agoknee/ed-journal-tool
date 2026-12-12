@@ -35,6 +35,7 @@ The client hot-reloads; server changes need the server restarted (`npm run resta
 - Edit files with an editor tool, not `sed`, heredocs or inline scripts; write multi-step shell work to a script file and run that (Windows PowerShell 5.1 mangles quotes in arguments to programs). Commit messages go in a file: `git commit -F <file>`.
 - Comments say why, in plain words; names are spelled out (`journalDirectories`, not `dirs`).
 - Tests (`test/*.test.mjs`) drive the real ingester and stats engine through `test/helpers/journal-fixture.mjs`. New behaviour gets a test; things only a built executable does get covered by `scripts/smoke-test.mjs` (run by CI on Windows and Linux).
+- A new section on a page (a `Section` with an `id`) also gets a sidebar entry: add it to that page's `subSections` in `client/src/App.jsx`, in page order.
 - A request's local/remote split (`src/server/auth.mjs` `isLocalRequest`) decides what needs the password and what's shown as "this computer".
 
 ## Layout

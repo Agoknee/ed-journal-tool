@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { runInTransaction } from '../../database/database.mjs';
 import { readLatestCarrierSnapshots } from '../../journals/carrier-snapshots.mjs';
+import { isSystemAddress } from '../../journals/journal-json.mjs';
 import { getCommodityDisplayName, getCommodityKey } from '../commodity-names.mjs';
 import { defineStatModule } from '../define-stat-module.mjs';
 import {
@@ -45,7 +46,8 @@ export default defineStatModule({
   name: 'carriers',
   title: 'Carriers',
   description: 'Fleet carrier and squadron carrier details: location, jumps, finances, crew services and trade orders.',
-  version: 9,
+  // 10: system_address columns without a type (addresses past 2^53 as text: journal-json.mjs).
+  version: 10,
   dependsOn: ['markets', 'commanders'],
   events: [
     'CarrierStats', 'CarrierBuy', 'CarrierLocation', 'CarrierJumpRequest', 'CarrierJumpCancelled', 'CarrierJump',
@@ -82,7 +84,7 @@ export default defineStatModule({
       module_packs          TEXT,
       trade_orders          TEXT NOT NULL DEFAULT '{}',
       star_system           TEXT,
-      system_address        INTEGER,
+      system_address,                              -- no type: past 2^53 it's text (parseEntryForStats)
       body                  TEXT,
       body_id               INTEGER,
       location_updated_at   TEXT,
@@ -150,7 +152,7 @@ export default defineStatModule({
     CREATE INDEX IF NOT EXISTS idx_carrier_order_history_carrier ON carrier_order_history(carrier_id, timestamp);
 
     CREATE TABLE IF NOT EXISTS carrier_body_names (
-      system_address  INTEGER NOT NULL,
+      system_address  NOT NULL,        -- no type: past 2^53 it's text (parseEntryForStats)
       body_id         INTEGER NOT NULL,
       body_name       TEXT NOT NULL,
       PRIMARY KEY (system_address, body_id)
@@ -243,7 +245,7 @@ export default defineStatModule({
 
     return ({ commanderId, event, timestamp, data }, moduleState) => {
       const bodyName = data.BodyName ?? data.Body;
-      if (Number.isInteger(data.SystemAddress) && Number.isInteger(data.BodyID) && typeof bodyName === 'string' && bodyName) {
+      if (isSystemAddress(data.SystemAddress) && Number.isInteger(data.BodyID) && typeof bodyName === 'string' && bodyName) {
         upsertBodyName.run(data.SystemAddress, data.BodyID, bodyName);
       }
       if (event !== 'CarrierJump' && event !== 'CarrierJumpRequest' && BODY_NAME_EVENTS.includes(event)) return;
@@ -461,7 +463,9 @@ export default defineStatModule({
           ...carrierRow,
           body: carrierRow.body ?? lookedUpBodyName ?? null,
           pending_jump: withBodyName(carrierRow.pending_jump),
-          trade_orders: addOrderProgress(carrierRow.trade_orders, snapshots.get(carrierRow.carrier_id)),
+          trade_orders: addOrderProgress(carrierRow.trade_orders, snapshots.get(carrierRow.carrier_id), {
+            takenAt: carrierRow.stats_updated_at, spaceReserved: carrierRow.space_usage?.CargoSpaceReserved,
+          }),
           market_seen_at: snapshots.get(carrierRow.carrier_id)?.takenAt ?? null,
         }))
         .map((carrier) => ({
@@ -655,12 +659,21 @@ export default defineStatModule({
  * order was set gives what's left (a sell order's stock, a buy order's demand). A carrier's market
  * lists every open order, even a sell order sold out (the game keeps those open, at 0), so an order
  * it doesn't list is gone: a filled buy order is removed by the game without a journal entry.
+ *
+ * A market with nothing left to list writes no Market entry (nor Market.json) at all, so a
+ * carrier's last buy order being filled is never seen there. The carrier's stats say it instead:
+ * an open buy order holds cargo space for what it still wants (CargoSpaceReserved), so stats taken
+ * after a buy order was set, with no space reserved, mean it's gone. Any other amount is a total
+ * across the buy orders, which doesn't say which are still open.
  * @param {Record<string, object>} tradeOrders  by commodity
  * @param {{ takenAt: string, commodities: object[] } | undefined} snapshot
+ * @param {{ takenAt: string | null, spaceReserved: number | null | undefined }} [carrierStats]
  */
-export function addOrderProgress(tradeOrders, snapshot) {
+export function addOrderProgress(tradeOrders, snapshot, carrierStats) {
+  const hasNoSpaceReserved = carrierStats?.takenAt && carrierStats.spaceReserved === 0;
   const orders = {};
   for (const [commodityKey, order] of Object.entries(tradeOrders ?? {})) {
+    if (hasNoSpaceReserved && order.orderType === 'buy' && order.updatedAt < carrierStats.takenAt) continue;
     if (!snapshot || snapshot.takenAt < order.updatedAt) {
       orders[commodityKey] = { ...order, left: null, leftAt: null };
       continue;

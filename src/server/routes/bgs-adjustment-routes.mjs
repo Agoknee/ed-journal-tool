@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { journalIntegerText } from '../../journals/journal-json.mjs';
 
 /**
  * Manual BGS activity corrections (see bgs_adjustments in the core schema). The user enters the
@@ -50,6 +51,16 @@ const FIELDS = {
 const MAX_NAME_LENGTH = 200;
 const MAX_SYSTEM_SUGGESTIONS = 20;
 
+/**
+ * A system address from a request (a number, or digits from a query string): a number up to 2^53,
+ * past it the digits, as the stats keep it (parseEntryForStats in journal-json.mjs). Null if invalid.
+ */
+function readSystemAddress(value) {
+  const text = journalIntegerText(value);
+  if (text === null || !/^\d{1,20}$/.test(text)) return null;
+  return Number.isSafeInteger(Number(text)) ? Number(text) : text;
+}
+
 function splitField(field) {
   const [activityType, detail = ''] = field.split(':');
   return { activityType, detail };
@@ -95,27 +106,33 @@ export function createBgsAdjustmentRoutes(database, eventHub) {
     const faction = typeof source.faction === 'string' ? source.faction.trim() : '';
     if (!faction || faction.length > MAX_NAME_LENGTH) return { error: 'A faction name is required.' };
 
-    let systemAddress = source.systemAddress === undefined || source.systemAddress === null || source.systemAddress === ''
-      ? null
-      : Number(source.systemAddress);
-    if (systemAddress !== null && !Number.isSafeInteger(systemAddress)) return { error: 'Invalid system address.' };
+    let systemAddress = null;
+    if (source.systemAddress !== undefined && source.systemAddress !== null && source.systemAddress !== '') {
+      systemAddress = readSystemAddress(source.systemAddress);
+      if (systemAddress === null) return { error: 'Invalid system address.' };
+    }
     let starSystem = typeof source.starSystem === 'string' ? source.starSystem.trim() : '';
     if (systemAddress !== null) starSystem = selectSystemNameByAddress.get(systemAddress)?.star_system ?? starSystem;
     if (!starSystem || starSystem.length > MAX_NAME_LENGTH) return { error: 'A system name is required.' };
     // A typed name the app has seen before is stored against that system.
     systemAddress ??= selectSystemAddressByName.get(starSystem)?.system_address ?? null;
+    // bgs_adjustments.system_address is an INTEGER column, which can't hold an address past 2^53 (it
+    // would turn its text back into an integer, which can't be read back): such a system's adjustments
+    // are stored by name, like a system the app hasn't seen, and the BGS page finds its address by name.
+    const storedSystemAddress = typeof systemAddress === 'string' ? null : systemAddress;
 
-    return { commanderId, tick, nextTick: selectNextTick.get(tick)?.tick_time ?? null, faction, systemAddress, starSystem };
+    return { commanderId, tick, nextTick: selectNextTick.get(tick)?.tick_time ?? null, faction, systemAddress, storedSystemAddress, starSystem };
   }
 
   function readFields(target) {
-    const systemParameters = [target.systemAddress, target.systemAddress, target.starSystem];
     const fields = Object.fromEntries(Object.keys(FIELDS).map((field) => [field, { tracked: 0, manual: 0, adjustmentId: null }]));
-    for (const row of selectTracked.all(target.commanderId, target.tick, target.nextTick, target.nextTick, target.faction, ...systemParameters)) {
+    const trackedSystem = [target.systemAddress, target.systemAddress, target.starSystem];
+    for (const row of selectTracked.all(target.commanderId, target.tick, target.nextTick, target.nextTick, target.faction, ...trackedSystem)) {
       const field = row.detail ? `${row.activity_type}:${row.detail}` : row.activity_type;
       if (fields[field]) fields[field].tracked = row.total;
     }
-    for (const row of selectManual.all(target.commanderId, target.tick, target.faction, ...systemParameters)) {
+    const storedSystem = [target.storedSystemAddress, target.storedSystemAddress, target.starSystem];
+    for (const row of selectManual.all(target.commanderId, target.tick, target.faction, ...storedSystem)) {
       const field = row.detail ? `${row.activity_type}:${row.detail}` : row.activity_type;
       if (fields[field]) Object.assign(fields[field], { manual: row.value, adjustmentId: row.id });
     }
@@ -200,7 +217,7 @@ export function createBgsAdjustmentRoutes(database, eventHub) {
           updateAdjustment.run(value, target.starSystem, now, adjustmentId);
         } else {
           const { activityType, detail } = splitField(field);
-          insertAdjustment.run(target.commanderId, target.tick, target.systemAddress, target.starSystem, target.faction, activityType, detail, value, now, now);
+          insertAdjustment.run(target.commanderId, target.tick, target.storedSystemAddress, target.starSystem, target.faction, activityType, detail, value, now, now);
         }
       }
       database.exec('COMMIT');

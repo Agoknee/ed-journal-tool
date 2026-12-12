@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { copyToClipboard } from '../../clipboard.js';
 import CopyableSystem from '../../components/CopyableSystem.jsx';
 import DataTable from '../../components/DataTable.jsx';
+import SearchInput from '../../components/SearchInput.jsx';
 import { Badge, LoadingState, Section, StatCard, StatGrid } from '../../components/ui.jsx';
 import { useApi } from '../../hooks/use-api.js';
 import {
@@ -16,6 +17,10 @@ export default function FleetSection({ commanderId, picker, focusRequest }) {
   const locationRequest = useApi(commanderId ? '/api/stats/travel/locations' : null, { commander: commanderId });
   const [selectedShipId, setSelectedShipId] = useState(null);
   const [isSoldShown, setIsSoldShown] = useState(false);
+  const [storedModuleSearch, setStoredModuleSearch] = useState('');
+  // The loadout is long, so it starts folded away under the ship's name; opened, it stays open for
+  // whichever ship is picked, until the page is left or reloaded.
+  const [isLoadoutShown, setIsLoadoutShown] = useState(false);
 
   // A ship's route starts where it is: the commander's system for the ship being flown.
   const commanderLocation = locationRequest.data?.locations?.find((location) => location.commander_id === commanderId);
@@ -24,7 +29,7 @@ export default function FleetSection({ commanderId, picker, focusRequest }) {
     : ship.location.starSystem && { name: ship.location.starSystem }) || null;
 
   // Asked to show a commander's ship (from their card): once their fleet has loaded, select the
-  // ship they're flying and scroll to its loadout.
+  // ship they're flying, open its loadout and scroll to it.
   const handledFocusRef = useRef(null);
   const isFleetReady = Boolean(fleetRequest.data) && !fleetRequest.isLoading;
   useEffect(() => {
@@ -32,6 +37,7 @@ export default function FleetSection({ commanderId, picker, focusRequest }) {
     if (handledFocusRef.current === focusRequest.nonce) return;
     handledFocusRef.current = focusRequest.nonce;
     setSelectedShipId(null);
+    setIsLoadoutShown(true);
     requestAnimationFrame(() => document.querySelector('#commanders-fleet .ship-loadout')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   }, [focusRequest, commanderId, isFleetReady]);
 
@@ -49,6 +55,7 @@ export default function FleetSection({ commanderId, picker, focusRequest }) {
           const selectedShip = ships.find((ship) => ship.shipId === selectedShipId) ?? ownedShips.find((ship) => ship.isCurrent) ?? ownedShips[0];
           const fleetValue = ownedShips.reduce((total, ship) => total + (ship.value ?? 0), 0);
           const storedModules = storedModuleList.items;
+          const shownStoredModules = filterStoredModules(storedModules, storedModuleSearch);
           return (
             <>
               <StatGrid>
@@ -93,7 +100,7 @@ export default function FleetSection({ commanderId, picker, focusRequest }) {
                     label: 'Ship',
                     render: (ship) => (
                       <>
-                        {ship.shipTypeName} {ship.isCurrent && <Badge tone="live">Current</Badge>} {ship.isSold && <Badge>Sold or lost</Badge>} {ship.isHot && <Badge tone="danger">Hot</Badge>}
+                        {ship.shipTypeName} {ship.isCurrent && <Badge tone="live">Current</Badge>} {ship.isSold && <Badge>Sold or lost</Badge>}
                       </>
                     ),
                   },
@@ -121,9 +128,11 @@ export default function FleetSection({ commanderId, picker, focusRequest }) {
                   },
                 ]}
               />
-              <p className="muted small">Click a ship to see its loadout. Its route buttons plot a route for it on Spansh, or plan a route through several systems from where it is (paste the list when the planner opens).</p>
+              <p className="muted small">Click a ship to pick it, then Show Loadout to see its modules. Its route buttons plot a route for it on Spansh, or plan a route through several systems from where it is (paste the list when the planner opens).</p>
 
-              {selectedShip && <ShipLoadout key={selectedShip.shipId} ship={selectedShip} commanderId={commanderId} />}
+              {selectedShip && (
+                <ShipLoadout key={selectedShip.shipId} ship={selectedShip} commanderId={commanderId} isShown={isLoadoutShown} onToggle={() => setIsLoadoutShown(!isLoadoutShown)} />
+              )}
 
               <div className="two-column">
                 <section>
@@ -158,19 +167,28 @@ export default function FleetSection({ commanderId, picker, focusRequest }) {
                 </section>
               </div>
 
-              <h3 className="subheading">Stored modules</h3>
-              {storedModuleList.updatedAt && (
-                <p className="muted small">
-                  Listed {formatDateTime(storedModuleList.updatedAt)} (when you last visited outfitting)
-                  {storedModuleList.changedAt && <>, with modules stored, retrieved, sold and transferred since then, up to {formatDateTime(storedModuleList.changedAt)}</>}
-                </p>
-              )}
+              {/* The heading and listing line on the left, the search on the right, so it takes no space of its own. */}
+              <div className="table-toolbar">
+                <div>
+                  <h3 className="subheading">Stored modules</h3>
+                  {storedModuleList.updatedAt && (
+                    <p className="muted small">
+                      Listed {formatDateTime(storedModuleList.updatedAt)} (when you last visited outfitting)
+                      {storedModuleList.changedAt && <>, with modules stored, retrieved, sold and transferred since then, up to {formatDateTime(storedModuleList.changedAt)}</>}
+                    </p>
+                  )}
+                </div>
+                {storedModules.length > 0 && (
+                  <SearchInput className="toolbar-search" value={storedModuleSearch} onChange={setStoredModuleSearch} placeholder="Search stored modules…" />
+                )}
+              </div>
               <DataTable
                 tableId="commanders.storedModules"
                 rowKey="key"
-                rows={storedModules.map((item, index) => ({ ...item, key: index }))}
+                rows={shownStoredModules}
                 pageSize={5}
-                emptyMessage="No stored modules recorded."
+                pageResetKey={storedModuleSearch}
+                emptyMessage={storedModuleSearch.trim() ? 'No stored modules match.' : 'No stored modules recorded.'}
                 columns={[
                   { key: 'name', label: 'Module', render: (item) => (item.rating ? `${item.rating} ${item.name}` : item.name) },
                   {
@@ -195,6 +213,23 @@ export default function FleetSection({ commanderId, picker, focusRequest }) {
       </LoadingState>
     </Section>
   );
+}
+
+/**
+ * Stored modules whose name, rating, engineering, station or system contain every word searched for
+ * ("2a fsd kedonen"), keyed by their place in the whole list so rows keep their keys while filtering.
+ */
+function filterStoredModules(storedModules, search) {
+  const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  return storedModules
+    .map((item, index) => ({ ...item, key: index }))
+    .filter((item) => {
+      const text = [
+        item.rating, item.name, item.engineering?.blueprintName, item.engineering && `G${item.engineering.level}`,
+        item.stationName, item.starSystem,
+      ].filter(Boolean).join(' ').toLowerCase();
+      return words.every((word) => text.includes(word));
+    });
 }
 
 /**
@@ -272,9 +307,10 @@ function classifySlot(module) {
   return { group: 'Built-in', code: '', order: 0 };
 }
 
-function ShipLoadout({ ship, commanderId }) {
+function ShipLoadout({ ship, commanderId, isShown, onToggle }) {
   const [selectedSlot, setSelectedSlot] = useState(null);
-  const loadoutRequest = useApi(ship.hasLoadout ? '/api/stats/fleet/ship' : null, { commander: commanderId, ship: ship.shipId });
+  // Folded away, the modules aren't fetched until the loadout is opened.
+  const loadoutRequest = useApi(ship.hasLoadout && isShown ? '/api/stats/fleet/ship' : null, { commander: commanderId, ship: ship.shipId });
   const modules = (loadoutRequest.data?.modules ?? []).map((module) => ({ ...module, ...classifySlot(module) }));
   const groups = LOADOUT_GROUPS.map((group) => ({
     group,
@@ -326,6 +362,12 @@ function ShipLoadout({ ship, commanderId }) {
         </div>
         {ship.loadoutAt && (
           <div className="ship-loadout-actions">
+            {ship.hasLoadout && (
+              <button type="button" className="ship-loadout-toggle" aria-expanded={isShown} aria-controls="ship-loadout-body" onClick={onToggle}>
+                <span className="ship-loadout-toggle-arrow" aria-hidden="true">▸</span>
+                {isShown ? 'Hide Loadout' : 'Show Loadout'}
+              </button>
+            )}
             <button type="button" onClick={() => openExternal('edsyUrl')} title="Open this loadout in EDSY for full stats">Open in EDSY</button>
             <button type="button" onClick={() => openExternal('coriolisUrl')} title="Open this loadout in Coriolis for full stats">Open in Coriolis</button>
             <button type="button" onClick={copySlef} title="Copy the loadout to the clipboard in the Ship Loadout Exchange Format (for Inara and other tools)">
@@ -334,8 +376,8 @@ function ShipLoadout({ ship, commanderId }) {
           </div>
         )}
       </header>
-      {ship.hasLoadout && loadoutRequest.data && (
-        <>
+      {isShown && ship.hasLoadout && loadoutRequest.data && (
+        <div id="ship-loadout-body">
           <StatGrid>
             <StatCard label="Hull + modules" value={formatCredits((ship.hullValue ?? 0) + (ship.modulesValue ?? 0))} detail={`Hull ${formatCredits(ship.hullValue)}`} />
             <StatCard label="Rebuy" value={formatCredits(ship.rebuy)} />
@@ -360,7 +402,7 @@ function ShipLoadout({ ship, commanderId }) {
             </div>
             <ModuleDetails module={selected} />
           </div>
-        </>
+        </div>
       )}
     </div>
   );

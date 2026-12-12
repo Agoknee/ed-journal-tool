@@ -76,7 +76,8 @@ export const coreSchemaSql = `
   CREATE TABLE IF NOT EXISTS entry_dictionaries (
     id          INTEGER PRIMARY KEY,
     dictionary  BLOB NOT NULL,
-    created_at  TEXT NOT NULL
+    created_at  TEXT NOT NULL,
+    event       TEXT              -- the event type it's for; NULL for the one shared by every other
   );
 
   -- How many entries of each event type each journal file has (for the Journals page summary).
@@ -213,6 +214,18 @@ export const coreSchemaSql = `
     commodities       TEXT NOT NULL,         -- JSON: [{ commodity, name, stock, demand, buyPrice, sellPrice }]
     entry_id          INTEGER,               -- the journal entry it came with
     UNIQUE (carrier_id, source, taken_at)
+  );
+
+  -- Journal integers too big for a JavaScript number, in fields EDJT doesn't expect them in
+  -- (src/journals/large-integers.mjs), for the Journals page. Found again if emptied by a reset.
+  CREATE TABLE IF NOT EXISTS journal_large_integers (
+    event          TEXT NOT NULL,
+    field          TEXT NOT NULL,   -- its path in the entry, e.g. Jurisdictions[].FactionID
+    example_value  TEXT NOT NULL,   -- the first value seen, as written
+    first_seen     TEXT,            -- journal timestamps
+    last_seen      TEXT,
+    entry_count    INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (event, field)
   );
 
   -- Small key/value store for stat modules that need to remember state between entries.

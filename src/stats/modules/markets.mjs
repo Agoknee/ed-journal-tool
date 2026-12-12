@@ -14,7 +14,8 @@ export default defineStatModule({
   name: 'markets',
   title: 'Market Directory',
   description: 'Stations and carriers seen in journals, used to resolve market/carrier ids to names.',
-  version: 2,
+  // 3: system_address without a type (addresses past 2^53 as text: journal-json.mjs).
+  version: 3,
   events: [
     'Docked', 'Location', 'CarrierJump', 'Market', 'CarrierStats', 'CarrierBuy', 'CarrierNameChange',
     'CarrierLocation', 'SupercruiseDestinationDrop', 'FSSSignalDiscovered',
@@ -30,7 +31,7 @@ export default defineStatModule({
       station_name      TEXT,
       station_type      TEXT,
       star_system       TEXT,
-      system_address    INTEGER,
+      system_address,                    -- no type: past 2^53 it's text (parseEntryForStats)
       carrier_callsign  TEXT,
       carrier_name      TEXT,
       carrier_type      TEXT,

@@ -10,6 +10,12 @@ const LOADOUT = event('Loadout', {
   Rebuy: 500, MaxJumpRange: 9.5, CargoCapacity: 4, FuelCapacity: { Main: 2, Reserve: 0.3 }, UnladenMass: 30,
   Modules: [
     { Slot: 'SmallHardpoint1', Item: 'hpt_pulselaser_gimbal_small', On: true, Priority: 0, Health: 1, Value: 6600 },
+    // Came with the ship, so no names logged: a mount bought before names this one, and the rest
+    // are built in.
+    { Slot: 'SmallHardpoint2', Item: 'hpt_multicannon_turret_small', On: true, Priority: 0, Health: 1 },
+    { Slot: 'MediumHardpoint1', Item: 'hpt_pulselaserburst_turret_medium', On: true, Priority: 0, Health: 1 },
+    { Slot: 'TinyHardpoint1', Item: 'hpt_electroniccountermeasure_tiny', On: true, Priority: 0, Health: 1 },
+    { Slot: 'Hologram', Item: 'explorer_nx_holograma_01', On: true, Priority: 1, Health: 1 },
     { Slot: 'Armour', Item: 'sidewinder_armour_grade3', On: true, Priority: 1, Health: 1 },
     {
       Slot: 'FrameShiftDrive', Item: 'int_hyperdrive_size2_class5', On: true, Priority: 0, Health: 0.95, Value: 160000,
@@ -30,11 +36,13 @@ test('fleet: ships, loadouts, sales, suits, weapons, vehicles and export', async
     fixture.writeJournal([
       ...sessionStart(),
       event('ModuleBuy', { Slot: 'FrameShiftDrive', BuyItem: '$int_hyperdrive_size2_class5_name;', BuyItem_Localised: 'Frame Shift Drive', BuyPrice: 1, Ship: 'sidewinder', ShipID: 1 }, T(1)),
+      event('ModuleBuy', { Slot: 'SmallHardpoint2', BuyItem: '$hpt_multicannon_gimbal_medium_name;', BuyItem_Localised: 'Multi-Cannon', BuyPrice: 1, Ship: 'sidewinder', ShipID: 1 }, T(1)),
       LOADOUT,
       event('Docked', { StationName: 'Home', StationType: 'Coriolis', StarSystem: 'Sol', MarketID: 10 }, T(2)),
       event('StoredShips', {
         StationName: 'Home', MarketID: 10, StarSystem: 'Sol',
-        ShipsHere: [{ ShipID: 2, ShipType: 'cobramkiii', ShipType_Localised: 'Cobra Mk III', Name: 'Snake', Value: 300000, Hot: false }],
+        // Hot from before 4.5, which isn't kept (docs/decisions.md "Hot ships aren't tracked").
+        ShipsHere: [{ ShipID: 2, ShipType: 'cobramkiii', ShipType_Localised: 'Cobra Mk III', Name: 'Snake', Value: 300000, Hot: true }],
         ShipsRemote: [
           { ShipID: 3, ShipType: 'python', StarSystem: 'Lave', Value: 50000000, Hot: false },
           { ShipID: 4, ShipType: 'hauler', StarSystem: 'Lave', Value: 50000, InTransit: true, Hot: false },
@@ -43,8 +51,10 @@ test('fleet: ships, loadouts, sales, suits, weapons, vehicles and export', async
       event('ShipyardSell', { ShipType: 'python', SellShipID: 3, ShipPrice: 45000000, MarketID: 10 }, T(4)),
       event('StoredShips', { StationName: 'Home', MarketID: 10, StarSystem: 'Sol', ShipsHere: [{ ShipID: 2, ShipType: 'cobramkiii', Value: 300000, Hot: false }], ShipsRemote: [] }, T(5)),
       event('StoredModules', { MarketID: 10, StationName: 'Home', StarSystem: 'Sol', Items: [
-        { Name: '$int_cargorack_size4_class1_name;', Name_Localised: 'Cargo Rack', StorageSlot: 1, StarSystem: 'Sol', MarketID: 10, BuyPrice: 34000, Hot: false, EngineerModifications: 'CargoRack_IncreasedCapacity', Level: 5, Quality: 1 },
+        { Name: '$int_cargorack_size4_class1_name;', Name_Localised: 'Cargo Rack', StorageSlot: 1, StarSystem: 'Sol', MarketID: 10, BuyPrice: 34000, Hot: true, EngineerModifications: 'CargoRack_IncreasedCapacity', Level: 5, Quality: 1 },
         { Name: '$int_shieldgenerator_size3_class5_name;', StorageSlot: 2, InTransit: true, BuyPrice: 500000, Hot: false },
+        // The one name 4.5 logs without capitals.
+        { Name: '$hpt_fsddestabiliserminelauncher_fixed_large_name;', Name_Localised: 'FSD destabiliser', StorageSlot: 3, StarSystem: 'Sol', MarketID: 10, BuyPrice: 6099736 },
       ] }, T(5)),
       event('BuySuit', { Name: 'UtilitySuit_Class1', Name_Localised: 'Maverick Suit', Price: 150000, SuitID: 77, SuitMods: [] }, T(6)),
       event('BuySuit', { Name: 'TacticalSuit_Class1', Price: 150000, SuitID: 78, SuitMods: [] }, T(6)),
@@ -68,6 +78,8 @@ test('fleet: ships, loadouts, sales, suits, weapons, vehicles and export', async
     assert.equal(ship(1).name, 'Little One');
     assert.equal(ship(2).shipTypeName, 'Cobra Mk III');
     assert.equal(ship(2).location.starSystem, 'Sol');
+    assert.equal('isHot' in ship(2), false, 'hot isn’t tracked');
+    assert.equal(fleet.storedModules.items.some((storedModule) => 'isHot' in storedModule), false, 'nor for stored modules');
 
     assert.equal(ship(1).modules, undefined, 'the ship list leaves loadouts out');
     assert.equal(ship(1).hasLoadout, true);
@@ -78,6 +90,11 @@ test('fleet: ships, loadouts, sales, suits, weapons, vehicles and export', async
     assert.equal((await fixture.get(`/api/stats/fleet/ship?commander=${commanderId}&ship=2`)).body.modules, null, 'an unflown ship has no loadout');
     const modules = Object.fromEntries(loadout.modules.map((module) => [module.slotKey, module]));
     assert.equal(modules.PaintJob, undefined, 'cosmetic slots are left out');
+    assert.equal(modules.Hologram, undefined, 'the Caspian Explorer’s hologram is cosmetic');
+    assert.equal(modules.SmallHardpoint2.name, 'Multi-Cannon', 'named by another mount and size');
+    assert.equal(modules.SmallHardpoint2.mount, 'Turreted');
+    assert.equal(modules.MediumHardpoint1.name, 'Burst Laser');
+    assert.equal(modules.TinyHardpoint1.name, 'Electronic Countermeasure');
     assert.equal(modules.Armour.name, 'Military Grade Composite');
     assert.equal(modules.SmallHardpoint1.mount, 'Gimballed');
     assert.equal(modules.SmallHardpoint1.hardpointSize, 1);
@@ -111,7 +128,7 @@ test('fleet: ships, loadouts, sales, suits, weapons, vehicles and export', async
 
     assert.equal(fleet.storedModules.updatedAt, T(5));
     assert.deepEqual(fleet.storedModules.items.map((item) => [item.name, item.rating, item.engineering?.blueprintName ?? null, item.inTransit]),
-      [['Cargo Rack', '4E', 'Increased Capacity', false], ['Shieldgenerator', '3A', null, true]]);
+      [['Cargo Rack', '4E', 'Increased Capacity', false], ['Shieldgenerator', '3A', null, true], ['FSD Destabiliser', null, null, false]]);
 
     // The current ship's value is its loadout's (flown after it was last listed at a shipyard).
     assert.equal(ship(1).value, 10000);
@@ -121,7 +138,7 @@ test('fleet: ships, loadouts, sales, suits, weapons, vehicles and export', async
     const { commanders, combined } = (await fixture.get(`/api/stats/commanders?commander=${commanderId}`)).body;
     assert.deepEqual(
       { shipCount: commanders[0].summary.shipCount, fleetValue: commanders[0].summary.fleetValue, storedModuleCount: commanders[0].summary.storedModuleCount },
-      { shipCount: 2, fleetValue: 310000, storedModuleCount: 2 },
+      { shipCount: 2, fleetValue: 310000, storedModuleCount: 3 },
     );
     assert.deepEqual(commanders[0].summary.currentShip, { shipId: 1, shipTypeName: 'Sidewinder', name: 'Little One', ident: 'AB-01', cargoCapacity: 4, loadoutAt: T(1) });
     assert.equal(combined.shipCount, 2);
