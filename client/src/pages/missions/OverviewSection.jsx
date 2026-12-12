@@ -17,7 +17,6 @@ const PERIOD_OPTIONS = [
 export function OverviewSection({ commanderFilter }) {
   const [period, setPeriod] = useState('30d');
   const summaryRequest = useApi('/api/stats/missions/summary', { commander: commanderFilter, period });
-  const periodLabel = PERIOD_OPTIONS.find((option) => option.value === period).label;
 
   return (
     <Section
@@ -42,7 +41,7 @@ export function OverviewSection({ commanderFilter }) {
                 <StatCard label="Next expiry" value={open.nextExpiry ? formatRelativeTime(open.nextExpiry) : '—'}
                   detail={open.nextExpiry ? formatDateTime(open.nextExpiry) : null} />
                 <StatCard label="Earned" value={formatCredits(totals.earned)} tone="accent"
-                  detail={`${formatNumber(totals.completed)} completed · ${periodLabel}`} />
+                  detail={`${formatNumber(totals.completed)} completed`} />
                 <StatCard label="Accepted" value={formatNumber(totals.accepted)}
                   detail={finished ? `${Math.round((totals.completed / finished) * 100)}% success` : null} />
                 <StatCard label="Failed / Abandoned" value={`${formatNumber(totals.failed)} / ${formatNumber(totals.abandoned)}`}

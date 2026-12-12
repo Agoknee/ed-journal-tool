@@ -752,7 +752,7 @@ The overview shows the missions open right now, and how the missions accepted in
 
 The tiles show:
 
-- **Open missions,** and how many are ready to turn in (marked **Turn In** or **Filled**; see [Mining & Cargo](#mining--cargo))
+- **Open missions,** and how many are ready to turn in (marked **Filled**)
 - **Open value:** what the open missions pay, and how much of that comes from wing missions, which can be shared with your wing
 - **Next expiry:** when the next open mission expires
 - **Earned:** what completed missions paid in the period, and how many were completed
@@ -805,10 +805,10 @@ The badges at the top right show the state of your shields (**Shields up** or **
 
 The figures underneath are:
 
-- **Kills / hour:** this session's kill rate, from the kills of the stack's target faction. Kills of other factions are shown as "(+2 other)", because they don't count toward the stack.
+- **Kills / hour:** this session's kill rate, counting every kill, as ED AFK Monitor does. When some were of other factions, the note says how many were for the stack, as in "120 kills (118 for the stack)". Hover over it to see the rate for the stack's target faction alone.
 - **Scans / hour:** how often pirates scan your cargo. Repeat scans by the same pirate count once.
-- **Since last kill:** the time since your last kill (or since the session started, before the first kill)
-- **Time to finish:** how long the stack's remaining kills will take at this session's kill rate, and the time it'll be done. Kills made by your wingmates aren't in your journal, so the stack may finish sooner. It shows **Done** once every kill is made.
+- **Since last kill:** the time since your last kill of any faction (or since the session started, before the first kill). Hover over it to see the time since your last kill of the stack's target faction.
+- **Time to finish:** how long the stack's remaining kills will take at this session's kill rate for the target faction, and the time it'll be done. Kills made by your wingmates aren't in your journal, so the stack may finish sooner. It shows **Done** once every kill is made.
 - **Fuel:** your fuel level, in percent and tonnes, and how long it'll last. EDJT works out how fast you're burning fuel from the fuel transfers between your tanks during the session. On the computer running the game, the level comes from the game's live status file, so it's up to the second. Otherwise, the journal reports fuel every few minutes.
 - **Hull:** your ship's hull, and your fighter's hull while it's deployed. The game only writes hull damage to the journal as it falls past 80%, 60%, 40%, and 20%, so this is the last level it reported. After repair limpets fix your hull, the hull is unknown until it takes damage again, since limpets don't report how much they repaired.
 
@@ -834,7 +834,7 @@ The warning levels follow [Pab's AFK Monitor](https://github.com/PsiPab/ED-AFK-M
 
 Open mining missions, with what's been delivered and what's in your hold now. Tick **Include Delivery and Source Missions** to include missions that ask you to deliver or find other commodities too.
 
-A mission is **Filled** once everything it asks for has been delivered. The game doesn't send you back to the mission giver as it does for a massacre stack, so the mission just waits until you hand it in at the station you took it from. Until then, EDJT marks it **Filled**, in green like **Turn In**.
+A mission is **Filled** once everything it asks for has been delivered. The game doesn't send you back to the mission giver as it does for a massacre stack, so the mission just waits until you hand it in at the station you took it from. Until then, EDJT marks it **Filled**, in green, as it does a massacre mission whose kills are done.
 
 The tiles at the top sum up the missions shown, like a [massacre stack's](#massacre-stacks):
 
@@ -859,7 +859,7 @@ The first table has a row for each commodity (and commander), with:
 
 Commodities with every mission filled go to the bottom of the table, faded. When your cargo had to be worked out from journal events (see [Inventory](#inventory)), the hold and still-needed amounts are marked with ≈.
 
-The **Missions** table lists each mission with its type, commodity, progress, faction (a wing icon marks a wing mission), where to deliver it, reward, status, and expiry. The status is **Active** (blue) while there's more to deliver, then **Filled** (green) until it's handed in, or **Turn In** (green) when the game has sent you back to the mission giver.
+The **Missions** table lists each mission with its type, commodity, progress, faction (a wing icon marks a wing mission), where to deliver it, reward, status, and expiry. The status is **Active** (blue) while there's more to deliver, then **Filled** (green) until it's handed in, whether everything's been delivered or the game has sent you back to the mission giver.
 
 ![Mining and delivery missions](images/cargo-missions.png)
 
