@@ -221,6 +221,8 @@ Many values show more when you hover over them (or long-press them on a touch sc
 
 Pages refresh by themselves as new journal entries come in, so there's no need to reload them. If EDJT stops or restarts, the dashboard keeps showing what it had, and catches up by itself as soon as EDJT is back.
 
+If the page does reload, it scrolls back to where you were once its sections have filled in. Phones do this on their own: Safari on an iPhone, for one, reloads a tab you return to after a while in another app. Scrolling or tapping while it loads leaves you where you are.
+
 ### Banners
 
 Banners across the top of the page tell you when something is happening or needs your attention:
