@@ -3,13 +3,15 @@
  * dashboard's SQL tool can read every table, and deleting journals.db to start afresh shouldn't
  * lose them).
  *
- * Three kinds:
+ * Four kinds:
  * - Settings people change on the Settings page, defined in SETTING_DEFINITIONS (a default and a
  *   check for each). These are what GET /api/settings returns and PATCH /api/settings changes.
  * - The app's own: the password hash and the key session cookies are signed with (see
  *   server/auth.mjs). These never leave the server.
  * - Reporting to EDDN, Inara and EDSM (getReporting), with its own routes; API keys in it are
  *   encrypted and never sent to the dashboard.
+ * - How to start ED AFK Monitor (getAfkMonitor), with its own routes, changed only over a secure
+ *   connection.
  *
  * The file is rewritten whole on each change (written beside it and renamed over it, so it's never
  * half-written), readable only by the user on Linux and macOS.
@@ -41,13 +43,13 @@ export class SettingsStore {
   constructor({ filePath = settingsFilePath, definitions = SETTING_DEFINITIONS } = {}) {
     this.filePath = filePath;
     this.definitions = definitions;
-    this.data = { settings: {}, internal: {}, reporting: {} };
+    this.data = { settings: {}, internal: {}, reporting: {}, afkMonitor: {} };
     /** @type {((changedKeys: string[], settings: Record<string, unknown>) => void)[]} */
     this.changeListeners = [];
     if (existsSync(filePath)) {
       try {
         const stored = JSON.parse(readFileSync(filePath, 'utf8'));
-        this.data = { settings: stored.settings ?? {}, internal: stored.internal ?? {}, reporting: stored.reporting ?? {} };
+        this.data = { settings: stored.settings ?? {}, internal: stored.internal ?? {}, reporting: stored.reporting ?? {}, afkMonitor: stored.afkMonitor ?? {} };
       } catch (error) {
         // Not overwritten until something changes, so it can still be fixed by hand.
         logger.error(`Couldn't read the settings in "${filePath}" (${error.message}); using the defaults.`);
@@ -115,6 +117,22 @@ export class SettingsStore {
   /** Replaces the reporting settings (see getReporting). */
   setReporting(reporting) {
     this.data.reporting = reporting;
+    this.save();
+  }
+
+  /**
+   * How to start ED AFK Monitor (afk-monitor/afk-monitor-launcher.mjs): the folder to run it in,
+   * the command, and whether it gets a window of its own. Kept apart from the Settings page's
+   * settings, which any logged-in device can change: the command is a program EDJT runs, so it's
+   * only changed over a secure connection, with the password from another device.
+   */
+  getAfkMonitor() {
+    return this.data.afkMonitor;
+  }
+
+  /** Replaces the AFK Monitor settings (see getAfkMonitor). */
+  setAfkMonitor(afkMonitor) {
+    this.data.afkMonitor = afkMonitor;
     this.save();
   }
 

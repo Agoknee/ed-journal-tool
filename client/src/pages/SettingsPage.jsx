@@ -5,6 +5,7 @@ import CopyableText from '../components/CopyableText.jsx';
 import { Badge, KeyValueList, Section, StatCard, StatGrid } from '../components/ui.jsx';
 import { formatBytes, formatDateTime, formatNumber } from '../format.js';
 import { useApi } from '../hooks/use-api.js';
+import AfkMonitorSection, { AFK_MONITOR_SETTINGS_HREF } from './settings/AfkMonitorSection.jsx';
 import ReportingSection from './settings/ReportingSection.jsx';
 import SqlQuerySection from './settings/SqlQuerySection.jsx';
 import StatModulesSection from './settings/StatModulesSection.jsx';
@@ -37,8 +38,9 @@ export default function SettingsPage() {
     };
   }, [loadCount]);
 
-  // "#/settings/reporting" (the reporting banner links there): scroll to Reporting once the
-  // sections are there, and each time the link is followed again.
+  // "#/settings/<section>" (the reporting banner links to "#/settings/reporting", the combat
+  // panel to "#/settings/afk-monitor"): scroll to that section once the sections are there, and
+  // each time the link is followed again.
   const [linkCount, setLinkCount] = useState(0);
   useEffect(() => {
     const handleHashChange = () => setLinkCount((count) => count + 1);
@@ -47,8 +49,11 @@ export default function SettingsPage() {
   }, []);
   const isLoaded = state !== null;
   useEffect(() => {
-    if (!isLoaded || window.location.hash !== REPORTING_SETTINGS_HREF) return;
-    document.getElementById(REPORTING_SETTINGS_ELEMENT_ID)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (!isLoaded) return;
+    const elementId = window.location.hash === REPORTING_SETTINGS_HREF
+      ? REPORTING_SETTINGS_ELEMENT_ID
+      : window.location.hash === AFK_MONITOR_SETTINGS_HREF ? 'settings-afk-monitor' : null;
+    if (elementId) document.getElementById(elementId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, [isLoaded, linkCount]);
 
   if (loadError) return <div className="notice notice-error">{loadError}</div>;
@@ -58,6 +63,7 @@ export default function SettingsPage() {
       <PasswordSection hasPassword={state.hasPassword} isLocal={state.isLocal} isSecure={state.isSecure} onChanged={() => setLoadCount((count) => count + 1)} />
       <UpdatesSection checkForUpdates={state.settings.checkForUpdates} onChanged={() => setLoadCount((count) => count + 1)} />
       <ReportingSection />
+      <AfkMonitorSection hasPassword={state.hasPassword} />
       <DatabaseSection needsPassword={state.hasPassword && !state.isLocal} isSecure={state.isSecure} />
       <SqlQuerySection />
       <StatModulesSection />

@@ -1,6 +1,7 @@
 import { Badge } from '../../components/ui.jsx';
 import { formatDateTime, formatNumber, formatRelativeTime } from '../../format.js';
 import { useNow } from '../../hooks/use-now.js';
+import { AfkMonitorControl } from './AfkMonitorControl.jsx';
 
 // Warning levels, as in ED AFK Monitor: no kill for 20 minutes, fuel under 20% (10% critical).
 // Hull warns once the game reports it under 40% (20% critical).
@@ -102,6 +103,7 @@ export function CombatSessionPanel({ combat, shipStatus, targetFaction, killsRem
         </span>
         <span className="combat-panel-badges">
           {badges.map((badge) => <Badge key={badge.label} tone={badge.tone} title={badge.title}>{badge.label}</Badge>)}
+          <AfkMonitorControl commanderId={combat.commanderId} />
         </span>
       </div>
 

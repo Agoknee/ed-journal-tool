@@ -20,7 +20,8 @@ import MissionsPage from './pages/MissionsPage.jsx';
 import SettingsPage from './pages/SettingsPage.jsx';
 
 // Sub-sections are listed under the active page in the sidebar. Each scrolls to the element with
-// its targetId, or to the top of the page when there's none.
+// its targetId, or to the top of the page when there's none. Every section a page has gets an
+// entry here, in page order: a new section isn't finished until it's listed.
 const PAGES = [
   {
     id: 'commanders',
@@ -127,6 +128,7 @@ const PAGES = [
     { label: 'Password' },
     { label: 'Updates', targetId: 'settings-updates' },
     { label: 'Reporting', targetId: 'settings-reporting' },
+    { label: 'AFK Monitor', targetId: 'settings-afk-monitor' },
     { label: 'Database', targetId: 'settings-database' },
     { label: 'SQL Query', targetId: 'settings-sql' },
     { label: 'Stat Modules', targetId: 'settings-stat-modules' },
