@@ -319,6 +319,9 @@ button.last-tick:hover { border-color: var(--color-border); }
 .settings-form .afk-monitor-path input { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: 0.85rem; }
 .afk-monitor-form p { margin: 0; }
 .afk-monitor-form p code { white-space: nowrap; }
+/* Settings → Database → Record chat messages: laid out as the AFK Monitor form, with room before the buttons below it. */
+.settings-form.chat-recording-setting { max-width: 640px; margin-bottom: 12px; }
+.chat-recording-setting p { margin: 0; }
 /* A hidden AFK Monitor's console (components/TerminalView.jsx): its own fixed size, scrolled
    sideways on a screen too narrow even for the smallest font. */
 .terminal-view { max-width: 100%; overflow-x: auto; padding: 8px; border-radius: 6px; background: #0c0e12; }

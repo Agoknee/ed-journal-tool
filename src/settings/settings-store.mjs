@@ -32,6 +32,9 @@ export const settingsFilePath = path.join(dataDirectoryPath, 'settings.json');
 export const SETTING_DEFINITIONS = {
   // Whether to check GitHub hourly for a newer release (github/update-check.mjs).
   checkForUpdates: { default: true, validate: (value) => (typeof value === 'boolean' ? null : 'Must be true or false.') },
+  // Whether chat (ReceiveText, SendText) is stored and shown (journals/chat-recording.mjs). Off
+  // removes the chat already stored. --no-chat turns it off too.
+  recordChat: { default: true, validate: (value) => (typeof value === 'boolean' ? null : 'Must be true or false.') },
 };
 
 export class SettingsStore {

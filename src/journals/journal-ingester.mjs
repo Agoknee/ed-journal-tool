@@ -5,6 +5,7 @@ import { runInTransaction } from '../database/database.mjs';
 import { getEntryCodec } from '../database/entry-compression.mjs';
 import { logger } from '../logger.mjs';
 import { createCarrierSnapshotRecorder } from './carrier-snapshots.mjs';
+import { getChatRecording, isStoredWithoutChat } from './chat-recording.mjs';
 import { checkStoredEntryOrderOnce, isStoredOutOfOrder, noteLateJournal, restoreEntryOrderIfNeeded } from './entry-order.mjs';
 import { compareJournalFileNames, getJournalSortKey, isJournalFileName, isLegacyGameVersion } from './journal-files.mjs';
 import { readJournalLines } from './journal-reader.mjs';
@@ -207,11 +208,9 @@ export class JournalIngester {
       return { newEntryCount: 0, needsRetry: false, requiresStatsRebuild: true };
     }
 
-    runInTransaction(this.database, () => {
-      this.storeEntries(fileRecord, commanderRecord.id, readResult);
-    });
+    const storedCount = runInTransaction(this.database, () => this.storeEntries(fileRecord, commanderRecord.id, readResult));
 
-    return { newEntryCount: readResult.parsedLines.length, needsRetry: readResult.isBlockedByBadLine };
+    return { newEntryCount: storedCount, needsRetry: readResult.isBlockedByBadLine };
   }
 
   /** Reads a whole file that has no commander yet, and assigns it if exactly one commander is found. */
@@ -240,6 +239,7 @@ export class JournalIngester {
 
     let originalFile = null;
     let wasMoved = false;
+    let storedCount = 0;
     runInTransaction(this.database, () => {
       const commanderId = this.upsertCommander(commanderIdentities[0]);
       // The same journal already read for this commander (one still in its folder first).
@@ -264,7 +264,7 @@ export class JournalIngester {
         return;
       }
       this.statements.updateFileStatus.run('ok', null, commanderId, fileRecord.id);
-      this.storeEntries({ ...fileRecord, bytes_read: 0, line_count: 0, entry_count: 0, skipped_line_count: 0 }, commanderId, readResult);
+      storedCount = this.storeEntries({ ...fileRecord, bytes_read: 0, line_count: 0, entry_count: 0, skipped_line_count: 0 }, commanderId, readResult);
     });
     if (wasMoved) {
       const isOtherFolder = originalFile.directory !== fileRecord.directory;
@@ -282,13 +282,21 @@ export class JournalIngester {
       noteLateJournal(this.database, this.statements.selectFileById.get(fileRecord.id).first_timestamp);
     }
 
-    return { newEntryCount: readResult.parsedLines.length, needsRetry: readResult.isBlockedByBadLine };
+    return { newEntryCount: storedCount, needsRetry: readResult.isBlockedByBadLine };
   }
 
+  /**
+   * Stores the lines read (without chat while chat recording is off; see chat-recording.mjs) and
+   * how far the file has been read.
+   * @returns {number} how many entries were stored
+   */
   storeEntries(fileRecord, commanderId, readResult) {
     const codec = getEntryCodec(this.database);
     const eventCounts = new Map();
-    for (const { lineNumber, journalEntry, rawLine } of readResult.parsedLines) {
+    const storedLines = getChatRecording(this.database).isRecorded
+      ? readResult.parsedLines
+      : readResult.parsedLines.filter(({ journalEntry }) => isStoredWithoutChat(journalEntry));
+    for (const { lineNumber, journalEntry, rawLine } of storedLines) {
       const { changes, lastInsertRowid } = this.statements.insertEntry.run(
         fileRecord.id,
         commanderId,
@@ -309,12 +317,13 @@ export class JournalIngester {
     }
     for (const [eventName, entryCount] of eventCounts) this.statements.addFileEventCount.run(fileRecord.id, eventName, entryCount);
 
+    // From every line read, chat or not (the times, the game version, whether it's closed).
     const fileDetails = summarizeFileDetails(readResult.parsedLines, fileRecord);
     this.statements.updateFileProgress.run({
       fileId: fileRecord.id,
       bytesRead: fileRecord.bytes_read + readResult.bytesConsumed,
       lineCount: fileRecord.line_count + readResult.linesConsumed,
-      entryCount: fileRecord.entry_count + readResult.parsedLines.length,
+      entryCount: fileRecord.entry_count + storedLines.length,
       skippedLineCount: fileRecord.skipped_line_count + readResult.skippedLineCount,
       ...fileDetails,
     });
@@ -322,6 +331,7 @@ export class JournalIngester {
     if (fileDetails.lastTimestamp) {
       this.statements.updateCommanderSeen.run(fileDetails.firstTimestamp, fileDetails.lastTimestamp, commanderId);
     }
+    return storedLines.length;
   }
 
   updateUnassignedFileDetails(fileId, readResult, fileDetails) {
