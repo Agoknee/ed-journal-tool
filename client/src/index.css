@@ -301,6 +301,27 @@ button.last-tick:hover { border-color: var(--color-border); }
 .table-settings-row { display: flex; gap: 8px; flex-wrap: wrap; }
 .table-settings-row select { flex: 1 1 140px; }
 .table-settings-footer { display: flex; justify-content: space-between; gap: 8px; margin-top: 20px; }
+
+/* The folder and file picker (components/PathPickerDialog.jsx), in the table settings' dialog. */
+.table-settings-dialog.path-picker-dialog { width: min(560px, calc(100vw - 32px)); }
+.path-picker-path { display: flex; gap: 6px; margin: 12px 0 8px; }
+.path-picker-path input { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: 0.85rem; }
+.path-picker-entries { height: min(360px, 50vh); margin: 0; padding: 4px; overflow-y: auto; list-style: none; border: 1px solid var(--color-border); border-radius: 6px; }
+.path-picker-entries[aria-busy='true'] { opacity: 0.6; }
+.path-picker-entries button { display: block; width: 100%; padding: 3px 8px; border: none; border-radius: 4px; background: none; color: var(--color-text); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.path-picker-entries button:hover { background: var(--color-accent-soft); }
+.path-picker-empty { padding: 6px 8px; }
+/* Settings → AFK Monitor: a path box with its Browse button. */
+/* Wide enough for a path; the notes wrap to the same width as the fields. Both classes, to win
+   over .settings-form's narrower width further down. */
+.settings-form.afk-monitor-form { max-width: 640px; }
+.afk-monitor-path { display: flex; gap: 6px; }
+.settings-form .afk-monitor-path input { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: 0.85rem; }
+.afk-monitor-form p { margin: 0; }
+.afk-monitor-form p code { white-space: nowrap; }
+/* A hidden AFK Monitor's console (components/TerminalView.jsx): its own fixed size, scrolled
+   sideways on a screen too narrow even for the smallest font. */
+.terminal-view { max-width: 100%; overflow-x: auto; padding: 8px; border-radius: 6px; background: #0c0e12; }
 .truncate { display: inline-block; max-width: 520px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
 .json-block { margin: 0; font-family: var(--font-mono); font-size: 0.8rem; white-space: pre-wrap; max-width: 760px; }
 

@@ -4,6 +4,7 @@ import express from 'express';
 import { appVersion } from '../cli.mjs';
 import { logger } from '../logger.mjs';
 import { createAuth, isLocalRequest } from './auth.mjs';
+import { createAfkMonitorRoutes } from './routes/afk-monitor-routes.mjs';
 import { createBgsAdjustmentRoutes } from './routes/bgs-adjustment-routes.mjs';
 import { createDatabaseRoutes } from './routes/database-routes.mjs';
 import { createEventRoutes } from './routes/event-routes.mjs';
@@ -32,8 +33,9 @@ import { createSqlRoutes } from './routes/sql-routes.mjs';
  * @param {import('../settings/settings-store.mjs').SettingsStore} options.settings  (with the password; see auth.mjs)
  * @param {{ busyReason: () => string | null, reset: (options: { keepCopy?: boolean }) => Promise<{ copy: object | null }> }} options.databaseReset  (see app.mjs)
  * @param {string[]} [options.trustedProxies]  reverse proxies whose X-Forwarded-* headers are believed (--trust-proxy)
+ * @param {import('../afk-monitor/afk-monitor-launcher.mjs').AfkMonitorLauncher} [options.afkMonitorLauncher]  starting ED AFK Monitor
  */
-export function createServer({ database, databasePath, statsEngine, journalMonitor, clockMonitor, updateMonitor, reporter, statusMonitor, eventHub, journalDirectories, journalSearch, compression, inaraAssetDirectory, settings, databaseReset, trustedProxies }) {
+export function createServer({ database, databasePath, statsEngine, journalMonitor, clockMonitor, updateMonitor, reporter, statusMonitor, eventHub, journalDirectories, journalSearch, compression, inaraAssetDirectory, settings, databaseReset, trustedProxies, afkMonitorLauncher }) {
   const app = express();
   app.disable('x-powered-by');
   // Only from these does request.secure follow X-Forwarded-Proto (HTTPS at the proxy), and
@@ -108,6 +110,7 @@ export function createServer({ database, databasePath, statsEngine, journalMonit
   apiRouter.use('/bgs-adjustments', createBgsAdjustmentRoutes(database, eventHub));
   apiRouter.use('/', createHaulingProjectRoutes(database, eventHub));
   if (reporter) apiRouter.use('/reporting', createReportingRoutes({ reporter }));
+  if (afkMonitorLauncher) apiRouter.use('/afk-monitor', createAfkMonitorRoutes({ launcher: afkMonitorLauncher, checkCurrentPassword: auth.checkCurrentPassword }));
 
   // GET /api/stats -> registered stat modules
   apiRouter.get('/stats', (request, response) => {

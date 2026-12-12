@@ -2,6 +2,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { AfkMonitorLauncher } from './afk-monitor/afk-monitor-launcher.mjs';
 import { ensureInaraAssets } from './assets/inara-assets.mjs';
 import { appVersion, parseCommandLineOptions, projectRootPath } from './cli.mjs';
 import { TickMonitor } from './bgs-ticks.mjs';
@@ -118,6 +119,9 @@ export async function startApp() {
     endpoints: reportingEndpoints({ useMocks: options.mockReporting }),
   });
   const mockReportingServers = options.mockReporting ? await startMockReporting() : null;
+  // Starting ED AFK Monitor from the combat panel. The development server has it write its Discord
+  // messages to its console (-t) rather than send them, as with reporting.
+  const afkMonitorLauncher = new AfkMonitorLauncher({ settings, database, eventHub, isTestMode: options.mockReporting });
   const databaseReset = createDatabaseReset({ database, databasePath, statsEngine, journalMonitor, statusMonitor, eventHub, compression, reporter });
 
   const app = createServer({
@@ -137,6 +141,7 @@ export async function startApp() {
     settings,
     databaseReset,
     trustedProxies: options.trustProxy,
+    afkMonitorLauncher,
   });
 
   const httpServer = http.createServer(app);
@@ -164,6 +169,7 @@ export async function startApp() {
     clearInterval(missingFolderTimer);
     await journalMonitor.stop();
     await reporter.stop();
+    await afkMonitorLauncher.stopHidden();
     await mockReportingServers?.close();
     clockMonitor.stop();
     updateMonitor.stop();

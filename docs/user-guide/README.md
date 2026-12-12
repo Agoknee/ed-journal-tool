@@ -18,7 +18,7 @@ EDJT only ever *reads* your journal files. It never changes them.
 - [Hauling](#hauling): colonisation builds, Booze Cruises, trade orders, and projects of your own
 - [Combat](#combat)
 - [Chat](#chat)
-- [Settings](#settings): password, updates, reporting to EDDN, Inara, and EDSM, database, SQL, and stat modules
+- [Settings](#settings): password, updates, reporting to EDDN, Inara, and EDSM, AFK Monitor, database, SQL, and stat modules
 - [Journals](#journals)
 - [Using EDJT from Your Phone or Another Computer](#using-edjt-from-your-phone-or-another-computer)
 - [Where Your Data Is Kept](#where-your-data-is-kept)
@@ -828,6 +828,17 @@ The figures themselves turn amber or red when:
 
 The warning levels follow [Pab's AFK Monitor](https://github.com/PsiPab/ED-AFK-Monitor).
 
+#### Starting AFK Monitor
+
+Once AFK Monitor is set up under [Settings → AFK Monitor](#afk-monitor), the **AFK Monitor** button after the badges starts it for that commander's journal. (Until then, it says **Set up…** and links there.) EDJT tells AFK Monitor which journal to watch, so with two game clients running, each commander's monitor watches the right one. The button's light and the word after its name show the state:
+
+- **Start** (light off): none is watching this journal. Click to start one.
+- **Starting…** (amber light, blinking): it's just been started.
+- **On** (green light): one is watching it, whether EDJT started it or you did yourself (as long as it was given the journal with `-s`). Click for **Stop** and, if EDJT runs it hidden, **Show Console**, which shows its screen as it would appear in a terminal. **Open in New Window** there moves the console to a window of its own (a tab on a phone), to keep beside the game; it carries on with the next one if AFK Monitor is started again.
+- **Ended** (amber light): the one EDJT ran hidden stopped by itself. Click for **Show Console** (it may say why) and **Start Again**.
+
+EDJT won't start a second monitor for a journal that already has one.
+
 ![The live combat panel on a massacre stack](images/combat-panel.png)
 
 ### Mining & Cargo
@@ -1153,6 +1164,16 @@ How sending works:
 ![Reporting](images/settings-reporting.png)
 
 The main [README](../../README.md#how-it-works) lists exactly what's sent to each service.
+
+### AFK Monitor
+
+Sets up the button on the [live combat panel](#starting-afk-monitor) that starts [Pab's AFK Monitor](https://github.com/PsiPab/ED-AFK-Monitor) for a commander's journal. AFK Monitor itself is a separate download (its standalone EXE, or its Python version).
+
+- **Run in:** the folder AFK Monitor is in. **Browse…** opens a picker for the folders on the computer running EDJT, or type or paste the path.
+- **Command:** the program, such as `afk_monitor.exe` (or `py afk_monitor.py` for the Python version), and any options of your own after it, such as `-p` and a profile name. **Browse…** picks the program, and fills in **Run in** too if it's empty. Leave out `-j`, `-s`, and `-f`: EDJT adds the journal itself (`-j` with its folder and `-s` with the file). Clear the command to stop offering AFK Monitor.
+- **Window Mode** (Windows only): on, AFK Monitor opens in a terminal window of its own on the PC running EDJT, just as if you'd started it, and it keeps running if EDJT stops. Off (the default), it runs hidden, and the combat panel's **Show Console** shows its screen on any device. A hidden monitor stops when EDJT does.
+
+This section only works on the computer running EDJT, or over HTTPS, since it names a program for EDJT to run. From another device it also asks for the password. Starting and stopping AFK Monitor from the combat panel works from any device that's logged in.
 
 ### Database
 
