@@ -50,9 +50,13 @@ export default function SettingsPage() {
   const isLoaded = state !== null;
   useEffect(() => {
     if (!isLoaded) return;
-    const elementId = window.location.hash === REPORTING_SETTINGS_HREF
-      ? REPORTING_SETTINGS_ELEMENT_ID
-      : window.location.hash === AFK_MONITOR_SETTINGS_HREF ? 'settings-afk-monitor' : null;
+    const elementIdsByHref = {
+      [REPORTING_SETTINGS_HREF]: REPORTING_SETTINGS_ELEMENT_ID,
+      [AFK_MONITOR_SETTINGS_HREF]: 'settings-afk-monitor',
+      // From the Chat page, opened while chat recording is off.
+      '#/settings/chat': 'settings-chat',
+    };
+    const elementId = elementIdsByHref[window.location.hash] ?? null;
     if (elementId) document.getElementById(elementId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, [isLoaded, linkCount]);
 
@@ -64,7 +68,12 @@ export default function SettingsPage() {
       <UpdatesSection checkForUpdates={state.settings.checkForUpdates} onChanged={() => setLoadCount((count) => count + 1)} />
       <ReportingSection />
       <AfkMonitorSection hasPassword={state.hasPassword} />
-      <DatabaseSection needsPassword={state.hasPassword && !state.isLocal} isSecure={state.isSecure} />
+      <DatabaseSection
+        needsPassword={state.hasPassword && !state.isLocal}
+        isSecure={state.isSecure}
+        recordChat={state.settings.recordChat}
+        onSettingsChanged={() => setLoadCount((count) => count + 1)}
+      />
       <SqlQuerySection />
       <StatModulesSection />
     </>
@@ -72,9 +81,14 @@ export default function SettingsPage() {
 }
 
 const DATABASE_REFRESH_MS = 30 * 1000;
+/** Below this much free space inside the file, shrinking it isn't offered (the server's automatic threshold too). */
+const SHRINK_WORTHWHILE_BYTES = 50 * 1024 * 1024;
 
-/** The database: its size on disk and what it holds, a link to the journals, and resetting it. */
-function DatabaseSection({ needsPassword, isSecure }) {
+/**
+ * The database: its size on disk and what it holds, whether chat is recorded, a link to the
+ * journals, shrinking the file, and resetting it.
+ */
+function DatabaseSection({ needsPassword, isSecure, recordChat, onSettingsChanged }) {
   // Fetched again every 30 seconds while this page is open (and the browser tab showing), so the
   // disk's free space stays current while the game is closed; more often as journals change.
   const [refreshCount, setRefreshCount] = useState(0);
@@ -87,6 +101,22 @@ function DatabaseSection({ needsPassword, isSecure }) {
   const databaseRequest = useApi('/api/database', { refresh: refreshCount || undefined }, ['journals', 'scan', 'stats']);
   const database = databaseRequest.data;
   const [isResetOpen, setIsResetOpen] = useState(false);
+  const [isShrinking, setIsShrinking] = useState(false);
+  const [shrinkMessage, setShrinkMessage] = useState(null);
+
+  async function shrink() {
+    setIsShrinking(true);
+    setShrinkMessage(null);
+    try {
+      const { beforeBytes, afterBytes } = await postJson('/api/database/shrink');
+      setShrinkMessage({ text: `The database file went from ${formatBytes(beforeBytes)} to ${formatBytes(afterBytes)}.` });
+      setRefreshCount((count) => count + 1);
+    } catch (shrinkError) {
+      setShrinkMessage({ text: shrinkError.message, isError: true });
+    } finally {
+      setIsShrinking(false);
+    }
+  }
 
   return (
     <Section
@@ -137,13 +167,19 @@ function DatabaseSection({ needsPassword, isSecure }) {
             )}
           </StatGrid>
           <p className="muted small settings-path">
-            <CopyableText copyText={database.path}>{database.path}</CopyableText>
+            Database Path: <CopyableText copyText={database.path}>{database.path}</CopyableText>
           </p>
+          <ChatRecordingSetting recordChat={recordChat} onChanged={onSettingsChanged} />
           <div className="settings-actions">
             <a className="button" href="#/journals">Journal Details</a>
+            {database.sizeOnDisk.freeBytes >= SHRINK_WORTHWHILE_BYTES && (
+              <button type="button" disabled={isShrinking} onClick={shrink}>{isShrinking ? 'Shrinking…' : 'Shrink Database File'}</button>
+            )}
             {/* Resetting sends the password, so the server only allows it over a secure connection. */}
             {!isResetOpen && isSecure && <button type="button" className="button-danger" onClick={() => setIsResetOpen(true)}>Reset Database…</button>}
           </div>
+          {isShrinking && <p className="muted small">Rewriting the database file without its free space. EDJT does nothing else meanwhile, which can take a minute or two for a large database.</p>}
+          {shrinkMessage && <div className={shrinkMessage.isError ? 'notice notice-error' : 'notice notice-info'}>{shrinkMessage.text}</div>}
           {!isSecure && <p className="muted small">The database can only be reset on the computer running EDJT, or over HTTPS.</p>}
           {isResetOpen && <ResetDatabase database={database} needsPassword={needsPassword} onClose={() => setIsResetOpen(false)} />}
         </>
@@ -314,6 +350,74 @@ function UpdatesSection({ checkForUpdates, onChanged }) {
         {error && <div className="notice notice-error">{error}</div>}
       </div>
     </Section>
+  );
+}
+
+/**
+ * Recording chat (the recordChat setting), in the Database section since it's about what's stored.
+ * Turning it off removes the chat already stored, so it asks first; turned back on, chat is
+ * recorded from then on.
+ */
+function ChatRecordingSetting({ recordChat, onChanged }) {
+  const statusRequest = useApi('/api/status', {}, ['chat']);
+  const removal = statusRequest.data?.chat?.removal;
+  // The live state, so a change made elsewhere (another device, --no-chat) shows without reloading.
+  const isRecorded = statusRequest.data?.chat?.isRecorded ?? recordChat;
+  const [isConfirmingOff, setIsConfirmingOff] = useState(false);
+  const [error, setError] = useState(null);
+  const [isSaving, setIsSaving] = useState(false);
+
+  async function setRecordChat(isOn) {
+    setIsSaving(true);
+    setError(null);
+    try {
+      await fetchJson('/api/settings', { method: 'PATCH', body: { recordChat: isOn } });
+      setIsConfirmingOff(false);
+      await onChanged();
+    } catch (saveError) {
+      setError(saveError.message);
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  return (
+    // The Chat page links here (#/settings/chat) while chat recording is off.
+    <div id="settings-chat" className="settings-form chat-recording-setting">
+      <label className="checkbox-label">
+        <input
+          type="checkbox"
+          checked={isRecorded}
+          disabled={isSaving || isConfirmingOff}
+          onChange={(changeEvent) => (changeEvent.target.checked ? setRecordChat(true) : setIsConfirmingOff(true))}
+        />
+        Record chat messages
+      </label>
+      <p className="muted small">
+        Messages from other players and NPCs, and those you sent, for the Chat page. After long combat sessions, NPC chatter can be most of
+        the database; with this off, chat isn’t kept.
+      </p>
+      {isConfirmingOff && (
+        <div className="notice notice-warning">
+          Turning chat recording off removes all the chat stored so far, and the Chat page goes from the sidebar. Pirate cargo scans
+          are kept, for the combat stats. Turned back on, chat is recorded from then on: what was removed only comes back by resetting
+          the database, and only from journals still in your journal folder.
+          <div className="settings-actions">
+            <button type="button" className="button-danger" disabled={isSaving} onClick={() => setRecordChat(false)}>
+              {isSaving ? 'Turning Off…' : 'Turn Off and Remove Chat'}
+            </button>
+            <button type="button" disabled={isSaving} onClick={() => setIsConfirmingOff(false)}>Cancel</button>
+          </div>
+        </div>
+      )}
+      {!isRecorded && !removal?.isRemoving && (
+        <p className="muted small">The space removed chat took is given back the next time EDJT starts, or now with Shrink Database File.</p>
+      )}
+      {removal?.isRemoving && (
+        <p className="muted small">Removing stored chat: {formatNumber(removal.removedCount)} of {formatNumber(removal.totalCount)} ({removal.percent}%).</p>
+      )}
+      {error && <div className="notice notice-error">{error}</div>}
+    </div>
   );
 }
 

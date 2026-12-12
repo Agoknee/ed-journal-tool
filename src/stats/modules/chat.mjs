@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { getChatRecording } from '../../journals/chat-recording.mjs';
 import { defineStatModule } from '../define-stat-module.mjs';
 import { SqlFilter, addStandardFilters, getOrderByClause, getPagination, runPaginatedQuery } from '../query-helpers.mjs';
 
@@ -50,6 +51,9 @@ export default defineStatModule({
     `);
 
     return ({ id: entryId, commanderId, event, timestamp, data }) => {
+      // Off: nothing is recorded. Turned back on: only chat from then on (see chat-recording.mjs).
+      const chatRecording = getChatRecording(database);
+      if (!chatRecording.isRecorded || entryId <= chatRecording.recordedFromEntryId) return;
       const rawMessage = data.Message ?? '';
       if (SKIPPED_MESSAGE_PREFIXES.some((prefix) => rawMessage.startsWith(prefix))) return;
       const message = data.Message_Localised ?? cleanGameToken(rawMessage);

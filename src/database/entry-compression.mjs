@@ -215,7 +215,7 @@ export async function compactJournalEntries(database, { minTrainingEntryCount = 
     await new Promise((resolve) => setImmediate(resolve));
   }
 
-  if (result.compressedCount >= VACUUM_AFTER_COMPRESSED_COUNT) writeStorageState(database, VACUUM_DUE_KEY, 1);
+  if (result.compressedCount >= VACUUM_AFTER_COMPRESSED_COUNT) markVacuumDue(database);
   if (result.compressedCount > 0) {
     logger.info(`Compressed ${result.compressedCount.toLocaleString()} journal entries.`);
   }
@@ -256,10 +256,22 @@ function buildDictionary(database, codec, maxEntryId) {
 }
 
 /**
+ * Notes that much of the database was rewritten or removed, so the file is shrunk (vacuumIfDue)
+ * on the next start even if the free space left is below its share.
+ * @param {import('node:sqlite').DatabaseSync} database
+ */
+export function markVacuumDue(database) {
+  writeStorageState(database, VACUUM_DUE_KEY, 1);
+}
+
+/**
  * Rewrites the database file when compaction has rewritten many entries, or much of the file is
  * free pages. SQLite reuses the space freed by smaller entries but never shrinks the file on its own.
  * Needs free disk space about the size of the compacted database; if that fails the database is
  * left exactly as it was and it's tried again next start.
+ *
+ * Nothing else runs while it does (a minute or two for a database of several gigabytes), so it's
+ * done once the web server and tray icon are up (app.mjs), not before.
  * @param {import('node:sqlite').DatabaseSync} database
  * @returns {boolean} whether the file was rewritten
  */
@@ -269,18 +281,32 @@ export function vacuumIfDue(database, { minFreeBytes = 50 * 1024 * 1024, minFree
   const freePageCount = database.prepare('PRAGMA freelist_count').get().freelist_count;
   const hasMuchFreeSpace = freePageCount * pageSize >= minFreeBytes && freePageCount >= pageCount * minFreeShare;
   if (readStorageState(database, VACUUM_DUE_KEY) !== '1' && !hasMuchFreeSpace) return false;
+  const { error } = shrinkDatabaseFile(database);
+  if (error) logger.warn(`Couldn't shrink the database file (${error}); it's unchanged and will be tried again next start.`);
+  return !error;
+}
 
-  const toMegabytes = (pages) => `${Math.round((pages * pageSize) / 1024 / 1024).toLocaleString()} MB`;
-  logger.info(`Shrinking the database file (${toMegabytes(pageCount)}); this can take a minute...`);
+/**
+ * Rewrites the database file without its free space (VACUUM), now: for vacuumIfDue, and the
+ * Settings page's "Shrink Database File". Nothing else runs meanwhile. If it fails (not enough disk
+ * space, say), the database is left exactly as it was.
+ * @param {import('node:sqlite').DatabaseSync} database
+ * @returns {{ beforeBytes: number, afterBytes: number, error: string | null }}
+ */
+export function shrinkDatabaseFile(database) {
+  const pageSize = database.prepare('PRAGMA page_size').get().page_size;
+  const beforeBytes = database.prepare('PRAGMA page_count').get().page_count * pageSize;
+  const toMegabytes = (bytes) => `${Math.round(bytes / 1024 / 1024).toLocaleString()} MB`;
+  logger.info(`Shrinking the database file (${toMegabytes(beforeBytes)}); this can take a minute...`);
   try {
     database.exec('VACUUM');
     database.exec('PRAGMA wal_checkpoint(TRUNCATE)');
     database.prepare('DELETE FROM storage_state WHERE key = ?').run(VACUUM_DUE_KEY);
-    logger.info(`Database file is now ${toMegabytes(database.prepare('PRAGMA page_count').get().page_count)}.`);
-    return true;
+    const afterBytes = database.prepare('PRAGMA page_count').get().page_count * pageSize;
+    logger.info(`Database file is now ${toMegabytes(afterBytes)}.`);
+    return { beforeBytes, afterBytes, error: null };
   } catch (error) {
-    logger.warn(`Couldn't shrink the database file (${error.message}); it's unchanged and will be tried again next start.`);
-    return false;
+    return { beforeBytes, afterBytes: beforeBytes, error: error.message };
   }
 }
 

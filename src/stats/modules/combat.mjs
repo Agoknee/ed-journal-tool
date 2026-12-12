@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { isPirateScan } from '../../journals/chat-recording.mjs';
 import { defineStatModule } from '../define-stat-module.mjs';
 import { getCommanderIdFilter } from '../query-helpers.mjs';
 
@@ -205,7 +206,8 @@ export default defineStatModule({
           return;
 
         case 'ReceiveText': {
-          if (data.Channel !== 'npc' || !String(data.Message ?? '').includes('$Pirate_OnStartScanCargo')) return;
+          // Kept even with chat recording off (chat-recording.mjs), for this.
+          if (!isPirateScan(data)) return;
           const pirateName = data.From_Localised ?? data.From ?? '';
           const recentScanners = moduleState.get(RECENT_SCANNERS_STATE_KEY) ?? [];
           if (pirateName && recentScanners.includes(pirateName)) return;

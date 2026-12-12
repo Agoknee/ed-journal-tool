@@ -71,7 +71,7 @@ export function parseTrustedProxies(values) {
 
 /**
  * Parses command-line options.
- * @returns {{ port: number, bind: string, trustProxy?: string[], debug: boolean, journaldir: string[], isJournalDirAutomatic: boolean, database: string, devClient: boolean, rebuildStats: boolean, downloadImages: boolean, mockReporting: boolean, tray?: boolean, logFile?: string, console: boolean }}
+ * @returns {{ port: number, bind: string, trustProxy?: string[], debug: boolean, journaldir: string[], isJournalDirAutomatic: boolean, database: string, devClient: boolean, rebuildStats: boolean, downloadImages: boolean, chat?: boolean, mockReporting: boolean, tray?: boolean, logFile?: string, console: boolean }}
  */
 export function parseCommandLineOptions(argv = process.argv) {
   const options = yargs(hideBin(argv))
@@ -130,6 +130,10 @@ export function parseCommandLineOptions(argv = process.argv) {
       type: 'boolean',
       default: true,
       describe: 'Download the rank, Powerplay and engineer images from Inara when they\'re missing. --no-download-images goes without them',
+    })
+    .option('chat', {
+      type: 'boolean',
+      describe: 'Record chat messages (on unless turned off). --no-chat turns it off and saves that, removing the chat already stored (pirate cargo scans are kept for the combat stats); turn it back on in Settings or with --chat, from then on',
     })
     .option('mock-reporting', {
       type: 'boolean',

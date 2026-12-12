@@ -29,13 +29,14 @@ import { createSqlRoutes } from './routes/sql-routes.mjs';
  * @param {string[]} options.journalDirectories  (folders found later are added to it)
  * @param {{ status: object }} [options.journalSearch]  whether it's still looking for a journal folder
  * @param {{ status: object }} [options.compression]  progress compressing stored journal entries
+ * @param {{ status: { isRecorded: boolean, removal: object } }} [options.chatRecording]  whether chat is recorded (see app.mjs)
  * @param {string} [options.inaraAssetDirectory]  where the downloaded Inara artwork is, served at /inara
  * @param {import('../settings/settings-store.mjs').SettingsStore} options.settings  (with the password; see auth.mjs)
- * @param {{ busyReason: () => string | null, reset: (options: { keepCopy?: boolean }) => Promise<{ copy: object | null }> }} options.databaseReset  (see app.mjs)
+ * @param {{ busyReason: () => string | null, reset: (options: { keepCopy?: boolean }) => Promise<{ copy: object | null }>, shrink: () => Promise<{ beforeBytes: number, afterBytes: number }> }} options.databaseReset  (see app.mjs)
  * @param {string[]} [options.trustedProxies]  reverse proxies whose X-Forwarded-* headers are believed (--trust-proxy)
  * @param {import('../afk-monitor/afk-monitor-launcher.mjs').AfkMonitorLauncher} [options.afkMonitorLauncher]  starting ED AFK Monitor
  */
-export function createServer({ database, databasePath, statsEngine, journalMonitor, clockMonitor, updateMonitor, reporter, statusMonitor, eventHub, journalDirectories, journalSearch, compression, inaraAssetDirectory, settings, databaseReset, trustedProxies, afkMonitorLauncher }) {
+export function createServer({ database, databasePath, statsEngine, journalMonitor, clockMonitor, updateMonitor, reporter, statusMonitor, eventHub, journalDirectories, journalSearch, compression, chatRecording, inaraAssetDirectory, settings, databaseReset, trustedProxies, afkMonitorLauncher }) {
   const app = express();
   app.disable('x-powered-by');
   // Only from these does request.secure follow X-Forwarded-Proto (HTTPS at the proxy), and
@@ -70,6 +71,8 @@ export function createServer({ database, databasePath, statsEngine, journalMonit
       scan: journalMonitor.scanProgress,
       statsBuild: statsEngine.buildProgress,
       compression: compression?.status ?? null,
+      // Whether chat is recorded (the Chat page is hidden when it isn't), and removing stored chat.
+      chat: chatRecording?.status ?? { isRecorded: true, removal: null },
       clock: clockMonitor.status,
       // The last check for a newer release (null when turned off or not checked yet).
       update: updateMonitor?.status ?? null,

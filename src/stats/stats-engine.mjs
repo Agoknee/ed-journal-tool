@@ -128,6 +128,23 @@ export class StatsEngine {
     for (const statModule of this.statModules) this.resetModule(statModule);
   }
 
+  /**
+   * Empties a module's tables by dropping and creating them again (far quicker than deleting
+   * millions of rows), and forgets its state, but keeps its cursor: entries already read stay read.
+   * For a module that has stopped recording (chat, with chat recording turned off).
+   * @param {string} moduleName
+   */
+  async emptyModuleTables(moduleName) {
+    const statModule = this.statModules.find((candidate) => candidate.name === moduleName);
+    if (!statModule) throw new Error(`Unknown stat module "${moduleName}"`);
+    await this.runningUpdate;
+    this.dropOwnedObjects(statModule.ownedObjects);
+    this.database.exec(statModule.schemaSql);
+    this.statements.deleteModuleState.run(statModule.name);
+    this.processors.set(statModule.name, statModule.createProcessor(this.database));
+    this.eventHub.publish('stats', { modules: this.withDependentModules([statModule.name]) });
+  }
+
   /** Clears a module's (or every module's) data and processes all entries again. */
   async rebuild(moduleName) {
     const modulesToRebuild = moduleName

@@ -18,7 +18,20 @@ const SENDER_TYPE_TONES = Object.fromEntries(SENDER_TYPE_OPTIONS.map((option) =>
 /** NPC chatter is hidden until switched on. */
 const DEFAULT_SENDER_TYPES = SENDER_TYPE_OPTIONS.map((option) => option.value).filter((senderType) => senderType !== 'npc');
 
+/** Chat messages, or (opened from an old link while chat recording is off) where to turn it on. */
 export default function ChatPage({ commanderFilter }) {
+  const statusRequest = useApi('/api/status', {}, ['chat']);
+  if (statusRequest.data?.chat?.isRecorded === false) {
+    return (
+      <div className="notice">
+        Chat recording is off, so no chat is kept. It can be turned on in <a href="#/settings/chat">Settings → Database</a>.
+      </div>
+    );
+  }
+  return <ChatMessages commanderFilter={commanderFilter} />;
+}
+
+function ChatMessages({ commanderFilter }) {
   const { filters, updateFilter, queryParams } = useListFilters();
   const [selectedSenderTypes, setSelectedSenderTypes] = useState(DEFAULT_SENDER_TYPES);
   const [channel, setChannel] = useState('');
