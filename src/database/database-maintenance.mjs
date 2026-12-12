@@ -6,7 +6,7 @@
 import { existsSync, readdirSync, statfsSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { runInTransaction } from './database.mjs';
-import { forgetEntryDictionaries } from './entry-compression.mjs';
+import { forgetEntryDictionaries, isVacuumDue } from './entry-compression.mjs';
 import { SCHEMA_VERSION_TABLE } from './schema-version.mjs';
 
 /** Copies kept on reset sit beside the database: journals.before-reset-2026-11-24T19-12-48.db (local time). */
@@ -98,6 +98,10 @@ export function getDatabaseStats(database, databasePath) {
     haulingProjectCount: single('SELECT (SELECT COUNT(*) FROM hauling_projects) + (SELECT COUNT(*) FROM hauling_project_overrides) AS count').count,
     carrierSnapshotCount: single('SELECT COUNT(*) AS count FROM carrier_snapshots').count,
     tickCount: single('SELECT COUNT(*) AS count FROM bgs_ticks').count,
+    // Entries were compressed again or chat removed: the file is shrunk on the next start, or now
+    // from the Settings page. Compressing again leaves half-empty pages rather than free ones, so
+    // freeBytes alone doesn't show it.
+    isShrinkDue: isVacuumDue(database),
     resetCopies: listResetCopies(databasePath),
     disk: getDiskSpace(databasePath),
   };
