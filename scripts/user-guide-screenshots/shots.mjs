@@ -165,6 +165,7 @@ export const shots = [
 
   section('settings', 'settings'),
   section('settings-reporting', 'settings', 'settings-reporting'),
+  section('settings-afk-monitor', 'settings', 'settings-afk-monitor'),
   section('settings-database', 'settings', 'settings-database'),
   { name: 'settings-sql', page: 'settings', settle: 2500, action: async (page) => {
     await scrollToSection('settings-sql')(page);

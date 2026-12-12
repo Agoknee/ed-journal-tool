@@ -1177,6 +1177,8 @@ Sets up the button on the [live combat panel](#starting-afk-monitor) that starts
 
 This section only works on the computer running EDJT, or over HTTPS, since it names a program for EDJT to run. From another device it also asks for the password. Starting and stopping AFK Monitor from the combat panel works from any device that's logged in.
 
+![AFK Monitor](images/settings-afk-monitor.png)
+
 ### Database
 
 The **Database** section shows:
