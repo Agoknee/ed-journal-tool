@@ -330,7 +330,7 @@ The table is sorted by when each ship was last flown, newest first. Tick **Show 
 
 #### Ship Loadouts
 
-Click a ship to see its loadout below the table. The current ship's loadout is shown until you choose another. A loadout is as of the last time the ship was flown, and a ship that hasn't been flown since your journals began has no known loadout.
+Below the table is the picked ship: the current ship until you click another. Its loadout starts folded away under the ship's name; **Show Loadout** opens it, and **Hide Loadout** folds it again. Once open, it stays open whichever ship you pick, until you leave the page or reload it, and clicking the ship on a [commander card](#commander-details) opens it. A loadout is as of the last time the ship was flown, and a ship that hasn't been flown since your journals began has no known loadout.
 
 The loadout starts with tiles for:
 
@@ -358,7 +358,7 @@ Below the tiles, every module is listed in groups: **Core internals**, **Optiona
 - the engineer who made it, or a note that it was bought pre-engineered
 - a table of every stat the engineering changed, with its base value, its value now, and the change as a percentage: green where the change is an improvement, red where it's worse
 
-From the loadout you can also:
+Beside the ship's name, open or folded, you can also:
 
 - **Open in EDSY:** opens the ship in EDSY, a ship builder that shows full stats
 - **Open in Coriolis:** opens the ship in Coriolis, another ship builder
