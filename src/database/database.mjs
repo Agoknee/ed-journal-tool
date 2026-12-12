@@ -110,6 +110,10 @@ function migrateDatabase(database) {
   const overrideColumns = new Set(database.prepare('PRAGMA table_info(hauling_project_overrides)').all().map((column) => column.name));
   if (!overrideColumns.has('trip_ids')) database.exec('ALTER TABLE hauling_project_overrides ADD COLUMN trip_ids TEXT;');
 
+  // A dictionary for each event type with enough entries (entry-compression.mjs); NULL is the shared one.
+  const dictionaryColumns = new Set(database.prepare('PRAGMA table_info(entry_dictionaries)').all().map((column) => column.name));
+  if (!dictionaryColumns.has('event')) database.exec('ALTER TABLE entry_dictionaries ADD COLUMN event TEXT;');
+
   // Event counts per file replaced the (commander, time) index on journal entries.
   const hasCommanderTimeIndex = database.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'index' AND name = 'idx_journal_entries_commander_time'").get();
   if (hasCommanderTimeIndex) {

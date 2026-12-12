@@ -76,7 +76,8 @@ export const coreSchemaSql = `
   CREATE TABLE IF NOT EXISTS entry_dictionaries (
     id          INTEGER PRIMARY KEY,
     dictionary  BLOB NOT NULL,
-    created_at  TEXT NOT NULL
+    created_at  TEXT NOT NULL,
+    event       TEXT              -- the event type it's for; NULL for the one shared by every other
   );
 
   -- How many entries of each event type each journal file has (for the Journals page summary).

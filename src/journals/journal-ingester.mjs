@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { lstat, open, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { runInTransaction } from '../database/database.mjs';
-import { getEntryCodec } from '../database/entry-compression.mjs';
+import { buildDueDictionaries, getEntryCodec } from '../database/entry-compression.mjs';
 import { logger } from '../logger.mjs';
 import { createCarrierSnapshotRecorder } from './carrier-snapshots.mjs';
 import { getChatRecording, isStoredWithoutChat } from './chat-recording.mjs';
@@ -16,6 +16,12 @@ const SETTLED_AFTER_MS = 2 * 60 * 1000;
 
 /** An unclosed journal modified within this window may still be in use by the game. */
 const ACTIVE_WINDOW_MS = 60 * 60 * 1000;
+
+/**
+ * Entries stored between checks for compression dictionaries that are due (a check groups the
+ * per-file event counts, a tenth of a second on a very large database).
+ */
+const DICTIONARY_CHECK_ENTRY_COUNT = 50_000;
 
 /** How much of a file is read to find its first entry (the Fileheader line is a few hundred bytes). */
 const HEADER_READ_BYTES = 64 * 1024;
@@ -46,6 +52,12 @@ export class JournalIngester {
     this.statements = prepareStatements(database);
     this.carrierSnapshots = createCarrierSnapshotRecorder(database);
     this.recordLargeIntegers = createLargeIntegerRecorder(database);
+    /**
+     * How often (in entries stored) to check for compression dictionaries that are due, and the
+     * thresholds for them (buildDueDictionaries' defaults; tests lower them).
+     */
+    this.dictionarySettings = { checkEveryEntries: DICTIONARY_CHECK_ENTRY_COUNT };
+    this.entriesSinceDictionaryCheck = 0;
     this.backfillHeaderHashes();
     checkStoredEntryOrderOnce(database);
   }
@@ -184,7 +196,22 @@ export class JournalIngester {
 
     this.statements.updateFileSize.run(fileSize, modifiedMs, fileRecord.id);
     result.hasChanged = true;
+    this.buildDictionariesIfDue(result.newEntryCount);
     return result;
+  }
+
+  /**
+   * Every so many entries stored, builds the compression dictionaries they're ready for (see
+   * buildDueDictionaries), so the rest of a large first read is stored with them rather than all
+   * rewritten afterwards. Outside any transaction: a write rolled back mustn't leave the codec using
+   * a dictionary that isn't stored.
+   * @param {number} storedCount  entries just stored
+   */
+  buildDictionariesIfDue(storedCount) {
+    this.entriesSinceDictionaryCheck += storedCount;
+    if (this.entriesSinceDictionaryCheck < this.dictionarySettings.checkEveryEntries) return;
+    this.entriesSinceDictionaryCheck = 0;
+    buildDueDictionaries(this.database, this.dictionarySettings);
   }
 
   /** Reads new lines from a file already associated with a commander. */
@@ -303,7 +330,7 @@ export class JournalIngester {
         lineNumber,
         journalEntry.timestamp ?? null,
         journalEntry.event,
-        codec.encode(rawLine),
+        codec.encode(rawLine, journalEntry.event),
       );
       if (changes) eventCounts.set(journalEntry.event, (eventCounts.get(journalEntry.event) ?? 0) + 1);
       // A carrier's Market.json is overwritten by the next market opened, so it's saved now (before

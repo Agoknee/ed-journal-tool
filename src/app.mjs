@@ -89,8 +89,6 @@ export async function startApp() {
     logger.error(`Can't use the database "${databasePath}": ${error.message}`);
     process.exit(1);
   }
-  await compactJournalEntries(database);
-
   const eventHub = new EventHub();
   const statsEngine = new StatsEngine({ database, statModules, eventHub });
   statsEngine.initialize();
@@ -238,8 +236,10 @@ export async function startApp() {
   await serverAndTrayStarted;
   vacuumIfDue(database);
   await journalMonitor.scanJournalDirectory();
-  // A new database gets its compression dictionary once the first scan has stored enough entries;
-  // then all of them are compressed, which the dashboard shows.
+  // Entries stored before the compression dictionaries they now have (a new database's first ones,
+  // or all of them when a new kind of dictionary comes in an update) are compressed again, in the
+  // background with the dashboard showing how far along it is. After the server is up: on a large
+  // database it's minutes of work.
   try {
     await compactJournalEntries(database, { onProgress: compression.onProgress });
   } finally {
