@@ -61,8 +61,12 @@ const MIN_REPLACEMENT_SAVING = 0.2;
  * an event of tiny entries can be 20% smaller by a few bytes each (Music's are about 15).
  */
 const MIN_REPLACEMENT_SAVED_BYTES = 1024 * 1024;
-/** Entries of an event compressed with both dictionaries to compare them. */
-const REPLACEMENT_TEST_COUNT = 100;
+/**
+ * Entries of an event compressed with both dictionaries to compare them. Fewer gave estimates too
+ * far out: 100 (65 picked, an event's ids having gaps; 37 left in neither dictionary) put chat's
+ * gain at 18% when it was 27%; 1000 put it at 23%.
+ */
+const REPLACEMENT_TEST_COUNT = 400;
 /** Ids replacements leave for new event types' first dictionaries. */
 const IDS_KEPT_FOR_NEW_EVENTS = 20;
 /** { event: entry count } when each event's dictionary was built or last checked. */
@@ -326,12 +330,16 @@ function replaceOutgrownDictionaries(database, codec, eventCounts, checkedCounts
     const checkedCount = checkedCounts[event];
     if (checkedCount !== undefined && entryCount < checkedCount * RECHECK_GROWTH_FACTOR) continue;
     checkedCounts[event] = entryCount;
-    // Tested on entries between the ones the new dictionary is built from, so neither side is
-    // tested on its own samples.
-    const testTexts = sampleEventTexts(database, codec, event, REPLACEMENT_TEST_COUNT, 0.5);
-    if (testTexts.length === 0) continue;
     const dictionary = eventDictionaryFrom(sampleEventTexts(database, codec, event, EVENT_SAMPLE_COUNT));
-    const currentBytes = compressedSize(testTexts, codec.getDictionary(dictionaryId));
+    const currentDictionary = codec.getDictionary(dictionaryId);
+    // Tested only on lines in neither dictionary: a line a dictionary holds compresses to almost
+    // nothing with it, and the picks can land on the same entries (an event spread thinly over
+    // the ids is picked where it next appears), which made a new dictionary look 46% better than
+    // the old for Music when it was 0.6%.
+    const testTexts = sampleEventTexts(database, codec, event, REPLACEMENT_TEST_COUNT, 0.5)
+      .filter((text) => !dictionary.includes(text) && !currentDictionary.includes(text));
+    if (testTexts.length === 0) continue;
+    const currentBytes = compressedSize(testTexts, currentDictionary);
     const newBytes = compressedSize(testTexts, dictionary);
     const savedBytes = ((currentBytes - newBytes) / testTexts.length) * entryCount;
     if (newBytes > currentBytes * (1 - MIN_REPLACEMENT_SAVING) || savedBytes < minSavedBytes) continue;

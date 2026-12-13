@@ -368,6 +368,39 @@ test('dictionaries: replacements leave the last ids for new event types', async 
   }
 });
 
+test('dictionaries: a thinly spread event isn’t replaced for compressing lines its new dictionary holds', async () => {
+  const fixture = await createFixture();
+  try {
+    const thresholds = { minTrainingEntryCount: 100, minEventEntryCount: 100, minReplacementSavedBytes: 0 };
+    // Short Music lines, the same few tracks throughout, one among every ten entries: the check's
+    // test picks used to land on the entries the new dictionary was built from, so it looked far
+    // better than the old one, built from the first file's.
+    const tracks = ['NoTrack', 'Supercruise', 'Starport', 'GalaxyMap', 'SystemMap', 'Exploration'];
+    const musicSession = (hour) => {
+      const at = `2026-01-01T${String(hour).padStart(2, '0')}:00:00Z`;
+      const events = [...sessionStart({ credits: 50_000, at })];
+      for (let index = 0; index < 1500; index += 1) {
+        if (index % 10 === 0) events.push(event('Music', { MusicTrack: tracks[(index / 10) % tracks.length] }, at));
+        else events.push(event('Bounty', { Target: 'pirate', TotalReward: 1000, VictimFaction: 'Brothers' }, at));
+      }
+      return events;
+    };
+    fixture.ingester.dictionarySettings = { ...thresholds, checkEveryEntries: 100, sampleFileCount: 0 };
+    fixture.writeJournal(musicSession(1));
+    await fixture.build();
+    assert.ok(dictionaryEvents(fixture).includes('Music'));
+    fixture.ingester.dictionarySettings = { ...thresholds, checkEveryEntries: Infinity, sampleFileCount: 0 };
+    for (let hour = 2; hour <= 6; hour += 1) fixture.writeJournal(musicSession(hour));
+    await fixture.build();
+    const dictionaryCount = dictionaryEvents(fixture).length;
+
+    await compactJournalEntries(fixture.database, thresholds);
+    assert.equal(dictionaryEvents(fixture).length, dictionaryCount, 'nothing replaced');
+  } finally {
+    await fixture.close();
+  }
+});
+
 test('dictionaries: a database from before the checks has each checked once, and a good dictionary is kept', async () => {
   const fixture = await createFixture();
   try {
