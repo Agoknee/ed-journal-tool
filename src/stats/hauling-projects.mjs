@@ -171,7 +171,8 @@ function matchOverrides(projects, overrides) {
  * commander first saw it, as the journal may only mention it after signing up, until it ended).
  * A station can have a trade and a combat goal at once; trade goals count tonnes and combat goals
  * credits, so a trip goes to the goal whose commanders' contribution is nearest the tonnes taken
- * there. A goal with fewer than MINIMUM_TRIPS leaves its trips to be grouped as usual.
+ * there. Even one trip makes a goal's project, unlike other projects (MINIMUM_TRIPS): the journal
+ * names the goal, so it's no guess, and it's where the commanders' part in it is shown.
  */
 function claimCommunityGoalTrips(trips, communityGoals) {
   const normalize = (name) => String(name ?? '').trim().toLowerCase();
@@ -203,7 +204,6 @@ function claimCommunityGoalTrips(trips, communityGoals) {
   const goalProjects = [];
   const claimedTrips = new Set();
   for (const [goal, goalTrips] of claimed) {
-    if (goalTrips.length < MINIMUM_TRIPS) continue;
     goalTrips.sort((first, second) => first.startMs - second.startMs);
     for (const trip of goalTrips) claimedTrips.add(trip);
     const hub = goalTrips[0].destination.market;
