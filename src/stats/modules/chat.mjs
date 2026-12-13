@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { getChatRecording } from '../../journals/chat-recording.mjs';
 import { defineStatModule } from '../define-stat-module.mjs';
-import { SqlFilter, addStandardFilters, getOrderByClause, getPagination, getSearchPattern, runPaginatedQuery } from '../query-helpers.mjs';
+import { SqlFilter, addStandardFilters, getOrderByClause, getPagination, getSearchPattern, runPaginatedQuery, toUnixSeconds } from '../query-helpers.mjs';
 
 /** Sender types: other players, NPCs (ships, stations, crew), system notices, or messages the commander sent. */
 const SENDER_TYPES = ['player', 'npc', 'system', 'sent'];
@@ -21,12 +21,17 @@ const SYSTEM_MESSAGE_PREFIXES = ['$COMMS_', '$STATION_'];
  * Each text is stored once (chat_texts) and messages point to it: NPCs say the same few lines over
  * and over (a user's 5.4M messages had 182K different texts), so the table is a fraction of the
  * size, and searching reads the texts once rather than every message.
+ *
+ * Times are stored as Unix seconds: the timestamp is in the table and three of its indexes, and as
+ * a number it takes 4 bytes there instead of the journal's 20 characters. The API still answers
+ * with the journal's form.
  */
 export default defineStatModule({
   name: 'chat',
   title: 'Chat',
   description: 'Chat messages received and sent, classified as player, NPC, system or sent (routine "Entered Channel" and "No fire zone" notices are skipped).',
-  version: 4,
+  // 5: times as Unix seconds.
+  version: 5,
   events: ['ReceiveText', 'SendText'],
   // No foreign key from messages to texts, so the two can be emptied or dropped in any order.
   ownedObjects: [{ type: 'table', name: 'chat_messages' }, { type: 'table', name: 'chat_texts' }],
@@ -41,7 +46,7 @@ export default defineStatModule({
       id            INTEGER PRIMARY KEY,
       commander_id  INTEGER NOT NULL REFERENCES commanders(id),
       entry_id      INTEGER NOT NULL,
-      timestamp     TEXT NOT NULL,
+      timestamp     INTEGER NOT NULL, -- Unix seconds (the journal's timestamp)
       sender_type   TEXT NOT NULL,    -- player | npc | system | sent
       channel       TEXT,             -- npc, local, starsystem, squadron, wing, player, squadleaders, ...
       sender_name   TEXT,             -- readable sender (NULL for sent messages)
@@ -66,8 +71,11 @@ export default defineStatModule({
       INSERT INTO chat_messages (commander_id, entry_id, timestamp, sender_type, channel, sender_name, recipient, text_id)
       VALUES (:commanderId, :entryId, :timestamp, :senderType, :channel, :senderName, :recipient, :textId)
     `);
-    const insertMessage = ({ message, rawMessage, ...fields }) => {
-      insertChatMessage.run({ ...fields, textId: upsertText.get(message, rawMessage).id });
+    const insertMessage = ({ message, rawMessage, timestamp, ...fields }) => {
+      const seconds = toUnixSeconds(timestamp);
+      // Journal timestamps are always readable; one that isn't has no place in a list sorted by time.
+      if (!Number.isFinite(seconds)) return;
+      insertChatMessage.run({ ...fields, timestamp: seconds, textId: upsertText.get(message, rawMessage).id });
     };
 
     return ({ id: entryId, commanderId, event, timestamp, data }) => {
@@ -108,10 +116,11 @@ export default defineStatModule({
   createRouter(database) {
     const router = Router();
 
-    const buildMessageFilter = (query, { includeSenderType = true } = {}) => {
+    const buildMessageFilter = (query, { includeSenderType = true, isSortedByTime = false } = {}) => {
       const sqlFilter = addStandardFilters(new SqlFilter(), query, {
         commanderColumn: 'messages.commander_id',
         timestampColumn: 'messages.timestamp',
+        isTimestampInSeconds: true,
       });
       // The message text is matched among the texts (each once), then their messages.
       const likePattern = getSearchPattern(query);
@@ -123,9 +132,14 @@ export default defineStatModule({
       }
 
       // senderType accepts a comma-separated list, e.g. "player,sent".
-      const senderTypes = String(query.senderType ?? '').split(',').filter((senderType) => SENDER_TYPES.includes(senderType));
-      if (includeSenderType && senderTypes.length > 0) {
-        sqlFilter.add(`messages.sender_type IN (${senderTypes.map(() => '?').join(', ')})`, ...senderTypes);
+      const senderTypes = [...new Set(String(query.senderType ?? '').split(',').filter((senderType) => SENDER_TYPES.includes(senderType)))];
+      // Every type is no condition at all. Several, in time order: SQLite would take each type's
+      // messages from the type index and sort them all to find a page (seconds for millions of
+      // NPC lines), so the unary + keeps it off that index, and it walks the time index instead,
+      // stopping after the page. One type is quick either way: its index is in time order.
+      if (includeSenderType && senderTypes.length > 0 && senderTypes.length < SENDER_TYPES.length) {
+        const column = isSortedByTime && senderTypes.length > 1 ? '+messages.sender_type' : 'messages.sender_type';
+        sqlFilter.add(`${column} IN (${senderTypes.map(() => '?').join(', ')})`, ...senderTypes);
       }
       if (query.channel) sqlFilter.add('messages.channel = ?', String(query.channel));
       if (query.sender) sqlFilter.add('messages.sender_name = ?', String(query.sender));
@@ -134,20 +148,21 @@ export default defineStatModule({
 
     // GET /api/stats/chat/messages?commander=&senderType=player,npc,system,sent&channel=&sender=&search=&period=&from=&to=&sort=&order=&limit=&offset=
     router.get('/messages', (request, response) => {
+      const sortableColumns = { timestamp: 'messages.timestamp', sender: 'messages.sender_name', channel: 'messages.channel' };
+      const sortColumn = sortableColumns[request.query.sort] ?? sortableColumns.timestamp;
       response.json(runPaginatedQuery(database, {
         selectSql: `
-          SELECT messages.id, messages.commander_id, commanders.name AS commander_name, messages.timestamp,
+          SELECT messages.id, messages.commander_id, commanders.name AS commander_name,
+            strftime('%Y-%m-%dT%H:%M:%SZ', messages.timestamp, 'unixepoch') AS timestamp,
             messages.sender_type, messages.channel, messages.sender_name, messages.recipient, texts.message
           FROM chat_messages AS messages
           JOIN commanders ON commanders.id = messages.commander_id
           JOIN chat_texts AS texts ON texts.id = messages.text_id
         `,
-        sqlFilter: buildMessageFilter(request.query),
-        orderByClause: getOrderByClause(request.query, {
-          timestamp: 'messages.timestamp',
-          sender: 'messages.sender_name',
-          channel: 'messages.channel',
-        }, 'timestamp'),
+        // Every message has its commander and text, so the joins don't change the count.
+        countFromSql: 'FROM chat_messages AS messages',
+        sqlFilter: buildMessageFilter(request.query, { isSortedByTime: sortColumn === 'messages.timestamp' }),
+        orderByClause: getOrderByClause(request.query, sortableColumns, 'timestamp'),
         pagination: getPagination(request.query),
       }));
     });

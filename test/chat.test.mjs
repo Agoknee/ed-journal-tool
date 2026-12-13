@@ -56,6 +56,21 @@ test('chat: each text is stored once, and filters, search and sorting work throu
     const totals = (await fixture.get('/api/stats/chat/totals?search=move')).body;
     assert.deepEqual(Object.fromEntries(totals.bySenderType.map((row) => [row.sender_type, row.message_count])), { npc: 5, sent: 1 });
 
+    // Stored as Unix seconds, answered and filtered in the journal's form.
+    const stored = fixture.database.prepare('SELECT timestamp FROM chat_messages ORDER BY id DESC LIMIT 1').get().timestamp;
+    assert.equal(stored, Date.parse(T(7)) / 1000);
+    assert.equal(all.rows[0].timestamp, T(7));
+    const inRange = await messagesFor(fixture, `&from=${encodeURIComponent(T(2))}&to=${encodeURIComponent(T(3))}`);
+    assert.deepEqual(inRange.rows.map((row) => row.sender_name).sort(), ['Xander', 'Zoë'], 'both ends of the range included');
+    assert.equal(inRange.total, 2, 'counted without the joins, with the same filters');
+    assert.equal((await messagesFor(fixture, '&search=move&sort=timestamp&order=asc')).rows[0].timestamp, T(1, 0));
+
+    // Several sender types in time order (planned through the time index), and every type (no condition).
+    const playersAndSent = (await fixture.get('/api/stats/chat/messages?senderType=player,sent')).body;
+    assert.deepEqual(playersAndSent.rows.map((row) => row.timestamp), [T(7), T(6), T(3), T(2)]);
+    assert.equal(playersAndSent.total, 4);
+    assert.equal((await fixture.get('/api/stats/chat/messages?senderType=npc,npc,player,system,sent')).body.total, 10, 'a type given twice');
+
     // Built again from the entries (the tables emptied under the same processor), the same.
     await fixture.statsEngine.rebuild('chat');
     assert.deepEqual(await messagesFor(fixture), all);
@@ -65,7 +80,7 @@ test('chat: each text is stored once, and filters, search and sorting work throu
   }
 });
 
-test('chat: a database with the old chat table (one text per message) is rebuilt in the new shape', async () => {
+test('chat: a database with an old chat table (one text per message, text times) is rebuilt in the new shape', async () => {
   const fixture = await createFixture();
   try {
     fixture.writeJournal(chatter());
@@ -85,6 +100,7 @@ test('chat: a database with the old chat table (one text per message) is rebuilt
     const messages = await messagesFor(fixture);
     assert.equal(messages.total, 10);
     assert.ok(!messages.rows.some((row) => row.message === 'old'));
+    assert.equal(fixture.database.prepare("SELECT COUNT(*) AS n FROM chat_messages WHERE typeof(timestamp) <> 'integer'").get().n, 0);
   } finally {
     await fixture.close();
   }
