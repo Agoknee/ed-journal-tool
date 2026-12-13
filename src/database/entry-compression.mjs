@@ -17,6 +17,15 @@ import { runInTransaction } from './database.mjs';
  * stored (buildDueDictionaries, from the ingester and compaction), so a new database's entries are
  * mostly compressed with theirs as they're first stored; compaction rewrites the rest.
  *
+ * What a dictionary is built from matters: the game's lines change over the years, and one built
+ * from an event's oldest entries can store today's at several times the size (ShipLocker: 7 times,
+ * on a user's journals). So a first read builds them from lines sampled across all the journal
+ * files before storing any (buildDictionariesFromSamples), and an event that has grown a lot since
+ * its dictionary was checked gets a new one, built from its entries across its history, when that
+ * stores its entries much smaller (replaceOutgrownDictionaries); compaction then rewrites them.
+ * Ids are one byte, so replacements are made where they save the most, and stop short of the ids
+ * kept for new event types.
+ *
  * A dictionary is never changed or deleted once stored, because entries depend on it. An older
  * EDJT reads every entry (it finds dictionaries by id) and compresses what it stores with the
  * newest dictionary, whichever event that's for: still exact, just smaller with the right one.
@@ -40,6 +49,26 @@ const EVENT_SAMPLE_COUNT = 200;
 const MAX_DICTIONARY_ID = 255;
 /** Leaves ids to spare under MAX_DICTIONARY_ID (event types with enough entries are far fewer). */
 const MAX_EVENT_DICTIONARIES = 200;
+/**
+ * An event's dictionary is checked again (would a new one store it much smaller?) once the event
+ * has this many times the entries it had when last checked.
+ */
+const RECHECK_GROWTH_FACTOR = 4;
+/** A new dictionary replaces an event's only if it stores a spread of that event's entries at least this much smaller. */
+const MIN_REPLACEMENT_SAVING = 0.2;
+/**
+ * ...and only if that's at least this much in all (estimated from the spread): ids are scarce, and
+ * an event of tiny entries can be 20% smaller by a few bytes each (Music's are about 15).
+ */
+const MIN_REPLACEMENT_SAVED_BYTES = 1024 * 1024;
+/** Entries of an event compressed with both dictionaries to compare them. */
+const REPLACEMENT_TEST_COUNT = 100;
+/** Ids replacements leave for new event types' first dictionaries. */
+const IDS_KEPT_FOR_NEW_EVENTS = 20;
+/** { event: entry count } when each event's dictionary was built or last checked. */
+const CHECKED_COUNTS_KEY = 'dictionary_checked_counts';
+/** A first read builds an event's dictionary from the samples only with at least this many of its lines. */
+const MIN_SAMPLED_LINES = 10;
 const COMPACTION_CHUNK_SIZE = 5000;
 /** Every entry up to this id uses the dictionary it should, as of COMPACTED_WITH_KEY. */
 const COMPACTED_THROUGH_KEY = 'entries_compacted_through';
@@ -144,6 +173,11 @@ function createEntryCodec(database) {
     },
     dictionaryIdFor,
     loadDictionaries,
+    /** A stored dictionary's bytes, by id. */
+    getDictionary(dictionaryId) {
+      forgetIfStale();
+      return getDictionary(dictionaryId);
+    },
 
     /**
      * Compresses a raw journal line for storage, with its event's dictionary. A line that UTF-8
@@ -204,12 +238,13 @@ export function exposeEntryTextInSql(database) {
 /**
  * Builds the dictionaries the stored entries are ready for: the shared one once there are enough
  * entries, then one for each event type with enough entries of its own (most first, up to the
- * limit). Entries already stored keep the dictionary they have until compactJournalEntries.
+ * limit), then new ones for events that have outgrown theirs (replaceOutgrownDictionaries).
+ * Entries already stored keep the dictionary they have until compactJournalEntries.
  * @param {import('node:sqlite').DatabaseSync} database
- * @param {{ minTrainingEntryCount?: number, minEventEntryCount?: number, maxEventDictionaries?: number }} [options]
+ * @param {{ minTrainingEntryCount?: number, minEventEntryCount?: number, maxEventDictionaries?: number, minReplacementSavedBytes?: number }} [options]
  * @returns {number} how many were built
  */
-export function buildDueDictionaries(database, { minTrainingEntryCount = MIN_TRAINING_ENTRY_COUNT, minEventEntryCount = MIN_EVENT_ENTRY_COUNT, maxEventDictionaries = MAX_EVENT_DICTIONARIES } = {}) {
+export function buildDueDictionaries(database, { minTrainingEntryCount = MIN_TRAINING_ENTRY_COUNT, minEventEntryCount = MIN_EVENT_ENTRY_COUNT, maxEventDictionaries = MAX_EVENT_DICTIONARIES, minReplacementSavedBytes = MIN_REPLACEMENT_SAVED_BYTES } = {}) {
   const codec = getEntryCodec(database);
   let builtCount = 0;
   if (!codec.dictionaryId) {
@@ -218,15 +253,116 @@ export function buildDueDictionaries(database, { minTrainingEntryCount = MIN_TRA
     builtCount += 1;
   }
 
+  const eventCounts = new Map(database.prepare(`
+    SELECT event, SUM(entry_count) AS entryCount FROM journal_file_events GROUP BY event HAVING SUM(entry_count) >= ? ORDER BY SUM(entry_count) DESC, event
+  `).all(minEventEntryCount).map((row) => [row.event, row.entryCount]));
+  const checkedCounts = readCheckedCounts(database);
   const eventsWithDictionaries = new Set(codec.eventDictionaries().map(([event]) => event));
-  const dueEvents = database.prepare(`
-    SELECT event FROM journal_file_events GROUP BY event HAVING SUM(entry_count) >= ? ORDER BY SUM(entry_count) DESC, event
-  `).all(minEventEntryCount).map((row) => row.event).filter((event) => !eventsWithDictionaries.has(event));
-  for (const event of dueEvents) {
+  for (const event of [...eventCounts.keys()].filter((event) => !eventsWithDictionaries.has(event))) {
     if (codec.eventDictionaries().length >= maxEventDictionaries || codec.newestDictionaryId >= MAX_DICTIONARY_ID) break;
-    if (buildEventDictionary(database, codec, event)) builtCount += 1;
+    if (buildEventDictionary(database, codec, event)) {
+      builtCount += 1;
+      checkedCounts[event] = eventCounts.get(event);
+    }
   }
+  builtCount += replaceOutgrownDictionaries(database, codec, eventCounts, checkedCounts, minReplacementSavedBytes);
+  writeStorageState(database, CHECKED_COUNTS_KEY, JSON.stringify(checkedCounts));
   return builtCount;
+}
+
+/**
+ * Builds the dictionaries for a database that has none yet, before its first read, from lines
+ * sampled across the journal files (oldest first): built as entries are stored, they'd come from
+ * each event's oldest entries, which can be far from what the game writes now.
+ * @param {import('node:sqlite').DatabaseSync} database
+ * @param {Map<string, { texts: string[], lineCount: number, byteCount: number }>} samplesByEvent
+ *   each event's sampled lines (texts, oldest first), and how many lines and bytes it had in the files read
+ * @param {object} [options]
+ * @param {number} [options.scale]  how many lines in all each line read stands for (files / files read)
+ * @param {number} [options.minTrainingEntryCount]
+ * @param {number} [options.minEventEntryCount]
+ * @param {number} [options.maxEventDictionaries]
+ * @returns {number} how many were built
+ */
+export function buildDictionariesFromSamples(database, samplesByEvent, { scale = 1, minTrainingEntryCount = MIN_TRAINING_ENTRY_COUNT, minEventEntryCount = MIN_EVENT_ENTRY_COUNT, maxEventDictionaries = MAX_EVENT_DICTIONARIES } = {}) {
+  const codec = getEntryCodec(database);
+  if (codec.newestDictionaryId !== 0) return 0;
+  const estimatedCounts = new Map([...samplesByEvent].map(([event, samples]) => [event, Math.round(samples.lineCount * scale)]));
+  const estimatedTotal = [...estimatedCounts.values()].reduce((total, count) => total + count, 0);
+  if (estimatedTotal < minTrainingEntryCount || samplesByEvent.size === 0) return 0;
+
+  storeDictionary(database, codec, sharedDictionaryFrom(samplesByEvent), null);
+  let builtCount = 1;
+  const checkedCounts = {};
+  const dueEvents = [...estimatedCounts]
+    .filter(([event, count]) => count >= minEventEntryCount && samplesByEvent.get(event).texts.length >= MIN_SAMPLED_LINES)
+    .sort(([firstEvent, firstCount], [secondEvent, secondCount]) => secondCount - firstCount || (firstEvent < secondEvent ? -1 : 1));
+  for (const [event, count] of dueEvents) {
+    if (codec.eventDictionaries().length >= maxEventDictionaries || codec.newestDictionaryId >= MAX_DICTIONARY_ID) break;
+    storeDictionary(database, codec, eventDictionaryFrom(samplesByEvent.get(event).texts.slice(-EVENT_SAMPLE_COUNT)), event);
+    checkedCounts[event] = count;
+    builtCount += 1;
+  }
+  writeStorageState(database, CHECKED_COUNTS_KEY, JSON.stringify(checkedCounts));
+  return builtCount;
+}
+
+/**
+ * For each event grown RECHECK_GROWTH_FACTOR times since its dictionary was last checked (or never
+ * checked: databases from before this), builds a new one from its entries across its history and
+ * compresses a spread of its entries with both. One storing them at least MIN_REPLACEMENT_SAVING
+ * smaller, and saving at least minSavedBytes in all, replaces the old (which stays, for the entries
+ * still using it, until compaction rewrites them), those saving the most bytes first, while ids
+ * are left beyond the ones kept for new events.
+ * @param {Map<string, number>} eventCounts  each event's entries (those with enough for a dictionary)
+ * @param {Record<string, number>} checkedCounts  updated in place
+ * @param {number} minSavedBytes
+ * @returns {number} how many were replaced
+ */
+function replaceOutgrownDictionaries(database, codec, eventCounts, checkedCounts, minSavedBytes) {
+  const replacements = [];
+  for (const [event, dictionaryId] of codec.eventDictionaries()) {
+    const entryCount = eventCounts.get(event) ?? 0;
+    const checkedCount = checkedCounts[event];
+    if (checkedCount !== undefined && entryCount < checkedCount * RECHECK_GROWTH_FACTOR) continue;
+    checkedCounts[event] = entryCount;
+    // Tested on entries between the ones the new dictionary is built from, so neither side is
+    // tested on its own samples.
+    const testTexts = sampleEventTexts(database, codec, event, REPLACEMENT_TEST_COUNT, 0.5);
+    if (testTexts.length === 0) continue;
+    const dictionary = eventDictionaryFrom(sampleEventTexts(database, codec, event, EVENT_SAMPLE_COUNT));
+    const currentBytes = compressedSize(testTexts, codec.getDictionary(dictionaryId));
+    const newBytes = compressedSize(testTexts, dictionary);
+    const savedBytes = ((currentBytes - newBytes) / testTexts.length) * entryCount;
+    if (newBytes > currentBytes * (1 - MIN_REPLACEMENT_SAVING) || savedBytes < minSavedBytes) continue;
+    replacements.push({ event, dictionary, currentBytes, newBytes, savedBytes });
+  }
+
+  let replacedCount = 0;
+  for (const replacement of replacements.sort((first, second) => second.savedBytes - first.savedBytes)) {
+    if (codec.newestDictionaryId >= MAX_DICTIONARY_ID - IDS_KEPT_FOR_NEW_EVENTS) {
+      logger.debug(`No dictionary ids left for replacements; ${replacements.length - replacedCount} events keep theirs.`);
+      break;
+    }
+    storeDictionary(database, codec, replacement.dictionary, replacement.event);
+    replacedCount += 1;
+    logger.debug(`New journal entry dictionary for ${replacement.event}: ${Math.round(100 * (1 - replacement.newBytes / replacement.currentBytes))}% smaller (about ${Math.round(replacement.savedBytes / 1024)} KB)`);
+  }
+  return replacedCount;
+}
+
+function readCheckedCounts(database) {
+  try {
+    const counts = JSON.parse(readStorageState(database, CHECKED_COUNTS_KEY) ?? '{}');
+    return counts && typeof counts === 'object' ? counts : {};
+  } catch {
+    return {};
+  }
+}
+
+/** The bytes a set of lines take deflated with a dictionary, as entries store them. */
+function compressedSize(texts, dictionary) {
+  return texts.reduce((total, text) => total + deflateRawSync(Buffer.from(text, 'utf8'), { level: COMPRESSION_LEVEL, dictionary }).length, 0);
 }
 
 /**
@@ -244,15 +380,16 @@ export function buildDueDictionaries(database, { minTrainingEntryCount = MIN_TRA
  * @param {number} [options.minTrainingEntryCount]
  * @param {number} [options.minEventEntryCount]
  * @param {number} [options.maxEventDictionaries]
+ * @param {number} [options.minReplacementSavedBytes]
  * @param {number} [options.chunkSize]
  * @param {(progress: { checkedCount: number, totalCount: number, compressedCount: number }) => void} [options.onProgress]
  *   called after each chunk
  * @returns {Promise<{ compressedCount: number, keptCount: number }>}
  */
-export async function compactJournalEntries(database, { minTrainingEntryCount, minEventEntryCount, maxEventDictionaries, chunkSize = COMPACTION_CHUNK_SIZE, onProgress } = {}) {
+export async function compactJournalEntries(database, { minTrainingEntryCount, minEventEntryCount, maxEventDictionaries, minReplacementSavedBytes, chunkSize = COMPACTION_CHUNK_SIZE, onProgress } = {}) {
   const codec = getEntryCodec(database);
   const result = { compressedCount: 0, keptCount: 0 };
-  buildDueDictionaries(database, { minTrainingEntryCount, minEventEntryCount, maxEventDictionaries });
+  buildDueDictionaries(database, { minTrainingEntryCount, minEventEntryCount, maxEventDictionaries, minReplacementSavedBytes });
   if (!codec.dictionaryId) return result;
 
   const maxEntryId = database.prepare('SELECT COALESCE(MAX(id), 0) AS maxEntryId FROM journal_entries').get().maxEntryId;
@@ -336,8 +473,7 @@ export async function compactJournalEntries(database, { minTrainingEntryCount, m
 }
 
 /**
- * Builds the shared dictionary from a spread of stored entries: a mid-sized example of each event
- * type, with the event types taking the most space last (deflate finds the nearest matches cheapest).
+ * Builds the shared dictionary from a spread of stored entries (sharedDictionaryFrom).
  * @returns {boolean} whether it was built
  */
 function buildSharedDictionary(database, codec) {
@@ -355,16 +491,34 @@ function buildSharedDictionary(database, codec) {
     samples.byteCount += text.length;
     samplesByEvent.set(entry.event, samples);
   }
+  storeDictionary(database, codec, sharedDictionaryFrom(samplesByEvent), null);
+  return true;
+}
 
+/**
+ * The shared dictionary from samples of each event type: a mid-sized example of each, with the
+ * event types taking the most space last (deflate finds the nearest matches cheapest).
+ * @param {Map<string, { texts: string[], byteCount: number }>} samplesByEvent
+ */
+function sharedDictionaryFrom(samplesByEvent) {
   const dictionaryText = [...samplesByEvent.values()]
+    .filter((samples) => samples.texts.length > 0)
     .sort((first, second) => first.byteCount - second.byteCount)
     .map((samples) => samples.texts[samples.texts.length >> 1].slice(0, MAX_SAMPLE_BYTES))
     .join('');
-  const dictionary = Buffer.from(dictionaryText, 'utf8').subarray(-DICTIONARY_BYTES);
-  database.prepare('INSERT INTO entry_dictionaries (dictionary, event, created_at) VALUES (?, NULL, ?)').run(dictionary, new Date().toISOString());
+  return Buffer.from(dictionaryText, 'utf8').subarray(-DICTIONARY_BYTES);
+}
+
+/** An event's dictionary from its sampled lines, oldest first (so the newest are nearest). */
+function eventDictionaryFrom(texts) {
+  return Buffer.from(texts.join(''), 'utf8').subarray(-DICTIONARY_BYTES);
+}
+
+/** Stores a dictionary (event null: the shared one) and has the codec use it. */
+function storeDictionary(database, codec, dictionary, event) {
+  database.prepare('INSERT INTO entry_dictionaries (dictionary, event, created_at) VALUES (?, ?, ?)').run(dictionary, event, new Date().toISOString());
   codec.loadDictionaries();
-  logger.debug(`Built journal entry dictionary ${codec.dictionaryId} (${dictionary.length} bytes, ${samplesByEvent.size} event types)`);
-  return true;
+  logger.debug(`Built journal entry dictionary ${codec.newestDictionaryId}${event ? ` for ${event}` : ''} (${dictionary.length} bytes)`);
 }
 
 /**
@@ -373,24 +527,32 @@ function buildSharedDictionary(database, codec) {
  * @returns {boolean} whether it was built
  */
 function buildEventDictionary(database, codec, event) {
+  const texts = sampleEventTexts(database, codec, event, EVENT_SAMPLE_COUNT);
+  if (texts.length === 0) return false;
+  storeDictionary(database, codec, eventDictionaryFrom(texts), event);
+  return true;
+}
+
+/**
+ * Up to count of an event's stored lines, spread evenly from its first entry to its last, oldest
+ * first. offsetFraction moves each pick part of the way to the next (0.5: halfway between the
+ * picks made without it).
+ */
+function sampleEventTexts(database, codec, event, count, offsetFraction = 0) {
   // Two queries, as SQLite only reads MIN or MAX straight off the index one at a time.
   const firstId = database.prepare('SELECT id FROM journal_entries WHERE event = ? ORDER BY id LIMIT 1').get(event)?.id;
   const lastId = database.prepare('SELECT id FROM journal_entries WHERE event = ? ORDER BY id DESC LIMIT 1').get(event)?.id;
-  if (firstId === undefined) return false;
+  if (firstId === undefined) return [];
   const selectSample = database.prepare('SELECT id, data FROM journal_entries WHERE event = ? AND id >= ? ORDER BY id LIMIT 1');
-  const step = Math.max(1, Math.floor((lastId - firstId) / EVENT_SAMPLE_COUNT));
+  const step = Math.max(1, Math.floor((lastId - firstId) / count));
   const texts = [];
-  for (let nextId = firstId; nextId <= lastId && texts.length < EVENT_SAMPLE_COUNT;) {
+  for (let nextId = firstId + Math.floor(step * offsetFraction); nextId <= lastId && texts.length < count;) {
     const sample = selectSample.get(event, nextId);
     if (!sample) break;
     texts.push(codec.decode(sample.data));
     nextId = Math.max(nextId + step, sample.id + 1);
   }
-  const dictionary = Buffer.from(texts.join(''), 'utf8').subarray(-DICTIONARY_BYTES);
-  database.prepare('INSERT INTO entry_dictionaries (dictionary, event, created_at) VALUES (?, ?, ?)').run(dictionary, event, new Date().toISOString());
-  codec.loadDictionaries();
-  logger.debug(`Built journal entry dictionary ${codec.dictionaryIdFor(event)} for ${event} (${dictionary.length} bytes, ${texts.length} entries)`);
-  return true;
+  return texts;
 }
 
 /**

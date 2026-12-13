@@ -253,6 +253,143 @@ test('per-event dictionaries: built while the journals are first read, so later 
   }
 });
 
+/**
+ * A session whose ShipLocker lines are written the way the game did in an early or a later era:
+ * the later ones share little text with the early ones, as the game's lines change over the years.
+ */
+function lockerSession(at, count, era) {
+  const events = [...sessionStart({ credits: 50_000, at })];
+  for (let index = 0; index < count; index += 1) {
+    const locker = era === 'early'
+      ? { Items: [{ Name: 'healthpack', Name_Localised: 'Medkit', Count: index % 7 }], Components: [], Data: [] }
+      : {
+        Items: [], Components: [{ Name: 'graphene', Name_Localised: 'Graphene', OwnerID: 0, Count: index % 11 }],
+        Consumables: [{ Name: 'energycell', Name_Localised: 'Energy Cell', OwnerID: 0, Count: 3 }, { Name: 'amm_grenade_frag', Name_Localised: 'Frag Grenade', OwnerID: 0, Count: index % 5 }],
+        Data: [{ Name: 'topographicalsurveys', Name_Localised: 'Topographical Surveys', OwnerID: 0, MissionID: 900_000 + index, Count: 1 }],
+      };
+    events.push(event('ShipLocker', locker, at));
+    events.push(event('Bounty', { Target: 'pirate', TotalReward: 1000 + index, VictimFaction: 'Brothers' }, at));
+  }
+  events.push(event('Shutdown', {}, at));
+  return events;
+}
+
+function dictionaryEvents(fixture) {
+  return fixture.database.prepare('SELECT event FROM entry_dictionaries ORDER BY id').all().map((row) => row.event);
+}
+
+function storedBytes(fixture, eventName) {
+  return fixture.database.prepare('SELECT SUM(length(data)) AS bytes FROM journal_entries WHERE event = ?').get(eventName).bytes;
+}
+
+test('dictionaries: a first read builds them from lines across all the journal files, before storing any', async () => {
+  const fixture = await createFixture();
+  try {
+    fixture.ingester.dictionarySettings = { minTrainingEntryCount: 100, minEventEntryCount: 100, checkEveryEntries: 100, sampleFileCount: 6 };
+    fixture.writeJournal(lockerSession('2026-01-01T00:00:00Z', 60, 'early'));
+    for (let day = 2; day <= 12; day += 1) fixture.writeJournal(lockerSession(`2026-01-${String(day).padStart(2, '0')}T00:00:00Z`, 60, 'later'));
+    await fixture.build();
+
+    assert.deepEqual(dictionaryEvents(fixture), [null, 'Bounty', 'ShipLocker']);
+    // Built before anything was stored: every entry already has its event's dictionary.
+    assert.deepEqual(entriesNotOnTheirDictionary(fixture), []);
+    assert.deepEqual(await compactJournalEntries(fixture.database, { minTrainingEntryCount: 100, minEventEntryCount: 100 }), { compressedCount: 0, keptCount: 0 });
+    assertEntriesMatchFiles(fixture);
+    // Counted from the 6 files read, for 12: 360 of each, so 720 (later checks start from there).
+    const checkedCounts = JSON.parse(fixture.database.prepare("SELECT value FROM storage_state WHERE key = 'dictionary_checked_counts'").get().value);
+    assert.deepEqual(checkedCounts, { Bounty: 720, ShipLocker: 720 });
+
+    // A database that has dictionaries already doesn't get them again.
+    fixture.writeJournal(lockerSession('2026-01-13T00:00:00Z', 60, 'later'));
+    await fixture.build();
+    assert.deepEqual(dictionaryEvents(fixture), [null, 'Bounty', 'ShipLocker']);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('dictionaries: one built from an event’s oldest entries is replaced once it has grown and a new one stores it much smaller', async () => {
+  const fixture = await createFixture();
+  try {
+    // Without sampling the files first, as before this: ShipLocker's dictionary comes from its early
+    // lines. Test-sized entries save far less than the minimum, so that's off.
+    const thresholds = { minTrainingEntryCount: 100, minEventEntryCount: 100, minReplacementSavedBytes: 0 };
+    fixture.ingester.dictionarySettings = { ...thresholds, checkEveryEntries: 100 };
+    fixture.writeJournal(lockerSession('2026-01-01T00:00:00Z', 120, 'early'));
+    await fixture.build();
+    assert.deepEqual(dictionaryEvents(fixture), [null, 'Bounty', 'ShipLocker']);
+
+    // Ten times as many, in the later form.
+    fixture.ingester.dictionarySettings = { ...thresholds, checkEveryEntries: Infinity };
+    for (let day = 2; day <= 9; day += 1) fixture.writeJournal(lockerSession(`2026-01-0${day}T00:00:00Z`, 150, 'later'));
+    await fixture.build();
+    const bytesBefore = storedBytes(fixture, 'ShipLocker');
+
+    const result = await compactJournalEntries(fixture.database, thresholds);
+    const dictionaries = fixture.database.prepare("SELECT id FROM entry_dictionaries WHERE event = 'ShipLocker' ORDER BY id").all().map((row) => row.id);
+    assert.equal(dictionaries.length, 2, 'ShipLocker has a new one');
+    assert.equal(getEntryCodec(fixture.database).dictionaryIdFor('ShipLocker'), dictionaries[1], 'and uses it');
+    assert.ok(result.compressedCount >= 1320, `${result.compressedCount} rewritten`);
+    assert.deepEqual(entriesNotOnTheirDictionary(fixture), []);
+    assertEntriesMatchFiles(fixture);
+    const bytesAfter = storedBytes(fixture, 'ShipLocker');
+    assert.ok(bytesAfter < bytesBefore * 0.8, `ShipLocker ${bytesBefore} -> ${bytesAfter} bytes`);
+
+    // Checked again only after growing that much again.
+    const dictionaryCount = dictionaryEvents(fixture).length;
+    assert.deepEqual(await compactJournalEntries(fixture.database, thresholds), { compressedCount: 0, keptCount: 0 });
+    assert.equal(dictionaryEvents(fixture).length, dictionaryCount);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('dictionaries: replacements leave the last ids for new event types', async () => {
+  const fixture = await createFixture();
+  try {
+    const thresholds = { minTrainingEntryCount: 100, minEventEntryCount: 100, minReplacementSavedBytes: 0 };
+    fixture.ingester.dictionarySettings = { ...thresholds, checkEveryEntries: 100 };
+    fixture.writeJournal(lockerSession('2026-01-01T00:00:00Z', 120, 'early'));
+    await fixture.build();
+    fixture.ingester.dictionarySettings = { ...thresholds, checkEveryEntries: Infinity };
+    for (let day = 2; day <= 9; day += 1) fixture.writeJournal(lockerSession(`2026-01-0${day}T00:00:00Z`, 150, 'later'));
+    await fixture.build();
+    // Ids used up to 235, by events with no entries (255 is the last; 20 are kept).
+    const insertDictionary = fixture.database.prepare("INSERT INTO entry_dictionaries (dictionary, event, created_at) VALUES (x'00', ?, '2026-01-01T00:00:00Z')");
+    while (fixture.database.prepare('SELECT MAX(id) AS id FROM entry_dictionaries').get().id < 235) insertDictionary.run(`Unseen${fixture.database.prepare('SELECT MAX(id) AS id FROM entry_dictionaries').get().id}`);
+    getEntryCodec(fixture.database).loadDictionaries();
+
+    await compactJournalEntries(fixture.database, thresholds);
+    assert.equal(fixture.database.prepare("SELECT COUNT(*) AS n FROM entry_dictionaries WHERE event = 'ShipLocker'").get().n, 1, 'not replaced');
+    assert.equal(fixture.database.prepare('SELECT MAX(id) AS id FROM entry_dictionaries').get().id, 235);
+    assertEntriesMatchFiles(fixture);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('dictionaries: a database from before the checks has each checked once, and a good dictionary is kept', async () => {
+  const fixture = await createFixture();
+  try {
+    const thresholds = { minTrainingEntryCount: 100, minEventEntryCount: 100, minReplacementSavedBytes: 0 };
+    fixture.ingester.dictionarySettings = { ...thresholds, checkEveryEntries: Infinity, sampleFileCount: 0 };
+    for (let day = 1; day <= 4; day += 1) fixture.writeJournal(lockerSession(`2026-01-0${day}T00:00:00Z`, 100, 'later'));
+    await fixture.build();
+    await compactJournalEntries(fixture.database, thresholds);
+    assert.deepEqual(dictionaryEvents(fixture), [null, 'Bounty', 'ShipLocker']);
+
+    // As left by an EDJT from before the checks: none recorded, so each is checked; the same lines
+    // throughout, so neither is replaced.
+    fixture.database.prepare("DELETE FROM storage_state WHERE key = 'dictionary_checked_counts'").run();
+    assert.deepEqual(await compactJournalEntries(fixture.database, thresholds), { compressedCount: 0, keptCount: 0 });
+    assert.deepEqual(dictionaryEvents(fixture), [null, 'Bounty', 'ShipLocker']);
+    const checkedCounts = JSON.parse(fixture.database.prepare("SELECT value FROM storage_state WHERE key = 'dictionary_checked_counts'").get().value);
+    assert.deepEqual(checkedCounts, { Bounty: 400, ShipLocker: 400 });
+  } finally {
+    await fixture.close();
+  }
+});
+
 test('per-event dictionaries: no more are built than the limit', async () => {
   const fixture = await createFixture();
   try {
