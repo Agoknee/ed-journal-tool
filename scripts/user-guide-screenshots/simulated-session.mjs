@@ -88,10 +88,11 @@ function buildSessionEvents() {
   });
   // A small mining stack from two stations: every Painite mission and one Gold mission delivered in
   // full but not handed in (filled), the rest of the Gold still to mine. Plus a delivery under way.
-  const miningMission = (minutes, commodity, count, reward, faction) => cargoMission(minutes, 'Mission_MiningWing', `Mine ${count} units of ${commodity}`,
-    commodity, commodity, count, reward, faction, { DestinationSystem: ORIGIN.system, DestinationStation: ORIGIN.station });
-  const fullDelivery = (minutes, mission) => entry(minutes, 'CargoDepot', {
-    MissionID: mission.MissionID, UpdateType: 'Deliver', CargoType: mission.Commodity_Localised, Count: mission.Count, StartMarketID: 0, EndMarketID: ORIGIN.marketId,
+  // Mining missions are handed in where they were taken, so the Gold is wanted at both stations.
+  const miningMission = (minutes, commodity, count, reward, faction, station = ORIGIN.station) => cargoMission(minutes, 'Mission_MiningWing',
+    `Mine ${count} units of ${commodity}`, commodity, commodity, count, reward, faction, { DestinationSystem: ORIGIN.system, DestinationStation: station });
+  const fullDelivery = (minutes, mission, marketId = ORIGIN.marketId) => entry(minutes, 'CargoDepot', {
+    MissionID: mission.MissionID, UpdateType: 'Deliver', CargoType: mission.Commodity_Localised, Count: mission.Count, StartMarketID: 0, EndMarketID: marketId,
     ItemsCollected: 0, ItemsDelivered: mission.Count, TotalItemsToDeliver: mission.Count, Progress: 0,
   });
   const goldFromLrrr = miningMission(124, 'Gold', 300, 31_500_000, ISSUING_FACTIONS[2]);
@@ -108,18 +109,18 @@ function buildSessionEvents() {
     entry(123.6, 'Undocked', { StationName: ORIGIN.station, MarketID: ORIGIN.marketId }),
     entry(123.2, 'Docked', { StationName: SECOND_STATION.name, StationType: 'Coriolis', MarketID: SECOND_STATION.marketId, StarSystem: ORIGIN.system, SystemAddress: ORIGIN.address }),
   );
-  const painiteFromElzar = miningMission(123, 'Painite', 120, 30_100_000, ISSUING_FACTIONS[1]);
-  const painiteFromElzarWing = miningMission(123, 'Painite', 88, 22_400_000, ISSUING_FACTIONS[3]);
+  const painiteFromElzar = miningMission(123, 'Painite', 120, 30_100_000, ISSUING_FACTIONS[1], SECOND_STATION.name);
+  const painiteFromElzarWing = miningMission(123, 'Painite', 88, 22_400_000, ISSUING_FACTIONS[3], SECOND_STATION.name);
   events.push(
-    miningMission(123, 'Gold', 280, 29_400_000, ISSUING_FACTIONS[3]),
+    miningMission(123, 'Gold', 280, 29_400_000, ISSUING_FACTIONS[3], SECOND_STATION.name),
     painiteFromElzar,
     painiteFromElzarWing,
+    fullDelivery(122.9, painiteFromElzar, SECOND_STATION.marketId),
+    fullDelivery(122.9, painiteFromElzarWing, SECOND_STATION.marketId),
     entry(122.8, 'Undocked', { StationName: SECOND_STATION.name, MarketID: SECOND_STATION.marketId }),
     entry(122.5, 'Docked', { StationName: ORIGIN.station, StationType: 'Orbis', MarketID: ORIGIN.marketId, StarSystem: ORIGIN.system, SystemAddress: ORIGIN.address }),
     fullDelivery(122.2, goldFromLrrr),
     fullDelivery(122.2, painiteFromLrrr),
-    fullDelivery(122.1, painiteFromElzar),
-    fullDelivery(122.1, painiteFromElzarWing),
     entry(122, 'CargoDepot', { MissionID: deliveryMissionId, UpdateType: 'Deliver', CargoType: 'Robotics', Count: 160, StartMarketID: ORIGIN.marketId, EndMarketID: ORIGIN.marketId, ItemsCollected: 160, ItemsDelivered: 160, TotalItemsToDeliver: 400, Progress: 0.4 }),
     entry(121, 'Cargo', { Vessel: 'Ship', Count: 138, Inventory: [
       { Name: 'gold', Count: 138, Stolen: 0 },
