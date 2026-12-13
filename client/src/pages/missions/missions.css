@@ -95,3 +95,11 @@ html:has(.afk-monitor-console-dialog[open]) { overflow: hidden; }
 .afk-console-window-header p { margin: 0; overflow-wrap: anywhere; }
 /* A commodity with every mission filled: the whole row faded, as done carrier orders are. */
 .mission-commodity-filled td { opacity: 0.55; }
+/* Stations a commodity still has to go to: one per line, so each reads as its own drop-off. */
+.mission-station-needs { display: flex; flex-direction: column; gap: 2px; font-variant-numeric: tabular-nums; }
+.mission-station-need { white-space: nowrap; }
+/* Covered by what's in the hold (assigned soonest expiry first): just fly it there. */
+.mission-station-need-covered { opacity: 0.6; }
+/* The Missions list's Show line (a details summary) with Hide Filled on its right; .details keeps its spacing. */
+.mission-list-toolbar { margin: 0; align-items: baseline; }
+.mission-station-need-check { margin-left: 6px; color: var(--color-live); }
