@@ -41,7 +41,7 @@ The [User Guide](docs/user-guide/README.md) walks through every page of the dash
 
 Downloads are on the [Releases](https://github.com/Agoknee/ed-journal-tool/releases) page.
 
-The Windows `.exe` is standalone and can run from any directory. When launched, it will minimize to the system tray (unless disabled via CLI parameters).
+The Windows `.exe` is standalone and can run from any directory. When launched, it will minimize to the system tray (unless disabled via CLI parameters). Started while it's already running, it opens the dashboard; if the running one is an older version, it says so instead: quit that one from its tray icon, then start the new one again.
 
 #### Windows: Smart App Control, SmartScreen and antivirus
 
@@ -54,7 +54,7 @@ The `.exe` isn't code-signed yet, and that affects Windows in three ways:
 The Linux installer `.sh` is a self-extracting shell script, which will install the application for the current user and add it to the launch menu.
 - If the installer is run with the `--service` parameter, the application will be installed as a user service. Running the application from the launch menu will open the web interface.
   - Running as a service is needed on Steam Deck, to allow it to continue running in both Game and Desktop modes.
-- Running a new version of the installer will upgrade an existing installation.
+- Running a new version of the installer will upgrade an existing installation. A service is restarted with the new version; a copy running in a terminal keeps the old one until it's closed and started again (the installer says so).
 
 ### Options
 

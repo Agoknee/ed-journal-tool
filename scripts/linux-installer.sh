@@ -258,6 +258,13 @@ else
   esac
   echo "It runs in a terminal window; the dashboard is at $DASHBOARD_URL."
   echo "To run it in the background from login instead: sh $0 --service"
+  # A copy started before this update keeps running the version it started with. (As a service,
+  # the restart above takes care of that; it's stopped already when the service was turned off.)
+  if command -v pgrep >/dev/null 2>&1 && pgrep -u "$(id -u)" -x "$APP_ID" >/dev/null 2>&1; then
+    echo
+    echo "$APP_NAME is running already. If it was started before this update, it's still the old"
+    echo "version: close it (CTRL+C in its terminal) and start it again to use $APP_VERSION."
+  fi
 fi
 echo "To remove it: sh $0 --uninstall"
 exit 0
