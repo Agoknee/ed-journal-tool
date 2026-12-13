@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import DataTable from '../../components/DataTable.jsx';
 import { Badge, LoadingState, ProgressBar, Section, StatCard, StatGrid } from '../../components/ui.jsx';
-import { formatCredits, formatDateTime, formatFullCredits, formatNumber, formatRelativeTime } from '../../format.js';
+import { formatCredits, formatDateTime, formatFullCredits, formatNumber, formatRelativeTime, formatSystemName } from '../../format.js';
 import { useApi } from '../../hooks/use-api.js';
 import { STORED_BOOLEAN, useStoredState } from '../../hooks/use-stored-state.js';
 import { getCategoryLabel, getDestinationText, getStationNames, renderExpiry, renderMissionFaction, renderPlace, renderStatus } from './mission-display.jsx';
@@ -10,6 +10,7 @@ import StackRewardCard from './StackRewardCard.jsx';
 export function CargoSection({ commanderFilter }) {
   const [showAllTypes, setShowAllTypes] = useState(false);
   const [hideFilled, setHideFilled] = useStoredState('missions.cargo.hideFilled', false, STORED_BOOLEAN);
+  const [showMissions, setShowMissions] = useStoredState('missions.cargo.showMissions', false, STORED_BOOLEAN);
   const cargoRequest = useApi('/api/stats/missions/cargo', { commander: commanderFilter });
   const showCommander = commanderFilter === 'all';
 
@@ -76,50 +77,61 @@ export function CargoSection({ commanderFilter }) {
                       return <Badge tone="live" title={row.isInCargoExact ? 'What’s left to deliver is in the hold' : APPROXIMATE_TITLE}>In Hold</Badge>;
                     },
                   },
+                  {
+                    key: 'stations',
+                    label: 'Deliver To',
+                    wrap: true,
+                    sortValue: (row) => row.stations[0]?.station ?? '',
+                    render: renderStationNeeds,
+                  },
                   { key: 'reward', label: 'Reward', align: 'right', render: (row) => <span title={formatFullCredits(row.reward)}>{formatCredits(row.reward)}</span> },
                 ]}
               />
               {commodities.some((commodity) => !commodity.isInCargoExact) && (
                 <p className="muted small">≈ {APPROXIMATE_TITLE}</p>
               )}
-              <div className="section-toolbar">
-                <h3 className="subheading">Missions</h3>
-                <label className="checkbox">
-                  <input type="checkbox" checked={hideFilled} onChange={(changeEvent) => setHideFilled(changeEvent.target.checked)} />
-                  Hide Filled Missions
-                </label>
-              </div>
-              <DataTable
-                tableId="missions.cargoMissions"
-                rows={hideFilled ? missions.filter((mission) => !isReady(mission)) : missions}
-                emptyMessage={hideFilled ? 'Every mission is filled.' : undefined}
-                columns={[
-                  { key: 'category', label: 'Type', render: (row) => getCategoryLabel(row.category) },
-                  ...(showCommander ? [{ key: 'commander_name', label: 'Commander', render: (row) => `CMDR ${row.commander_name}` }] : []),
-                  { key: 'commodity_name', label: 'Commodity' },
-                  {
-                    key: 'progress',
-                    label: 'Delivered',
-                    sortValue: (row) => row.delivered / (row.commodity_count || 1),
-                    render: (row) => (
-                      <span className="mission-progress-cell">
-                        <ProgressBar value={row.delivered} max={row.commodity_count} />
-                        <span>{formatNumber(row.delivered)} / {formatNumber(row.commodity_count)} t</span>
-                      </span>
-                    ),
-                  },
-                  { key: 'faction', label: 'Faction', wrap: true, render: renderMissionFaction },
-                  {
-                    key: 'destination',
-                    label: 'Deliver To',
-                    sortValue: getDestinationText,
-                    render: (row) => renderPlace(row.destination_system, row.destination_station),
-                  },
-                  { key: 'reward', label: 'Reward', align: 'right', render: (row) => <span title={formatFullCredits(row.reward)}>{formatCredits(row.reward)}</span> },
-                  { key: 'status', label: 'Status', render: renderStatus },
-                  { key: 'expiry', label: 'Expires', render: renderExpiry },
-                ]}
-              />
+              {/* Closed by default: the commodity table's Deliver To says where each commodity goes, so
+                  the full list is only for the details. Kept open once opened. */}
+              <details className="details" open={showMissions} onToggle={(toggleEvent) => setShowMissions(toggleEvent.currentTarget.open)}>
+                <summary>Show {formatNumber(missions.length)} {missions.length === 1 ? 'mission' : 'missions'}</summary>
+                <div className="section-toolbar mission-list-toolbar">
+                  <label className="checkbox">
+                    <input type="checkbox" checked={hideFilled} onChange={(changeEvent) => setHideFilled(changeEvent.target.checked)} />
+                    Hide Filled Missions
+                  </label>
+                </div>
+                <DataTable
+                  tableId="missions.cargoMissions"
+                  rows={hideFilled ? missions.filter((mission) => !isReady(mission)) : missions}
+                  emptyMessage={hideFilled ? 'Every mission is filled.' : undefined}
+                  columns={[
+                    { key: 'category', label: 'Type', render: (row) => getCategoryLabel(row.category) },
+                    ...(showCommander ? [{ key: 'commander_name', label: 'Commander', render: (row) => `CMDR ${row.commander_name}` }] : []),
+                    { key: 'commodity_name', label: 'Commodity' },
+                    {
+                      key: 'progress',
+                      label: 'Delivered',
+                      sortValue: (row) => row.delivered / (row.commodity_count || 1),
+                      render: (row) => (
+                        <span className="mission-progress-cell">
+                          <ProgressBar value={row.delivered} max={row.commodity_count} />
+                          <span>{formatNumber(row.delivered)} / {formatNumber(row.commodity_count)} t</span>
+                        </span>
+                      ),
+                    },
+                    { key: 'faction', label: 'Faction', wrap: true, render: renderMissionFaction },
+                    {
+                      key: 'destination',
+                      label: 'Deliver To',
+                      sortValue: getDestinationText,
+                      render: (row) => renderPlace(row.destination_system, row.destination_station),
+                    },
+                    { key: 'reward', label: 'Reward', align: 'right', render: (row) => <span title={formatFullCredits(row.reward)}>{formatCredits(row.reward)}</span> },
+                    { key: 'status', label: 'Status', render: renderStatus },
+                    { key: 'expiry', label: 'Expires', render: renderExpiry },
+                  ]}
+                />
+              </details>
             </>
           );
         }}
@@ -211,12 +223,65 @@ function isAllFilled(row) {
   return row.missionCount > 0 && row.filledCount === row.missionCount;
 }
 
+/**
+ * Where a commodity still has to go: one entry per station with tonnes left to deliver there, the
+ * soonest expiring first. The hold isn't tied to a mission until it's delivered, so it's assigned in
+ * that same order, top entry first: a guess, but the one that matches delivering to what expires first.
+ */
+function getStationNeeds(missions, inCargo) {
+  const stationsByPlace = new Map();
+  for (const mission of missions) {
+    if (!mission.remaining) continue;
+    // Mining and source missions name the station they're handed in at; older ones may not.
+    const system = mission.destination_system ?? mission.origin_system;
+    const station = mission.destination_station ?? mission.destination_settlement ?? mission.origin_station ?? system ?? 'Unknown';
+    const place = `${system}|${station}`;
+    const need = stationsByPlace.get(place) ?? { place, system, station, remaining: 0, expiry: null };
+    need.remaining += mission.remaining;
+    if (mission.expiry && (!need.expiry || mission.expiry < need.expiry)) need.expiry = mission.expiry;
+    stationsByPlace.set(place, need);
+  }
+  let holdLeft = inCargo;
+  return [...stationsByPlace.values()]
+    .sort((first, second) => (first.expiry ?? '9999').localeCompare(second.expiry ?? '9999') || second.remaining - first.remaining)
+    .map((need) => {
+      const inHold = Math.min(need.remaining, holdLeft);
+      holdLeft -= inHold;
+      return { ...need, inHold, stillToFind: need.remaining - inHold };
+    });
+}
+
+function renderStationNeeds(row) {
+  if (row.stations.length === 0) return <span className="muted">—</span>;
+  const systemCount = new Set(row.stations.map((need) => need.system)).size;
+  const approximate = row.isInCargoExact ? '' : '≈ ';
+  return (
+    <span className="mission-station-needs">
+      {row.stations.map((need) => {
+        const holdNote = need.inHold
+          ? `${approximate}${formatNumber(need.inHold)} t from the hold, ${approximate}${formatNumber(need.stillToFind)} t still needed`
+          : `${formatNumber(need.stillToFind)} t still needed`;
+        const isCovered = need.stillToFind === 0;
+        return (
+          <span key={need.place} className={isCovered ? 'mission-station-need mission-station-need-covered' : 'mission-station-need'}
+            title={`${[formatSystemName(need.system), need.station].filter(Boolean).join(' · ')}\n${formatNumber(need.remaining)} t to deliver: ${holdNote}`}>
+            {systemCount > 1 && need.system && need.system !== need.station ? `${formatSystemName(need.system)} · ` : ''}{need.station}
+            {' '}<span className="muted">{formatNumber(need.remaining)} t</span>
+            {isCovered && <span className="mission-station-need-check" aria-label="in the hold">✓</span>}
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
 /** The server's commodity totals, limited to the commodities of the missions shown. */
 function summarizeCommodities(missions, allCommodities) {
   const totalsByKey = new Map();
   for (const mission of missions) {
     const key = `${mission.commander_id}|${mission.commodity}`;
-    const totals = totalsByKey.get(key) ?? { missionCount: 0, filledCount: 0, required: 0, delivered: 0, remaining: 0, reward: 0 };
+    const totals = totalsByKey.get(key) ?? { missionCount: 0, filledCount: 0, required: 0, delivered: 0, remaining: 0, reward: 0, missions: [] };
+    totals.missions.push(mission);
     totals.missionCount += 1;
     if (mission.status === 'filled') totals.filledCount += 1;
     totals.required += mission.commodity_count;
@@ -228,8 +293,13 @@ function summarizeCommodities(missions, allCommodities) {
   return allCommodities
     .filter((commodity) => totalsByKey.has(commodity.key))
     .map((commodity) => {
-      const totals = totalsByKey.get(commodity.key);
-      return { ...commodity, ...totals, stillToFind: Math.max(0, totals.remaining - commodity.inCargo) };
+      const { missions: commodityMissions, ...totals } = totalsByKey.get(commodity.key);
+      return {
+        ...commodity,
+        ...totals,
+        stillToFind: Math.max(0, totals.remaining - commodity.inCargo),
+        stations: getStationNeeds(commodityMissions, commodity.inCargo),
+      };
     })
     // Ones still being worked on first (the server's order: most left to deliver first).
     .sort((first, second) => Number(isAllFilled(first)) - Number(isAllFilled(second)));
