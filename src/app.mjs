@@ -9,7 +9,7 @@ import { TickMonitor } from './bgs-ticks.mjs';
 import { ClockMonitor } from './clock-check.mjs';
 import { openDatabase } from './database/database.mjs';
 import { clearDatabase, keepResetCopy } from './database/database-maintenance.mjs';
-import { compactJournalEntries, shrinkDatabaseFile, vacuumIfDue } from './database/entry-compression.mjs';
+import { compactJournalEntries, isStartupVacuumDue, shrinkDatabaseFile, vacuumIfDue } from './database/entry-compression.mjs';
 import { IncompatibleDatabaseError } from './database/schema-version.mjs';
 import { ensureDataDirectory, inaraAssetDirectory } from './data-paths.mjs';
 import { EventHub } from './events/event-hub.mjs';
@@ -93,9 +93,43 @@ export async function startApp() {
     for (const directory of missingDirectories) logger.warn(`Journal directory not found: "${directory}"; it will be read once it's there.`);
   }
 
+  // The tray icon comes first: opening the database can take a while (the first start after an
+  // update changes it, and nothing else runs meanwhile, the web server neither). It's a program of
+  // its own, so it can say the app is starting, and have "Open Dashboard" wait for the web server.
+  // Quit before everything's running just exits; once it is, shutDown stops it all.
+  let database = null;
+  let canShutDown = false;
+  let markServerListening;
+  const serverListening = new Promise((resolve) => { markServerListening = resolve; });
+  const tray = !showsTray ? null : await startTrayIcon({
+    title: APP_NAME,
+    dashboardUrl,
+    logPath: isInBackground ? backgroundLogPath : (options.logFile ? path.resolve(options.logFile) : null),
+    iconPath: path.join(projectRootPath, 'packaging', 'edjt.ico'),
+    notification: isInBackground ? `Running in the background. The dashboard is at ${dashboardUrl}.` : null,
+    busyText: 'Starting',
+    onQuit: () => (canShutDown ? shutDown() : quitWhileStarting()),
+    // Without its icon, a background copy would be out of sight: show the dashboard instead (once
+    // there's one to show).
+    onFailure: () => {
+      if (isInBackground) serverListening.then(() => { if (!isShuttingDown) openInBrowser(dashboardUrl); });
+    },
+  }).catch((error) => {
+    logger.warn(`Couldn't show the tray icon: ${error.message}`);
+    return null;
+  });
+  function quitWhileStarting() {
+    logger.info('Quit while starting.');
+    try {
+      database?.close();
+    } catch {
+      // Still in use: exiting leaves it as it was (anything unfinished is rolled back next start).
+    }
+    process.exit(0);
+  }
+
   const databasePath = path.resolve(options.database);
   logger.debug(`Opening database "${databasePath}"`);
-  let database;
   try {
     database = openDatabase(databasePath, { appVersion });
   } catch (error) {
@@ -203,36 +237,21 @@ export async function startApp() {
   }
   process.on('SIGINT', shutDown);
   process.on('SIGTERM', shutDown);
+  canShutDown = true;
 
   httpServer.on('error', (error) => {
     logger.error(`Web server failed to start: ${error.message}`);
     process.exit(1);
   });
-  // Settled once the web server is up and the tray icon's program started (or that failed).
-  const serverAndTrayStarted = new Promise((resolve) => {
-    httpServer.listen(options.port, options.bind, () => {
-      logger.info(`Dashboard and API available at ${dashboardUrl} (bound to ${options.bind})`);
-      if (options.bind !== '127.0.0.1' && options.bind !== 'localhost') {
-        logger.info(settings.getInternal('passwordHash')
-          ? 'Other devices log in with the password set in Settings.'
-          : `Other devices can't use the dashboard until a password is set in Settings (at ${dashboardUrl}, on this computer).`);
-      }
-      reportBackgroundReady();
-      if (!showsTray) {
-        resolve();
-        return;
-      }
-      startTrayIcon({
-        title: APP_NAME,
-        dashboardUrl,
-        logPath: isInBackground ? backgroundLogPath : (options.logFile ? path.resolve(options.logFile) : null),
-        iconPath: path.join(projectRootPath, 'packaging', 'edjt.ico'),
-        notification: isInBackground ? `Running in the background. The dashboard is at ${dashboardUrl}.` : null,
-        onQuit: shutDown,
-        // Without its icon, a background copy would be out of sight: show the dashboard instead.
-        onFailure: () => { if (isInBackground && !isShuttingDown) openInBrowser(dashboardUrl); },
-      }).catch((error) => logger.warn(`Couldn't show the tray icon: ${error.message}`)).finally(resolve);
-    });
+  httpServer.listen(options.port, options.bind, () => {
+    logger.info(`Dashboard and API available at ${dashboardUrl} (bound to ${options.bind})`);
+    if (options.bind !== '127.0.0.1' && options.bind !== 'localhost') {
+      logger.info(settings.getInternal('passwordHash')
+        ? 'Other devices log in with the password set in Settings.'
+        : `Other devices can't use the dashboard until a password is set in Settings (at ${dashboardUrl}, on this computer).`);
+    }
+    reportBackgroundReady();
+    markServerListening();
   });
 
   clockMonitor.start();
@@ -246,10 +265,16 @@ export async function startApp() {
       .catch((error) => logger.warn(`Couldn't download the Inara images: ${error.message}`));
   }
   // Shrinking a large database holds everything up for a minute or two (nothing else runs during
-  // a VACUUM), so it waits until the server answers and the tray icon is there, rather than
-  // leaving no sign EDJT is running.
-  await serverAndTrayStarted;
-  vacuumIfDue(database);
+  // a VACUUM, the web server neither: the dashboard doesn't load meanwhile). The tray icon, still
+  // saying "Starting", says so first, as it can't once the shrink has started; its "Open Dashboard"
+  // waits until it's done.
+  await serverListening;
+  if (isStartupVacuumDue(database)) {
+    await tray?.setBusy('Shrinking the database file');
+    await tray?.notify('Shrinking the database file, which can take a minute or two. The dashboard answers once that\'s done.');
+    vacuumIfDue(database);
+  }
+  await tray?.setIdle();
   await journalMonitor.scanJournalDirectory();
   // Entries stored before the compression dictionaries they now have (a new database's first ones,
   // or all of them when a new kind of dictionary comes in an update) are compressed again, in the
