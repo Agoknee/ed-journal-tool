@@ -29,6 +29,11 @@ const TRAY_ICON_PATH = path.join(TRAY_DIRECTORY, 'edjt.ico');
 const TRAY_STAMP_PATH = path.join(TRAY_DIRECTORY, 'edjt-tray.stamp');
 /** How much of the tray program's error output is kept (for the message when it closes). */
 const MAX_ERROR_OUTPUT_CHARACTERS = 4096;
+/**
+ * How long a message to the tray program is waited for before carrying on anyway. It's a few bytes
+ * into a pipe, so it's at once, but startup mustn't wait on an icon.
+ */
+const MESSAGE_TIMEOUT_MS = 1000;
 
 /**
  * The tray program, compiled when it's missing or its source or icon changed.
@@ -76,11 +81,20 @@ async function trayProgram(iconPath) {
  * @param {string | null} [options.logPath]   for "Show Log"
  * @param {string} [options.iconPath]         an .ico; else the executable's own icon
  * @param {string | null} [options.notification]  shown when the icon appears
+ * @param {string | null} [options.busyText]  what the app is doing as the icon appears (see setBusy)
  * @param {() => void} options.onQuit
  * @param {() => void} [options.onFailure]    the icon couldn't be shown (or its process ended)
- * @returns {Promise<{ process: import('node:child_process').ChildProcess }>}
+ * @returns {Promise<TrayIcon>}
+ *
+ * @typedef {object} TrayIcon
+ * @property {import('node:child_process').ChildProcess} process
+ * @property {(text: string) => Promise<void>} setBusy  says what the app is doing while it can't
+ *   answer (opening or shrinking the database), and has "Open Dashboard" wait for it. Resolves once
+ *   the tray program has it, so it's said before whatever holds the app up starts.
+ * @property {() => Promise<void>} setIdle  done: the dashboard answers
+ * @property {(text: string) => Promise<void>} notify  shows a notification
  */
-export async function startTrayIcon({ title, dashboardUrl, logPath = null, iconPath = '', notification = null, onQuit, onFailure = () => {} }) {
+export async function startTrayIcon({ title, dashboardUrl, logPath = null, iconPath = '', notification = null, busyText = null, onQuit, onFailure = () => {} }) {
   let command;
   let args;
   let script = null;
@@ -101,9 +115,12 @@ export async function startTrayIcon({ title, dashboardUrl, logPath = null, iconP
     script = `& {\n${TRAY_SCRIPT}\n}\n\n`;
   }
 
+  // The compiled program reads the app's messages on stdin (tray.cs.mjs). PowerShell's stdin is its
+  // script, so it gets none: it's never busy, and "Open Dashboard" opens the page at once.
+  const takesMessages = script === null;
   const trayProcess = spawn(command, args, {
     windowsHide: true,
-    stdio: [script === null ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+    stdio: ['pipe', 'pipe', 'pipe'],
     env: {
       ...process.env,
       EDJT_TRAY_TITLE: title,
@@ -113,12 +130,23 @@ export async function startTrayIcon({ title, dashboardUrl, logPath = null, iconP
       EDJT_TRAY_EXE: process.execPath,
       EDJT_TRAY_PARENT_PID: String(process.pid),
       EDJT_TRAY_NOTIFY: notification ?? '',
+      EDJT_TRAY_BUSY: takesMessages ? (busyText ?? '') : '',
     },
   });
 
-  if (script !== null) {
-    trayProcess.stdin.on('error', () => {}); // a PowerShell that didn't start: reported by 'error' below
-    trayProcess.stdin.end(script);
+  trayProcess.stdin.on('error', () => {}); // a program that didn't start or has gone: reported by 'error' or 'exit' below
+  if (script !== null) trayProcess.stdin.end(script);
+
+  /** Sends the tray program a line (see tray.cs.mjs), resolving once it's in the pipe. */
+  function send(line) {
+    if (!takesMessages || !trayProcess.stdin.writable) return Promise.resolve();
+    return new Promise((resolve) => {
+      const timer = setTimeout(resolve, MESSAGE_TIMEOUT_MS);
+      trayProcess.stdin.write(`${line.replace(/[\r\n]+/g, ' ')}\n`, () => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
   }
 
   let hasQuit = false;
@@ -142,5 +170,10 @@ export async function startTrayIcon({ title, dashboardUrl, logPath = null, iconP
     logger.warn(`The tray icon closed (exit code ${code})${errorOutput.trim() ? `: ${errorOutput.trim().split('\n')[0]}` : ''}`);
     onFailure();
   });
-  return { process: trayProcess };
+  return {
+    process: trayProcess,
+    setBusy: (text) => send(`busy ${text}`),
+    setIdle: () => send('idle'),
+    notify: (text) => send(`notify ${text}`),
+  };
 }
