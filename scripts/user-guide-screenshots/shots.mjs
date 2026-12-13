@@ -130,7 +130,7 @@ export const shots = [
     await scrollToSection('missions-cargo')(page);
     await page.getByText('Include Delivery and Source Missions').click();
     // The Missions table starts closed; the guide shows it too.
-    await page.locator('#missions-cargo details summary').click();
+    await page.locator('#missions-cargo .mission-list-toolbar summary').click();
   } },
 
   // Current Projects from the simulated session (a colonisation build hauled a few hours ago): a

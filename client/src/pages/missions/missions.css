@@ -100,5 +100,6 @@ html:has(.afk-monitor-console-dialog[open]) { overflow: hidden; }
 .mission-station-need { white-space: nowrap; }
 /* Covered by what's in the hold (assigned soonest expiry first): just fly it there. */
 .mission-station-need-covered { opacity: 0.6; }
-.mission-list-toolbar { margin-top: 0; }
+/* The Missions list's Show line (a details summary) with Hide Filled on its right; .details keeps its spacing. */
+.mission-list-toolbar { margin: 0; align-items: baseline; }
 .mission-station-need-check { margin-left: 6px; color: var(--color-live); }

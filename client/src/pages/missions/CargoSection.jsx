@@ -91,15 +91,21 @@ export function CargoSection({ commanderFilter }) {
                 <p className="muted small">≈ {APPROXIMATE_TITLE}</p>
               )}
               {/* Closed by default: the commodity table's Deliver To says where each commodity goes, so
-                  the full list is only for the details. Kept open once opened. */}
-              <details className="details" open={showMissions} onToggle={(toggleEvent) => setShowMissions(toggleEvent.currentTarget.open)}>
-                <summary>Show {formatNumber(missions.length)} {missions.length === 1 ? 'mission' : 'missions'}</summary>
-                <div className="section-toolbar mission-list-toolbar">
+                  the full list is only for the details. Kept open once opened. The <details> is only the
+                  toggle (looking like the massacre stack's), with the table after it, so Hide Filled can
+                  share its line without being part of the toggle. */}
+              <div className="section-toolbar mission-list-toolbar">
+                <details className="details" open={showMissions} onToggle={(toggleEvent) => setShowMissions(toggleEvent.currentTarget.open)}>
+                  <summary>Show {formatNumber(missions.length)} {missions.length === 1 ? 'mission' : 'missions'}</summary>
+                </details>
+                {showMissions && (
                   <label className="checkbox">
                     <input type="checkbox" checked={hideFilled} onChange={(changeEvent) => setHideFilled(changeEvent.target.checked)} />
                     Hide Filled Missions
                   </label>
-                </div>
+                )}
+              </div>
+              {showMissions && (
                 <DataTable
                   tableId="missions.cargoMissions"
                   rows={hideFilled ? missions.filter((mission) => !isReady(mission)) : missions}
@@ -131,7 +137,7 @@ export function CargoSection({ commanderFilter }) {
                     { key: 'expiry', label: 'Expires', render: renderExpiry },
                   ]}
                 />
-              </details>
+              )}
             </>
           );
         }}
