@@ -66,16 +66,18 @@ export function getTimeRangeFilter(query) {
  * @param {object} columns
  * @param {string} [columns.commanderColumn]
  * @param {string} [columns.timestampColumn]
+ * @param {boolean} [columns.isTimestampInSeconds]  The column holds Unix seconds, not journal timestamp text.
  * @param {string[]} [columns.searchColumns]
  */
-export function addStandardFilters(sqlFilter, query, { commanderColumn, timestampColumn, searchColumns = [] }) {
+export function addStandardFilters(sqlFilter, query, { commanderColumn, timestampColumn, isTimestampInSeconds = false, searchColumns = [] }) {
   const commanderId = getCommanderIdFilter(query);
   if (commanderColumn && commanderId !== null) sqlFilter.add(`${commanderColumn} = ?`, commanderId);
 
   if (timestampColumn) {
     const { fromTimestamp, toTimestamp } = getTimeRangeFilter(query);
-    if (fromTimestamp) sqlFilter.add(`${timestampColumn} >= ?`, toJournalTimestamp(fromTimestamp));
-    if (toTimestamp) sqlFilter.add(`${timestampColumn} <= ?`, toJournalTimestamp(toTimestamp));
+    const toColumnValue = isTimestampInSeconds ? toUnixSeconds : toJournalTimestamp;
+    if (fromTimestamp) sqlFilter.add(`${timestampColumn} >= ?`, toColumnValue(fromTimestamp));
+    if (toTimestamp) sqlFilter.add(`${timestampColumn} <= ?`, toColumnValue(toTimestamp));
   }
 
   const likePattern = getSearchPattern(query);
@@ -127,11 +129,14 @@ export function getOrderByClause(query, sortableColumns, defaultSortKey) {
  * @param {SqlFilter} options.sqlFilter
  * @param {string} options.orderByClause
  * @param {{ limit: number, offset: number }} options.pagination
+ * @param {string} [options.countFromSql]  FROM ... (no WHERE) for counting the rows, when selectSql's
+ *   joins only add columns: counting millions of rows through them is slow, and they don't change the count.
  */
-export function runPaginatedQuery(database, { selectSql, sqlFilter, orderByClause, pagination }) {
-  const { total } = database
-    .prepare(`SELECT COUNT(*) AS total FROM (${selectSql} ${sqlFilter.whereClause})`)
-    .get(...sqlFilter.parameters);
+export function runPaginatedQuery(database, { selectSql, sqlFilter, orderByClause, pagination, countFromSql }) {
+  const countSql = countFromSql
+    ? `SELECT COUNT(*) AS total ${countFromSql} ${sqlFilter.whereClause}`
+    : `SELECT COUNT(*) AS total FROM (${selectSql} ${sqlFilter.whereClause})`;
+  const { total } = database.prepare(countSql).get(...sqlFilter.parameters);
 
   const rows = database
     .prepare(`${selectSql} ${sqlFilter.whereClause} ${orderByClause} LIMIT ? OFFSET ?`)
@@ -157,6 +162,11 @@ function parseTimestamp(value, { isEndOfRange = false } = {}) {
   const isDateOnly = /^\d{4}-\d{2}-\d{2}$/.test(value.trim());
   const parsedDate = new Date(isDateOnly ? `${value.trim()}T${isEndOfRange ? '23:59:59' : '00:00:00'}Z` : value);
   return Number.isNaN(parsedDate.getTime()) ? null : parsedDate.toISOString();
+}
+
+/** Any date (a Date, a millisecond count or an ISO string) as whole seconds since 1970 (UTC). */
+export function toUnixSeconds(value) {
+  return Math.floor(new Date(value).getTime() / 1000);
 }
 
 function escapeLikePattern(text) {

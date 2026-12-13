@@ -75,6 +75,7 @@ export async function createFixture({ folderCount = 1 } = {}) {
       let needsStatsRebuild = false;
       const listing = await ingester.listJournalFiles();
       ingester.markMissingFiles(listing);
+      await ingester.buildDictionariesBeforeFirstRead(listing.files);
       for (const file of listing.files) {
         if ((await ingester.processFile(file.directory, file.fileName)).requiresStatsRebuild) needsStatsRebuild = true;
       }

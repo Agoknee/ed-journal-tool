@@ -81,8 +81,6 @@ export default function SettingsPage() {
 }
 
 const DATABASE_REFRESH_MS = 30 * 1000;
-/** Below this much free space inside the file, shrinking it isn't offered (the server's automatic threshold too). */
-const SHRINK_WORTHWHILE_BYTES = 50 * 1024 * 1024;
 
 /**
  * The database: its size on disk and what it holds, whether chat is recorded, a link to the
@@ -172,9 +170,10 @@ function DatabaseSection({ needsPassword, isSecure, recordChat, onSettingsChange
           <ChatRecordingSetting recordChat={recordChat} onChanged={onSettingsChanged} />
           <div className="settings-actions">
             <a className="button" href="#/journals">Journal Details</a>
-            {(database.isShrinkDue || database.sizeOnDisk.freeBytes >= SHRINK_WORTHWHILE_BYTES) && (
-              <button type="button" disabled={isShrinking} onClick={shrink}>{isShrinking ? 'Shrinking…' : 'Shrink Database File'}</button>
-            )}
+            {/* Always offered: "free inside" counts only whole free pages, and a file with none can
+                still have half-empty ones (a fresh import of 1.8M entries: 6%), which only a shrink
+                shows. */}
+            <button type="button" disabled={isShrinking} onClick={shrink}>{isShrinking ? 'Shrinking…' : 'Shrink Database File'}</button>
             {/* Resetting sends the password, so the server only allows it over a secure connection. */}
             {!isResetOpen && isSecure && <button type="button" className="button-danger" onClick={() => setIsResetOpen(true)}>Reset Database…</button>}
           </div>
@@ -182,6 +181,12 @@ function DatabaseSection({ needsPassword, isSecure, recordChat, onSettingsChange
             <p className="muted small">
               Stored entries were compressed again or removed, so the database file can be made smaller. It’s done by itself the next time EDJT
               starts, or now with Shrink Database File.
+            </p>
+          )}
+          {!database.isShrinkDue && !isShrinking && !shrinkMessage && (
+            <p className="muted small">
+              Shrink Database File rewrites the file without the space left unused inside it: usually a few percent. After chat is removed or
+              entries are compressed again, EDJT does it by itself on the next start.
             </p>
           )}
           {isShrinking && <p className="muted small">Rewriting the database file without its free space. EDJT does nothing else meanwhile, which can take a minute or two for a large database.</p>}

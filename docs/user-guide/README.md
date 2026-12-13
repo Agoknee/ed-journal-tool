@@ -868,11 +868,12 @@ The first table has a row for each commodity (and commander), with:
 - how much **Remains** to be delivered
 - how much is **In Hold** right now
 - how much is **Still Needed**: what remains, minus what's in your hold. It shows **In Hold** when your hold already has everything that's left, and **Filled** once every mission for the commodity is filled.
+- where to **Deliver To**: each station that still needs the commodity, with the tonnes left to deliver there, soonest expiring first. A station leaves the list once its missions are filled. Your hold is counted toward the stations from the top down, so a station it already covers is faded and ticked (✓): just fly it there. Hover over a station to see its system and how much of it comes from your hold. That's EDJT's guess, since cargo isn't tied to a mission until you deliver it.
 - what the missions pay
 
 Commodities with every mission filled go to the bottom of the table, faded. When your cargo had to be worked out from journal events (see [Inventory](#inventory)), the hold and still-needed amounts are marked with ≈.
 
-The **Missions** table lists each mission with its type, commodity, progress, faction (a wing icon marks a wing mission), where to deliver it, reward, status, and expiry. The status is **Active** (blue) while there's more to deliver, then **Filled** (green) until it's handed in, whether everything's been delivered or the game has sent you back to the mission giver.
+Under it, click **Show *n* missions** for the **Missions** table (it stays open until you close it). It lists each mission with its type, commodity, progress, faction (a wing icon marks a wing mission), where to deliver it, reward, status, and expiry. Tick **Hide Filled Missions** to list only the ones with more to deliver. The status is **Active** (blue) while there's more to deliver, then **Filled** (green) until it's handed in, whether everything's been delivered or the game has sent you back to the mission giver.
 
 ![Mining and delivery missions](images/cargo-missions.png)
 

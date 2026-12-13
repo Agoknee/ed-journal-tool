@@ -98,6 +98,7 @@ export class JournalMonitor {
     const listing = await this.ingester.listJournalFiles();
     const journalFiles = listing.files;
     this.ingester.markMissingFiles(listing);
+    await this.ingester.buildDictionariesBeforeFirstRead(journalFiles);
     this.scanProgress = { isScanning: true, totalFiles: journalFiles.length, processedFiles: 0, newEntries: 0 };
     logger.info(`Scanning ${journalFiles.length} journal files in ${this.describeDirectories()}...`);
     this.eventHub.publish('scan', this.scanProgress);

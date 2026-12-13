@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { lstat, open, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { runInTransaction } from '../database/database.mjs';
-import { buildDueDictionaries, getEntryCodec } from '../database/entry-compression.mjs';
+import { buildDictionariesFromSamples, buildDueDictionaries, getEntryCodec } from '../database/entry-compression.mjs';
 import { logger } from '../logger.mjs';
 import { createCarrierSnapshotRecorder } from './carrier-snapshots.mjs';
 import { getChatRecording, isStoredWithoutChat } from './chat-recording.mjs';
@@ -22,6 +22,19 @@ const ACTIVE_WINDOW_MS = 60 * 60 * 1000;
  * per-file event counts, a tenth of a second on a very large database).
  */
 const DICTIONARY_CHECK_ENTRY_COUNT = 50_000;
+/**
+ * Journal files read, spread over all of them, for the compression dictionaries of a database's
+ * first read (a few seconds for a large set), and the lines kept of each event from each.
+ */
+const DICTIONARY_SAMPLE_FILE_COUNT = 120;
+const DICTIONARY_SAMPLE_LINES_PER_FILE = 2;
+
+/** A line number mixed into an unrelated-looking whole number (a 32-bit integer hash), for picking samples. */
+function scrambleLineNumber(lineNumber) {
+  let value = Math.imul(lineNumber ^ 0x9e3779b9, 0x85ebca6b);
+  value = Math.imul(value ^ (value >>> 13), 0xc2b2ae35);
+  return (value ^ (value >>> 16)) >>> 0;
+}
 
 /** How much of a file is read to find its first entry (the Fileheader line is a few hundred bytes). */
 const HEADER_READ_BYTES = 64 * 1024;
@@ -56,7 +69,7 @@ export class JournalIngester {
      * How often (in entries stored) to check for compression dictionaries that are due, and the
      * thresholds for them (buildDueDictionaries' defaults; tests lower them).
      */
-    this.dictionarySettings = { checkEveryEntries: DICTIONARY_CHECK_ENTRY_COUNT };
+    this.dictionarySettings = { checkEveryEntries: DICTIONARY_CHECK_ENTRY_COUNT, sampleFileCount: DICTIONARY_SAMPLE_FILE_COUNT };
     this.entriesSinceDictionaryCheck = 0;
     this.backfillHeaderHashes();
     checkStoredEntryOrderOnce(database);
@@ -212,6 +225,64 @@ export class JournalIngester {
     if (this.entriesSinceDictionaryCheck < this.dictionarySettings.checkEveryEntries) return;
     this.entriesSinceDictionaryCheck = 0;
     buildDueDictionaries(this.database, this.dictionarySettings);
+  }
+
+  /**
+   * Before a database's first read (no compression dictionaries yet), builds them from lines of
+   * journal files spread over all of them, so the entries are stored with dictionaries that fit
+   * what the game writes now, not only what it wrote in the oldest journals (see
+   * buildDictionariesFromSamples). Nothing is stored but the dictionaries.
+   * @param {{ directory: string, fileName: string }[]} files  every journal file, oldest first
+   */
+  async buildDictionariesBeforeFirstRead(files) {
+    const { sampleFileCount, ...thresholds } = this.dictionarySettings;
+    if (!sampleFileCount || files.length === 0 || getEntryCodec(this.database).newestDictionaryId !== 0) return;
+    const sampledFiles = [];
+    const step = files.length / Math.min(files.length, sampleFileCount);
+    for (let position = 0; position < files.length; position += step) sampledFiles.push(files[Math.floor(position)]);
+
+    const isChatRecorded = getChatRecording(this.database).isRecorded;
+    const samplesByEvent = new Map();
+    let readCount = 0;
+    for (const { directory, fileName } of sampledFiles) {
+      let readResult;
+      try {
+        const filePath = path.join(directory, fileName);
+        // lstat: a link named like a journal is never followed, as when the journals are read.
+        const fileStats = await lstat(filePath);
+        if (!fileStats.isFile()) continue;
+        readResult = await readJournalLines(filePath, { startOffset: 0, endOffset: fileStats.size, startLineNumber: 0, isSettled: true });
+      } catch {
+        continue; // read with the rest, or reported, when the journals are read
+      }
+      readCount += 1;
+      // Each event's lines kept from this file, picked from anywhere in it (reservoir sampling): a
+      // file's first lines of an event aren't typical (its first Music is always the main menu's).
+      // The picks come from the line numbers, so the same files always give the same dictionaries.
+      const keptInFile = new Map();
+      for (const { journalEntry, rawLine, lineNumber } of readResult.parsedLines) {
+        if (!isChatRecorded && !isStoredWithoutChat(journalEntry)) continue;
+        const event = journalEntry.event;
+        const samples = samplesByEvent.get(event) ?? { texts: [], lineCount: 0, byteCount: 0 };
+        samples.lineCount += 1;
+        samples.byteCount += rawLine.length;
+        samplesByEvent.set(event, samples);
+        const kept = keptInFile.get(event) ?? { seenCount: 0, lines: [] };
+        kept.seenCount += 1;
+        if (kept.lines.length < DICTIONARY_SAMPLE_LINES_PER_FILE) kept.lines.push({ lineNumber, rawLine });
+        else {
+          const slot = scrambleLineNumber(lineNumber) % kept.seenCount;
+          if (slot < DICTIONARY_SAMPLE_LINES_PER_FILE) kept.lines[slot] = { lineNumber, rawLine };
+        }
+        keptInFile.set(event, kept);
+      }
+      for (const [event, kept] of keptInFile) {
+        samplesByEvent.get(event).texts.push(...kept.lines.sort((first, second) => first.lineNumber - second.lineNumber).map((line) => line.rawLine));
+      }
+    }
+    if (readCount === 0) return;
+    const builtCount = buildDictionariesFromSamples(this.database, samplesByEvent, { ...thresholds, scale: files.length / readCount });
+    if (builtCount > 0) logger.info(`Built ${builtCount} compression dictionaries from ${readCount} of ${files.length} journal files.`);
   }
 
   /** Reads new lines from a file already associated with a commander. */

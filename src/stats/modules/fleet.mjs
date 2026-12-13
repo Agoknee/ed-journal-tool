@@ -39,8 +39,8 @@ export default defineStatModule({
   name: 'fleet',
   title: 'Fleet',
   description: 'Ships with their loadouts, suits, weapons, suit loadouts and vehicles.',
-  // 15: localised names start each word with a capital ("FSD destabiliser").
-  // 15: no hot flag (4.5 stopped logging it; docs/decisions.md).
+  // 15: localised names start each word with a capital ("FSD destabiliser"), and no hot flag (4.5
+  // stopped logging it; docs/decisions.md).
   version: 15,
   events: [
     'LoadGame', 'Loadout', 'StoredShips', 'ShipyardSwap', 'ShipyardNew', 'ShipyardBuy', 'ShipyardSell', 'ShipyardTransfer',

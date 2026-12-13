@@ -15,6 +15,8 @@ export const SHIP_NAMES = {
   federation_corvette: 'Federal Corvette', cutter: 'Imperial Cutter', mandalay: 'Mandalay', panthermkii: 'Panther Clipper Mk II',
   corsair: 'Corsair', explorer_nx: 'Caspian Explorer', lakonminer: 'Type-11 Prospector', smallcombat01_nx: 'Kestrel Mk II',
   mediumtransport01: 'Lynx Highliner',
+  // 4.5; the symbol from EDCD's FDevIDs (shipyard.csv), not yet seen in a journal here.
+  mediumsmuggler01: 'Copperhead',
 };
 
 /** Fighter and SRV display names by the journal's internal type (the Nomad is launched as an SRV). */
