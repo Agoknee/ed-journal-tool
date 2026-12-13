@@ -13,6 +13,8 @@
 .hauling-goal { display: grid; gap: 4px; margin-top: 12px; font-variant-numeric: tabular-nums; }
 .hauling-goal strong { font-size: 1.2rem; color: var(--color-accent); }
 .hauling-goal-commander + .hauling-goal-commander::before { content: ' · '; }
+/* A part bigger than the deliveries found: its tooltip says why. */
+.hauling-goal-missing { text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
 /* Side by side where there's room, Places taking twice the width (it has the most columns). */
 .hauling-project-tables { display: flex; flex-wrap: wrap; gap: 0 18px; }
 .hauling-project-tables > div { flex: 1 1 280px; min-width: 0; }
