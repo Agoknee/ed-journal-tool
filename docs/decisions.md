@@ -83,6 +83,9 @@ chokidar 6 also reports a folder made again (`handleFolderBack`), so with it the
 ### The Windows exe runs in the background with a tray icon
 `src/windows/background.mjs`, `tray.mjs`. Started normally it starts a hidden copy of itself (logging to the data folder) and exits once that's up, so no console window stays open; `--console` keeps it in the console. A packaged exe started from itself runs as plain node, so it's given its entry script first.
 
+### A newer version doesn't take over from an older one running
+`src/running-copy.mjs`, `launchInBackground` in `src/windows/background.mjs`, `startApp` in `src/app.mjs`, the end of `scripts/linux-installer.sh`. Started while an older version answers on its port, a new one says which version is running and to quit it first, and doesn't open its dashboard (that would look like the update worked). Taking over by itself was considered: it needs a way to ask the running copy to quit that a web page open in the browser couldn't use (anything can POST to localhost), waiting for it to finish sending reports and close the database, care not to replace a newer copy or one started with other options, and it would fight a Linux service. The installer restarts a service itself; for a copy in a terminal it only says one is running.
+
 ### The tray icon is a small program of its own
 Windows names a tray icon after the program showing it; a hidden PowerShell would be listed as "Windows PowerShell". So a tiny C# program (`tray.cs.mjs`) is compiled once with the C# compiler every Windows 10/11 has (.NET Framework 4), into the data folder at a fixed path (Windows remembers a tray icon's settings by path). If that fails, PowerShell shows the icon instead.
 

@@ -27,6 +27,7 @@ import { defaultJournalDirectories, describeJournalSearch } from './journals/jou
 import { JournalMonitor } from './journals/journal-monitor.mjs';
 import { StatusMonitor } from './journals/status-monitor.mjs';
 import { logger } from './logger.mjs';
+import { describeOlderCopy, findRunningCopy, isOlderCopy } from './running-copy.mjs';
 import { createServer, serveBuiltClient } from './server/server.mjs';
 import { serveClientWithVite } from './server/vite-dev-client.mjs';
 import { statModules } from './stats/index.mjs';
@@ -57,6 +58,20 @@ export async function startApp() {
   if (showsTray && isPackaged && !options.console && !isInBackground) {
     await launchInBackground({ port: options.port, bind: options.bind, dashboardUrl, appName: APP_NAME });
     return;
+  }
+  // In a terminal (Linux, --console, from source), a copy already on the port is said so here,
+  // rather than as the web server failing to start. (The hidden copy's starter checked already.)
+  if (!isInBackground) {
+    const runningCopy = await findRunningCopy(options.port, options.bind);
+    if (runningCopy) {
+      const howToQuit = process.platform === 'win32'
+        ? 'from its tray icon (or with CTRL+C in its window)'
+        : `with CTRL+C in its terminal (installed as a service, run this version's installer, which restarts it)`;
+      logger.error(isOlderCopy(runningCopy)
+        ? describeOlderCopy({ runningCopy, appName: APP_NAME, howToQuit })
+        : `${APP_NAME}${runningCopy.version ? ` ${runningCopy.version}` : ''} is already running on port ${options.port} (${dashboardUrl}).`);
+      process.exit(1);
+    }
   }
   logger.info(`Starting ${APP_NAME} v${appVersion} - ${isInBackground ? 'quit it from its tray icon' : 'CTRL+C to exit'}...`);
 
