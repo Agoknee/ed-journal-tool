@@ -257,6 +257,25 @@ test('fleet: logging in on foot, in an SRV or on a transport doesn\'t add a ship
   }
 });
 
+test('fleet: 4.5’s Copperhead is named, from its internal type alone', async () => {
+  const fixture = await createFixture();
+  try {
+    fixture.writeJournal([
+      ...sessionStart(),
+      LOADOUT,
+      event('Docked', { StationName: 'Home', StationType: 'Coriolis', StarSystem: 'Sol', MarketID: 10 }, T(2)),
+      event('ShipyardBuy', { ShipType: 'mediumsmuggler01', ShipPrice: 1000, StoreOldShip: 'sidewinder', StoreShipID: 1, MarketID: 10 }, T(3)),
+      event('ShipyardNew', { ShipType: 'mediumsmuggler01', NewShipID: 2 }, T(3)),
+      event('Loadout', { Ship: 'mediumsmuggler01', ShipID: 2, ShipName: 'Snake', Modules: [] }, T(4)),
+    ]);
+    await fixture.build();
+    const fleet = (await fixture.get(`/api/stats/fleet?commander=${fixture.commanderId()}`)).body;
+    assert.equal(fleet.ships.find((ship) => ship.shipId === 2).shipTypeName, 'Copperhead');
+  } finally {
+    await fixture.close();
+  }
+});
+
 test('fleet: a sold ship stays listed when the game gives its ID to the next ship bought', async () => {
   const fixture = await createFixture();
   try {
