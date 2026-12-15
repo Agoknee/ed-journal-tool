@@ -57,7 +57,7 @@ export default function DocksSection({ commanderFilter, rangeParams }) {
           <select value={kind} onChange={(changeEvent) => setKind(changeEvent.target.value)} aria-label="Stations or carriers">
             {KIND_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
           </select>
-          <SearchInput value={search} onChange={setSearch} placeholder="Search station, carrier, system or faction…" className="toolbar-search" />
+          <SearchInput value={search} onChange={setSearch} placeholder="Search name, system or faction…" className="toolbar-search" />
         </div>
       </div>
       {/* Keyed by view: each has its own sort and page. */}
