@@ -78,7 +78,9 @@ export default defineStatModule({
         selectSql: `
           SELECT deposits.id, deposits.commander_id, commanders.name AS commander_name, deposits.timestamp,
             deposits.carrier_id, ${carrierNameSql} AS carrier_name, directory.callsign,
-            COALESCE(deposits.star_system, directory.star_system) AS star_system,
+            -- Where the deposit was made, from the docked location then; a carrier's system
+            -- since (the market directory) says nothing about that, so an unknown one stays unknown.
+            deposits.star_system,
             deposits.amount, deposits.carrier_fuel_total
           ${DEPOSIT_FROM_SQL}
         `,
