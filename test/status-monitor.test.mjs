@@ -68,3 +68,40 @@ test('status monitor: matches Status.json writes to the right commander and sett
     await fixture.close();
   }
 });
+
+test('status monitor: a balance that has drifted from the journal’s still matches when it’s clearly one commander’s', async () => {
+  const fixture = await createFixture();
+  try {
+    // Balances from login, long since moved by refuelling, repairs and restocking the journal doesn't log.
+    const fileA = fixture.writeJournal([...sessionStart({ commander: 'ALPHA', fid: 'F1', credits: 37_989_040_590 }), event('ReservoirReplenished', { FuelMain: 125.78, FuelReservoir: 1 })]);
+    const fileB = fixture.writeJournal([...sessionStart({ commander: 'BRAVO', fid: 'F2', credits: 18_929_105_539 }), event('ReservoirReplenished', { FuelMain: 32, FuelReservoir: 1 })]);
+    await fixture.build();
+    fixture.database.exec('UPDATE journal_files SET is_active = 1');
+    const alpha = fixture.commanderId('ALPHA');
+    const bravo = fixture.commanderId('BRAVO');
+    // Neither journal was written alongside these Status.json writes.
+    const longAgo = new Date(Date.now() - 3_600_000);
+    for (const fileName of [fileA, fileB]) utimesSync(path.join(fixture.journalDirectory, fileName), longAgo, longAgo);
+
+    const monitor = new StatusMonitor({ database: fixture.database, journalDirectory: fixture.journalDirectory, eventHub: { publish() {} } });
+    const statusPath = path.join(fixture.journalDirectory, 'Status.json');
+    let writeCount = 0;
+    const writeStatus = async ({ balance, fuel, flags }) => {
+      writeCount += 1;
+      writeFileSync(statusPath, JSON.stringify({ timestamp: new Date(Date.UTC(2026, 0, 1, 1, 0, writeCount)).toISOString(), event: 'Status', Flags: flags, Balance: balance, Cargo: 0, Fuel: { FuelMain: fuel, FuelReservoir: 1 } }));
+      const modified = new Date(Date.now() + writeCount * 1000);
+      utimesSync(statusPath, modified, modified);
+      await monitor.poll();
+    };
+
+    // A refuelled (fuel up) and spent 20k; B moved to a ship with a bigger tank and spent 560k.
+    await writeStatus({ balance: 37_989_019_738, fuel: 128, flags: MAIN_SHIP | SHIELDS | HARDPOINTS });
+    await writeStatus({ balance: 18_928_544_960, fuel: 64, flags: MAIN_SHIP | SHIELDS });
+    await wait(3100);
+    await monitor.poll();
+    const hardpoints = Object.fromEntries(monitor.getStatus().commanders.map((status) => [status.commanderId, status.flags?.hardpointsDeployed]));
+    assert.deepEqual(hardpoints, { [alpha]: true, [bravo]: false });
+  } finally {
+    await fixture.close();
+  }
+});
