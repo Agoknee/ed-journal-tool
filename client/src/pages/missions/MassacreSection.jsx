@@ -5,7 +5,7 @@ import { formatCredits, formatDateTime, formatFullCredits, formatNumber, formatR
 import { useApi } from '../../hooks/use-api.js';
 import { CombatSessionPanel } from './CombatSessionPanel.jsx';
 import StackRewardCard from './StackRewardCard.jsx';
-import { getStationNames, renderExpiry, renderFactionName, renderMissionFaction, renderStatus } from './mission-display.jsx';
+import { UNKNOWN_DETAILS_TITLE, getStationNames, renderExpiry, renderFactionName, renderMissionFaction, renderStatus } from './mission-display.jsx';
 
 export function MassacreSection({ commanderFilter }) {
   const massacreRequest = useApi('/api/stats/missions/massacre', { commander: commanderFilter });
@@ -44,7 +44,13 @@ function MassacreStack({ stack, combat, shipStatus, showCommander }) {
     <div className="card mission-stack">
       <header className="mission-stack-header">
         <div>
-          <h3>{stack.targetFaction}</h3>
+          <h3>{stack.targetFaction ?? 'Target Not Yet Known'}</h3>
+          {!stack.targetFaction && (
+            <div className="muted small">
+              The journal never showed {stack.missions.length === 1 ? 'this mission' : 'these missions'} being accepted, only in the mission list at login;
+              the target and kill count fill in when the game redirects or completes {stack.missions.length === 1 ? 'it' : 'them'}.
+            </div>
+          )}
           <div className="muted small">
             {[
               targetLabel,
@@ -130,7 +136,14 @@ function MassacreStack({ stack, combat, shipStatus, showCommander }) {
           columns={[
             { key: 'faction', label: 'Faction', wrap: true, render: renderMissionFaction },
             { key: 'origin_station', label: 'Station', render: (row) => row.origin_station ?? '—' },
-            { key: 'kill_count', label: 'Kills', sortValue: (row) => row.kills / (row.kill_count || 1), render: (row) => `${formatNumber(Math.min(row.kills, row.kill_count))} / ${formatNumber(row.kill_count)}` },
+            {
+              key: 'kill_count',
+              label: 'Kills',
+              sortValue: (row) => row.kills / (row.kill_count || 1),
+              render: (row) => (row.kill_count == null
+                ? <span className="muted" title={UNKNOWN_DETAILS_TITLE}>{row.is_target_inferred ? '? (target inferred)' : '?'}</span>
+                : `${formatNumber(Math.min(row.kills, row.kill_count))} / ${formatNumber(row.kill_count)}`),
+            },
             { key: 'reward', label: 'Reward', align: 'right', render: (row) => <span title={formatFullCredits(row.reward)}>{formatCredits(row.reward)}</span> },
             { key: 'status', label: 'Status', render: renderStatus },
             { key: 'expiry', label: 'Expires', render: renderExpiry },

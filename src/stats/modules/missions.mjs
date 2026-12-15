@@ -23,6 +23,13 @@ import { getShownCargoByCommander } from './inventory.mjs';
  *
  * Cargo missions take their progress from CargoDepot events. How much of each commodity is already
  * in the hold comes from the inventory module's cargo.
+ *
+ * The game sometimes leaves a MissionAccepted out of the journal (seen when a mission is taken just
+ * before quitting to the menu), so a mission the login list shows as active that was never seen
+ * accepted is added from the list (is_from_mission_list). The list gives only its ID, name and time
+ * left; the faction, target and kill count are filled in when the game redirects or completes it.
+ * Until then its target is taken from a mission like it from the same board (is_target_inferred),
+ * so a massacre the journal missed still joins its stack.
  */
 const LOCATION_EVENTS = ['Location', 'FSDJump', 'CarrierJump'];
 const SYSTEM_STATE_KEY = 'system';
@@ -52,7 +59,8 @@ export default defineStatModule({
   title: 'Missions',
   description: 'Every mission taken, with its outcome, plus massacre kill tracking and cargo mission progress.',
   // 5: system address columns without a type (addresses past 2^53 as text: journal-json.mjs).
-  version: 5,
+  // 6: missions added from the login list when the journal has no MissionAccepted for them.
+  version: 6,
   dependsOn: ['inventory'],
   events: [
     'LoadGame', ...LOCATION_EVENTS, 'Docked', 'Undocked', 'Embark', 'Disembark',
@@ -104,6 +112,8 @@ export default defineStatModule({
       is_odyssey             INTEGER,
       expiry                 TEXT,
       status                 TEXT NOT NULL,
+      is_from_mission_list   INTEGER NOT NULL DEFAULT 0, -- no MissionAccepted: added from the login list, details unknown
+      is_target_inferred     INTEGER NOT NULL DEFAULT 0, -- target copied from a mission taken alongside it (addListedMission)
       redirected_at          TEXT,
       ended_at               TEXT,
       UNIQUE (commander_id, mission_id)
@@ -137,21 +147,57 @@ export default defineStatModule({
         influence, reputation, reward, is_wing, is_odyssey, expiry, status
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')
     `);
+    // A mission seen only in the login list (no MissionAccepted), with what the list tells.
+    const insertListedMission = database.prepare(`
+      INSERT OR IGNORE INTO missions (
+        commander_id, mission_id, entry_id, accepted_at, name, category,
+        origin_system, origin_system_address, origin_station, origin_market_id,
+        is_on_foot, is_wing, is_odyssey, expiry, status, is_from_mission_list
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', 1)
+    `);
+    // A mission taken from the same board as a listed one: the same kind, from the same station,
+    // expiring at the same moment (a board's missions share an expiry; seconds of slack for rounding).
+    const selectBoardNeighbour = database.prepare(`
+      SELECT target_faction, target_type, target_system, destination_system, destination_station, destination_settlement
+      FROM missions
+      WHERE commander_id = ? AND name = ? AND origin_market_id = ? AND is_from_mission_list = 0 AND target_faction IS NOT NULL
+        AND abs(julianday(expiry) - julianday(?)) * 86400 <= 2
+      ORDER BY accepted_at DESC, id DESC LIMIT 1
+    `);
+    const inferTarget = database.prepare(`
+      UPDATE missions SET target_faction = ?, target_type = ?, target_system = ?, destination_system = ?,
+        destination_station = ?, destination_settlement = ?, is_target_inferred = 1
+      WHERE commander_id = ? AND mission_id = ? AND is_from_mission_list = 1 AND target_faction IS NULL
+    `);
+    // A mission taken as gone (missing from an earlier list) that a later list shows as active.
+    const reopenMission = database.prepare(`
+      UPDATE missions SET status = CASE WHEN redirected_at IS NULL THEN 'active' ELSE 'redirected' END, ended_at = NULL
+      WHERE commander_id = ? AND mission_id = ? AND status = 'removed'
+    `);
+    // Redirect and end events fill in the title (and completion the faction, target and kill count)
+    // of a mission added from the login list.
     const redirectMission = database.prepare(`
       UPDATE missions SET status = 'redirected', redirected_at = ?,
         destination_system = COALESCE(NULLIF(?, ''), destination_system),
         destination_station = COALESCE(NULLIF(?, ''), destination_station),
+        title = COALESCE(title, ?),
         kills = COALESCE(kill_count, kills)
       WHERE commander_id = ? AND mission_id = ? AND status IN ('active', 'redirected', 'removed')
     `);
     const completeMission = database.prepare(`
-      UPDATE missions SET status = 'completed', ended_at = ?, final_reward = ?, donation = ?,
-        kills = COALESCE(kill_count, kills),
+      UPDATE missions SET status = 'completed', ended_at = :endedAt, final_reward = :reward, donation = :donation,
+        title = COALESCE(title, :title), faction = COALESCE(faction, :faction),
+        -- An inferred target gives way to the game's.
+        target_faction = CASE WHEN is_target_inferred THEN COALESCE(:targetFaction, target_faction) ELSE COALESCE(target_faction, :targetFaction) END,
+        is_target_inferred = CASE WHEN is_target_inferred AND :targetFaction IS NOT NULL THEN 0 ELSE is_target_inferred END,
+        kill_count = COALESCE(kill_count, :killCount),
+        kills = COALESCE(kill_count, :killCount, kills),
         items_delivered = CASE WHEN commodity_count IS NOT NULL AND category <> 'donation' THEN commodity_count ELSE items_delivered END
-      WHERE commander_id = ? AND mission_id = ?
+      WHERE commander_id = :commanderId AND mission_id = :missionId
     `);
     const endMission = database.prepare(`
-      UPDATE missions SET status = ?, ended_at = ? WHERE commander_id = ? AND mission_id = ? AND status IN ('active', 'redirected', 'removed')
+      UPDATE missions SET status = ?, ended_at = ?, title = COALESCE(title, ?)
+      WHERE commander_id = ? AND mission_id = ? AND status IN ('active', 'redirected', 'removed')
     `);
     const updateCargoProgress = database.prepare(`
       UPDATE missions SET items_collected = ?, items_delivered = ? WHERE commander_id = ? AND mission_id = ?
@@ -221,19 +267,23 @@ export default defineStatModule({
         }
 
         case 'MissionRedirected':
-          redirectMission.run(timestamp, data.NewDestinationSystem ?? '', data.NewDestinationStation ?? '', commanderId, data.MissionID);
+          redirectMission.run(timestamp, data.NewDestinationSystem ?? '', data.NewDestinationStation ?? '', data.LocalisedName ?? null, commanderId, data.MissionID);
           return;
 
         case 'MissionCompleted':
-          completeMission.run(timestamp, data.Reward ?? 0, data.Donated ?? null, commanderId, data.MissionID);
+          completeMission.run({
+            endedAt: timestamp, reward: data.Reward ?? 0, donation: data.Donated ?? null,
+            title: data.LocalisedName ?? null, faction: data.Faction ?? null, targetFaction: data.TargetFaction ?? null, killCount: data.KillCount ?? null,
+            commanderId, missionId: data.MissionID,
+          });
           return;
 
         case 'MissionFailed':
-          endMission.run('failed', timestamp, commanderId, data.MissionID);
+          endMission.run('failed', timestamp, data.LocalisedName ?? null, commanderId, data.MissionID);
           return;
 
         case 'MissionAbandoned':
-          endMission.run('abandoned', timestamp, commanderId, data.MissionID);
+          endMission.run('abandoned', timestamp, data.LocalisedName ?? null, commanderId, data.MissionID);
           return;
 
         case 'Missions':
@@ -268,10 +318,42 @@ export default defineStatModule({
         const odyssey = moduleState.get(ODYSSEY_STATE_KEY);
         for (const mission of selectOpenMissions.all(commanderId)) {
           if (failedIds.has(mission.mission_id)) {
-            endMission.run('failed', eventTimestamp, commanderId, mission.mission_id);
+            endMission.run('failed', eventTimestamp, null, commanderId, mission.mission_id);
           } else if (!listedIds.has(mission.mission_id) && isSameGameMode(mission.is_odyssey, odyssey)) {
-            endMission.run('removed', eventTimestamp, commanderId, mission.mission_id);
+            endMission.run('removed', eventTimestamp, null, commanderId, mission.mission_id);
           }
+        }
+        for (const mission of active) addListedMission(mission, eventTimestamp);
+      }
+
+      /**
+       * An active mission from the login list that the journal never showed accepted. It's taken
+       * where the commander logs in (usually where the game was left, right after taking it), and
+       * Wing in the name marks the missions that can be shared with a wing.
+       */
+      function addListedMission(listedMission, eventTimestamp) {
+        if (!listedMission.MissionID || !listedMission.Name) return;
+        reopenMission.run(commanderId, listedMission.MissionID);
+        const name = stripNameSuffix(listedMission.Name);
+        const system = moduleState.get(SYSTEM_STATE_KEY);
+        const docked = getDockedLocation(moduleState);
+        const secondsLeft = Number(listedMission.Expires);
+        const expiry = secondsLeft > 0 ? new Date(Date.parse(eventTimestamp) + secondsLeft * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z') : null;
+        const odyssey = moduleState.get(ODYSSEY_STATE_KEY);
+        insertListedMission.run(
+          commanderId, listedMission.MissionID, entryId, eventTimestamp, name, getCategory(name),
+          system?.name ?? null, system?.address ?? null, docked?.stationName ?? null, docked?.marketId ?? null,
+          /OnFoot/i.test(name) ? 1 : 0, /Wing/i.test(name) ? 1 : 0,
+          odyssey === undefined ? null : (odyssey ? 1 : 0), expiry,
+        );
+        // The list doesn't say what it targets. Missions from one board share an expiry, so one
+        // like it taken at the same station, expiring at the same moment, most likely targets the
+        // same; its issuing faction and kill count stay unknown until it's redirected or completed.
+        if (!expiry || !docked?.marketId) return;
+        const neighbour = selectBoardNeighbour.get(commanderId, name, docked.marketId, expiry);
+        if (neighbour) {
+          inferTarget.run(neighbour.target_faction, neighbour.target_type, neighbour.target_system, neighbour.destination_system,
+            neighbour.destination_station, neighbour.destination_settlement, commanderId, listedMission.MissionID);
         }
       }
 
@@ -315,7 +397,7 @@ export default defineStatModule({
       missions.commodity, missions.commodity_name, missions.commodity_count, missions.items_collected, missions.items_delivered,
       missions.passenger_count, missions.passenger_type, missions.influence, missions.reputation,
       missions.reward, missions.final_reward, missions.donation, missions.is_wing, missions.expiry,
-      missions.redirected_at, missions.ended_at, missions.status AS recorded_status, ${effectiveStatusSql} AS status
+      missions.redirected_at, missions.ended_at, missions.is_from_mission_list, missions.is_target_inferred, missions.status AS recorded_status, ${effectiveStatusSql} AS status
     `;
     const missionsFromSql = 'FROM missions JOIN commanders ON commanders.id = missions.commander_id';
 
@@ -585,8 +667,10 @@ function summarizeStack(stack) {
 
   const factionList = [...factions.values()].map((faction) => ({ ...faction, stations: [...faction.stations], remaining: faction.killsRequired - faction.kills }));
   const maxKillsRequired = Math.max(0, ...factionList.map((faction) => faction.killsRequired));
-  for (const faction of factionList) faction.difference = maxKillsRequired - faction.killsRequired;
-  factionList.sort((first, second) => second.killsRequired - first.killsRequired || first.faction.localeCompare(second.faction));
+  // Not for a faction not yet known: its kill count isn't either.
+  for (const faction of factionList) faction.difference = faction.faction ? maxKillsRequired - faction.killsRequired : null;
+  // A mission added from the login list has no faction until it's redirected or completed.
+  factionList.sort((first, second) => second.killsRequired - first.killsRequired || (first.faction ?? '').localeCompare(second.faction ?? ''));
 
   const totalKillCount = sumBy(stack.missions, 'kill_count');
   const reward = sumBy(stack.missions, 'reward');

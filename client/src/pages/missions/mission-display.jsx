@@ -53,8 +53,13 @@ export function renderWingReward(amount) {
   );
 }
 
+export const UNKNOWN_DETAILS_TITLE = 'The journal never showed this mission being accepted, only in the mission list at login. '
+  + 'Its faction and kill count fill in when the game redirects or completes it.';
+
 /** A faction name, highlighted when the faction is present in the commander's current system. */
 export function renderFactionName(faction, isPresent, currentSystem) {
+  // A mission the journal never showed accepted has no faction until it's redirected or completed.
+  if (!faction) return <span className="muted" title={UNKNOWN_DETAILS_TITLE}>Not yet known</span>;
   if (!isPresent) return faction;
   const where = currentSystem ? formatSystemName(currentSystem) : 'your current system';
   return <span className="mission-faction-present" title={`Present in ${where}`}>{faction}</span>;
