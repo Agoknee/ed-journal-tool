@@ -4,14 +4,7 @@ import DataTable from '../../components/DataTable.jsx';
 import { LoadingState, Section } from '../../components/ui.jsx';
 import { formatNumber } from '../../format.js';
 import { useApi } from '../../hooks/use-api.js';
-
-const EXAMPLE_QUERIES = [
-  { label: 'Events by Count', query: 'SELECT event, COUNT(*) AS count\nFROM journal_entries\nGROUP BY event\nORDER BY count DESC\nLIMIT 50;' },
-  { label: 'Latest 50 Entries', query: 'SELECT id, timestamp, event, data\nFROM journal_entries\nORDER BY id DESC\nLIMIT 50;' },
-  { label: 'Bounties by Commander', query: "SELECT commanders.name, COUNT(*) AS bounties,\n  SUM(json_extract(data, '$.TotalReward')) AS total_reward\nFROM journal_entries\nJOIN commanders ON commanders.id = journal_entries.commander_id\nWHERE event = 'Bounty'\nGROUP BY commanders.name;" },
-  { label: 'Corrupt Journal Files', query: "SELECT file_name, status_reason, file_size, line_count\nFROM journal_files\nWHERE status = 'corrupt'\nORDER BY sort_key DESC;" },
-  { label: 'Known Carriers', query: 'SELECT * FROM market_directory\nWHERE is_carrier = 1\nORDER BY last_seen DESC;' },
-];
+import { EXAMPLE_QUERIES } from './example-queries.js';
 
 /** Read-only SQL queries on everything stored, with the schema and some examples. */
 export default function SqlQuerySection() {
