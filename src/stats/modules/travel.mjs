@@ -9,6 +9,9 @@ import {
 /** FSDJump BoostUsed values: 1-3 are FSD injection (synthesis) boosts, 4+ are neutron/white dwarf supercharges. */
 const SUPERCHARGED_BOOST_THRESHOLD = 4;
 
+/** Station types that are carriers (a dock's carrier name comes from the market directory). */
+const CARRIER_STATION_TYPES = new Set(['FleetCarrier', 'SquadronCarrier']);
+
 const SHIP_STATE_KEY = 'ship';
 /** The star class StartJump announces for the system being jumped to; FSDJump doesn't log it. */
 const PENDING_STAR_STATE_KEY = 'pendingStar';
@@ -53,6 +56,28 @@ function getJumpFilter(query, { isSearchable = true } = {}) {
   return sqlFilter;
 }
 
+/**
+ * Columns a dock list adds from the market directory (joined as "directory"): the place's name as
+ * shown (a carrier's name and callsign, once its name is known). A dock's system stays where the
+ * dock was, even for a carrier that has moved on since.
+ */
+const DOCK_PLACE_COLUMNS = `
+  COALESCE(directory.display_name, docks.station_name) AS place_name,
+  directory.carrier_name
+`;
+
+/** The filters both dock lists share: commander, time range, search and station or carrier. */
+function getDockFilter(query) {
+  const sqlFilter = addStandardFilters(new SqlFilter(), query, {
+    commanderColumn: 'docks.commander_id',
+    timestampColumn: 'docks.timestamp',
+    searchColumns: ['docks.station_name', 'directory.carrier_name', 'docks.star_system', 'docks.station_faction'],
+  });
+  if (query.kind === 'carrier') sqlFilter.add('docks.is_carrier = 1');
+  if (query.kind === 'station') sqlFilter.add('docks.is_carrier = 0');
+  return sqlFilter;
+}
+
 /** Most jumps the map gets in one response (the latest ones, when there are more). */
 const MAX_MAP_JUMPS = 250_000;
 
@@ -69,7 +94,8 @@ export default defineStatModule({
   description: 'Current location and jump history (normal, supercharged, synthesis-boosted, taxi and carrier jumps).',
   // 2: ship, star class, system details, taxi/multicrew, first visits and where each jump started.
   // 3: system_address columns without a type (addresses past 2^53 as text: journal-json.mjs).
-  version: 3,
+  // 4: docks (travel_docks).
+  version: 4,
   events: [
     'LoadGame', 'Loadout', 'StartJump', 'Location', 'FSDJump', 'CarrierJump', 'Docked', 'Undocked',
     'SupercruiseEntry', 'SupercruiseExit', 'ApproachBody', 'LeaveBody',
@@ -79,6 +105,7 @@ export default defineStatModule({
   ownedObjects: [
     { type: 'table', name: 'travel_locations' },
     { type: 'table', name: 'travel_jumps' },
+    { type: 'table', name: 'travel_docks' },
   ],
   schemaSql: `
     CREATE TABLE IF NOT EXISTS travel_locations (
@@ -125,6 +152,30 @@ export default defineStatModule({
     CREATE INDEX IF NOT EXISTS idx_travel_jumps_commander_time ON travel_jumps(commander_id, timestamp);
     CREATE INDEX IF NOT EXISTS idx_travel_jumps_time ON travel_jumps(timestamp);
     CREATE INDEX IF NOT EXISTS idx_travel_jumps_system ON travel_jumps(system_address, commander_id);
+
+    -- Every time a commander docked somewhere (not the docked state a session starts in).
+    CREATE TABLE IF NOT EXISTS travel_docks (
+      id                 INTEGER PRIMARY KEY,
+      commander_id       INTEGER NOT NULL REFERENCES commanders(id),
+      entry_id           INTEGER NOT NULL,
+      timestamp          TEXT NOT NULL,
+      star_system        TEXT,
+      system_address,                              -- no type: past 2^53 it's text (parseEntryForStats)
+      station_name       TEXT,                     -- a carrier's callsign; its name comes from the market directory
+      station_type       TEXT,
+      market_id          INTEGER,
+      is_carrier         INTEGER NOT NULL DEFAULT 0,
+      station_faction    TEXT,
+      station_economy    TEXT,
+      distance_from_star REAL,                     -- light seconds
+      ship_type          TEXT,                     -- the commander's own ship; null for taxi and multicrew
+      ship_name          TEXT,
+      is_taxi            INTEGER NOT NULL DEFAULT 0,
+      is_multicrew       INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS idx_travel_docks_commander_time ON travel_docks(commander_id, timestamp);
+    CREATE INDEX IF NOT EXISTS idx_travel_docks_time ON travel_docks(timestamp);
+    CREATE INDEX IF NOT EXISTS idx_travel_docks_market ON travel_docks(market_id);
   `,
 
   createProcessor(database) {
@@ -148,7 +199,14 @@ export default defineStatModule({
          :jumpDistance, :fuelUsed, :boostUsed, :isSupercharged, :fromStarPos, :shipType, :shipName, :starClass,
          :allegiance, :economy, :government, :security, :population, :isTaxi, :isMulticrew, :isFirstVisit)
     `);
-    const selectEarlierVisit = database.prepare('SELECT 1 FROM travel_jumps WHERE system_address = ? AND commander_id = ? LIMIT 1');
+    const insertDock = database.prepare(`
+      INSERT INTO travel_docks
+        (commander_id, entry_id, timestamp, star_system, system_address, station_name, station_type, market_id, is_carrier,
+         station_faction, station_economy, distance_from_star, ship_type, ship_name, is_taxi, is_multicrew)
+      VALUES (:commanderId, :entryId, :timestamp, :starSystem, :systemAddress, :stationName, :stationType, :marketId, :isCarrier,
+         :stationFaction, :stationEconomy, :distanceFromStar, :shipType, :shipName, :isTaxi, :isMulticrew)
+    `);
+    const selectEarlierVisit =database.prepare('SELECT 1 FROM travel_jumps WHERE system_address = ? AND commander_id = ? LIMIT 1');
     // Carrier jumps don't say what the star is; another jump into the same system may have.
     const selectKnownStarClass = database.prepare('SELECT star_class FROM travel_jumps WHERE system_address = ? AND star_class IS NOT NULL LIMIT 1');
 
@@ -267,13 +325,38 @@ export default defineStatModule({
           break;
         }
 
-        case 'Docked':
-          updateLocation(commanderId, timestamp, {
+        case 'Docked': {
+          const previousLocation = updateLocation(commanderId, timestamp, {
             starSystem: data.StarSystem ?? null,
             systemAddress: data.SystemAddress ?? null,
             ...getStationLocation(data),
           });
+          // Logging in docked, the game can follow Location with a Docked at the same station:
+          // the commander was already there, so it isn't a dock.
+          const isAlreadyDockedHere = Boolean(previousLocation?.is_docked) && data.MarketID !== undefined && previousLocation.market_id === data.MarketID;
+          if (isAlreadyDockedHere) break;
+          const isTaxi = data.Taxi === true;
+          const isMulticrew = data.Multicrew === true;
+          const ship = isTaxi || isMulticrew ? {} : moduleState.get(SHIP_STATE_KEY) ?? {};
+          insertDock.run({
+            commanderId, entryId, timestamp,
+            starSystem: data.StarSystem ?? null,
+            systemAddress: data.SystemAddress ?? null,
+            stationName: data.StationName ?? null,
+            stationType: data.StationType ?? null,
+            marketId: data.MarketID ?? null,
+            isCarrier: Number(CARRIER_STATION_TYPES.has(data.StationType)),
+            // A carrier's faction is logged as "FleetCarrier", which isn't one.
+            stationFaction: data.StationFaction?.Name && data.StationFaction.Name !== 'FleetCarrier' ? data.StationFaction.Name : null,
+            stationEconomy: cleanSystemValue(data.StationEconomy_Localised),
+            distanceFromStar: Number.isFinite(data.DistFromStarLS) ? data.DistFromStarLS : null,
+            shipType: ship.type ?? null,
+            shipName: ship.name ?? null,
+            isTaxi: Number(isTaxi),
+            isMulticrew: Number(isMulticrew),
+          });
           break;
+        }
 
         case 'Undocked':
           updateLocation(commanderId, timestamp, getStationLocation({}));
@@ -464,6 +547,70 @@ export default defineStatModule({
         total,
         isTruncated: total > jumpRows.length,
       });
+    });
+
+    // Dock filters, shared by the two routes below: commander=&period=|from=&to=&search=&kind=station|carrier
+
+    // GET /api/stats/travel/docks?<dock filters>&sort=&order=&limit=&offset=
+    // Each dock, newest first by default.
+    router.get('/docks', (request, response) => {
+      const pageResult = runPaginatedQuery(database, {
+        selectSql: `
+          SELECT docks.id, docks.commander_id, commanders.name AS commander_name, docks.timestamp, docks.star_system,
+            docks.station_name, docks.station_type, docks.market_id, docks.is_carrier, docks.station_faction,
+            docks.station_economy, docks.distance_from_star, docks.ship_type, docks.ship_name, docks.is_taxi, docks.is_multicrew,
+            ${DOCK_PLACE_COLUMNS}
+          FROM travel_docks AS docks
+          JOIN commanders ON commanders.id = docks.commander_id
+          LEFT JOIN market_directory AS directory ON directory.market_id = docks.market_id
+        `,
+        sqlFilter: getDockFilter(request.query),
+        orderByClause: getOrderByClause(request.query, {
+          timestamp: 'docks.timestamp',
+          station: 'place_name COLLATE NOCASE',
+          system: 'docks.star_system COLLATE NOCASE',
+          distance: 'docks.distance_from_star',
+        }, 'timestamp'),
+        pagination: getPagination(request.query),
+      });
+      response.json({
+        ...pageResult,
+        rows: pageResult.rows.map((dock) => ({ ...dock, ship_type_name: dock.ship_type ? getShipTypeName(dock.ship_type) : null })),
+      });
+    });
+
+    // GET /api/stats/travel/docked-places?<dock filters>&sort=&order=&limit=&offset=
+    // One row per station or carrier docked at, with how often and when last (and, for a carrier,
+    // the system of the last dock there).
+    router.get('/docked-places', (request, response) => {
+      const sqlFilter = getDockFilter(request.query);
+      const orderByClause = getOrderByClause(request.query, {
+        timestamp: 'last_docked',
+        count: 'dock_count',
+        station: 'place_name COLLATE NOCASE',
+        system: 'star_system COLLATE NOCASE',
+      }, 'timestamp');
+      const { limit, offset } = getPagination(request.query);
+      // The place's details come from its last dock (docks are stored in journal order, so the highest id).
+      const groupedSql = `
+        SELECT places.last_docked, places.first_docked, places.dock_count, places.commander_count,
+          docks.market_id, docks.star_system, docks.station_name, docks.station_type, docks.is_carrier,
+          docks.station_faction, docks.distance_from_star, ${DOCK_PLACE_COLUMNS}
+        FROM (
+          SELECT MAX(docks.id) AS last_dock_id, MAX(docks.timestamp) AS last_docked, MIN(docks.timestamp) AS first_docked,
+            COUNT(*) AS dock_count, COUNT(DISTINCT docks.commander_id) AS commander_count
+          FROM travel_docks AS docks
+          LEFT JOIN market_directory AS directory ON directory.market_id = docks.market_id
+          ${sqlFilter.whereClause}
+          GROUP BY COALESCE(docks.market_id, docks.station_name || '|' || docks.star_system)
+        ) AS places
+        JOIN travel_docks AS docks ON docks.id = places.last_dock_id
+        LEFT JOIN market_directory AS directory ON directory.market_id = docks.market_id
+      `;
+      const { total } = database.prepare(`SELECT COUNT(*) AS total FROM (${groupedSql})`).get(...sqlFilter.parameters);
+      const rows = database.prepare(`SELECT * FROM (${groupedSql}) ${orderByClause} LIMIT ? OFFSET ?`)
+        .all(...sqlFilter.parameters, limit, offset);
+      response.json({ rows, total, limit, offset });
     });
 
     // GET /api/stats/travel/top-systems?commander=&period=&limit=

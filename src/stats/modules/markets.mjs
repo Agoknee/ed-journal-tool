@@ -4,6 +4,7 @@ import { SqlFilter, addStandardFilters, getOrderByClause, getPagination, runPagi
 
 const CARRIER_STATION_TYPES = new Set(['FleetCarrier', 'SquadronCarrier']);
 const CALLSIGN_PATTERN = /^(?:[A-Z0-9]{3}-[A-Z0-9]{3}|[A-Z0-9]{4})$/;
+const CURRENT_SYSTEM_STATE_KEY = 'currentSystem';
 
 /**
  * Directory of every station/carrier market seen in the journals, so other stats can
@@ -15,10 +16,11 @@ export default defineStatModule({
   title: 'Market Directory',
   description: 'Stations and carriers seen in journals, used to resolve market/carrier ids to names.',
   // 3: system_address without a type (addresses past 2^53 as text: journal-json.mjs).
-  version: 3,
+  // 4: where carriers were last seen (by signal or a supercruise drop): last_seen_system.
+  version: 4,
   events: [
     'Docked', 'Location', 'CarrierJump', 'Market', 'CarrierStats', 'CarrierBuy', 'CarrierNameChange',
-    'CarrierLocation', 'SupercruiseDestinationDrop', 'FSSSignalDiscovered',
+    'CarrierLocation', 'SupercruiseDestinationDrop', 'FSSSignalDiscovered', 'FSDJump',
   ],
   ownedObjects: [
     { type: 'table', name: 'market_directory_entries' },
@@ -35,16 +37,26 @@ export default defineStatModule({
       carrier_callsign  TEXT,
       carrier_name      TEXT,
       carrier_type      TEXT,
-      last_seen         TEXT
+      last_seen         TEXT,
+      located_at        TEXT               -- when star_system was last learned
     );
     CREATE INDEX IF NOT EXISTS idx_market_directory_callsign ON market_directory_entries(carrier_callsign);
 
+    -- Carriers seen without docking: by their signal (the FSS, or the nav panel's signal list) or
+    -- dropping in at them in supercruise. The name, and the system they were seen in. Keyed by
+    -- callsign, as signals don't carry the market id.
     CREATE TABLE IF NOT EXISTS carrier_signal_names (
-      callsign      TEXT PRIMARY KEY,
-      carrier_name  TEXT NOT NULL,
-      last_seen     TEXT
+      callsign       TEXT PRIMARY KEY,
+      carrier_name   TEXT,
+      star_system    TEXT,
+      system_address,                       -- no type: past 2^53 it's text (parseEntryForStats)
+      last_seen      TEXT,
+      located_at     TEXT                   -- when star_system was last learned
     );
 
+    -- star_system: where the market was last known to be (docked there, its market, a jump aboard,
+    -- the owner's CarrierLocation). last_seen_system: for a carrier, the newer of that and where
+    -- it was last seen without docking; it can be far from where anything happened there.
     CREATE VIEW IF NOT EXISTS market_directory AS
     SELECT
       entries.market_id,
@@ -52,6 +64,8 @@ export default defineStatModule({
       entries.station_type,
       entries.star_system,
       entries.system_address,
+      CASE WHEN signals.located_at > COALESCE(entries.located_at, '')
+        THEN signals.star_system ELSE entries.star_system END AS last_seen_system,
       entries.carrier_callsign AS callsign,
       COALESCE(entries.carrier_name, signals.carrier_name) AS carrier_name,
       entries.carrier_type,
@@ -61,7 +75,7 @@ export default defineStatModule({
         WHEN COALESCE(entries.carrier_name, signals.carrier_name) IS NULL THEN entries.carrier_callsign
         ELSE COALESCE(entries.carrier_name, signals.carrier_name) || ' (' || entries.carrier_callsign || ')'
       END AS display_name,
-      entries.last_seen
+      NULLIF(MAX(COALESCE(entries.last_seen, ''), COALESCE(signals.last_seen, '')), '') AS last_seen
     FROM market_directory_entries AS entries
     LEFT JOIN carrier_signal_names AS signals ON signals.callsign = entries.carrier_callsign;
   `,
@@ -69,9 +83,11 @@ export default defineStatModule({
   createProcessor(database) {
     const upsertMarket = database.prepare(`
       INSERT INTO market_directory_entries
-        (market_id, station_name, station_type, star_system, system_address, carrier_callsign, carrier_name, carrier_type, last_seen)
-      VALUES (:marketId, :stationName, :stationType, :starSystem, :systemAddress, :carrierCallsign, :carrierName, :carrierType, :timestamp)
+        (market_id, station_name, station_type, star_system, system_address, carrier_callsign, carrier_name, carrier_type, last_seen, located_at)
+      VALUES (:marketId, :stationName, :stationType, :starSystem, :systemAddress, :carrierCallsign, :carrierName, :carrierType, :timestamp,
+        CASE WHEN :starSystem IS NOT NULL THEN :timestamp END)
       ON CONFLICT (market_id) DO UPDATE SET
+        located_at       = CASE WHEN excluded.star_system IS NOT NULL THEN excluded.last_seen ELSE located_at END,
         station_name     = COALESCE(excluded.station_name, station_name),
         station_type     = COALESCE(excluded.station_type, station_type),
         star_system      = COALESCE(excluded.star_system, star_system),
@@ -81,9 +97,16 @@ export default defineStatModule({
         carrier_type     = COALESCE(excluded.carrier_type, carrier_type),
         last_seen        = MAX(COALESCE(excluded.last_seen, ''), COALESCE(last_seen, ''))
     `);
-    const upsertSignalName = database.prepare(`
-      INSERT INTO carrier_signal_names (callsign, carrier_name, last_seen) VALUES (?, ?, ?)
-      ON CONFLICT (callsign) DO UPDATE SET carrier_name = excluded.carrier_name, last_seen = excluded.last_seen
+    const upsertSignal = database.prepare(`
+      INSERT INTO carrier_signal_names (callsign, carrier_name, star_system, system_address, last_seen, located_at)
+      VALUES (:callsign, :carrierName, :starSystem, :systemAddress, :timestamp, CASE WHEN :starSystem IS NOT NULL THEN :timestamp END)
+      ON CONFLICT (callsign) DO UPDATE SET
+        carrier_name = COALESCE(excluded.carrier_name, carrier_name),
+        last_seen = excluded.last_seen,
+        -- A signal from a system the commander isn't known to be in keeps the last known one.
+        star_system = COALESCE(excluded.star_system, star_system),
+        system_address = CASE WHEN excluded.star_system IS NOT NULL THEN excluded.system_address ELSE system_address END,
+        located_at = COALESCE(excluded.located_at, located_at)
     `);
 
     const saveMarket = (timestamp, marketDetails) => {
@@ -109,7 +132,12 @@ export default defineStatModule({
       });
     };
 
-    return ({ event, timestamp, data }) => {
+    /** Remembers the system the commander is in, for the carriers seen there. */
+    const setCurrentSystem = (moduleState, data) => moduleState.set(CURRENT_SYSTEM_STATE_KEY, data.StarSystem
+      ? { starSystem: data.StarSystem, systemAddress: data.SystemAddress ?? null }
+      : null);
+
+    return ({ event, timestamp, data }, moduleState) => {
       switch (event) {
         case 'Docked':
         case 'Market':
@@ -118,7 +146,12 @@ export default defineStatModule({
 
         case 'Location':
         case 'CarrierJump':
+          setCurrentSystem(moduleState, data);
           if (data.Docked) saveStation(timestamp, data);
+          break;
+
+        case 'FSDJump':
+          setCurrentSystem(moduleState, data);
           break;
 
         case 'CarrierStats':
@@ -151,6 +184,15 @@ export default defineStatModule({
               carrierCallsign: carrierSignal.callsign,
               carrierName: carrierSignal.carrierName,
             });
+            // Dropping in at a carrier: it's seen in the system the commander is in.
+            const currentSystem = moduleState.get(CURRENT_SYSTEM_STATE_KEY);
+            upsertSignal.run({
+              callsign: carrierSignal.callsign,
+              carrierName: carrierSignal.carrierName,
+              starSystem: currentSystem?.starSystem ?? null,
+              systemAddress: currentSystem?.systemAddress ?? null,
+              timestamp,
+            });
           }
           break;
         }
@@ -158,7 +200,19 @@ export default defineStatModule({
         case 'FSSSignalDiscovered': {
           if (data.SignalType !== 'FleetCarrier') break;
           const carrierSignal = parseCarrierSignalName(data.SignalName);
-          if (carrierSignal?.carrierName) upsertSignalName.run(carrierSignal.callsign, carrierSignal.carrierName, timestamp);
+          if (!carrierSignal) break;
+          // The signal's system only counts when it's the one the commander is known to be in
+          // (the signal gives the address, not the name).
+          const currentSystem = moduleState.get(CURRENT_SYSTEM_STATE_KEY);
+          const isInCurrentSystem = Boolean(currentSystem) && data.SystemAddress !== undefined && currentSystem.systemAddress === data.SystemAddress;
+          if (!carrierSignal.carrierName && !isInCurrentSystem) break;
+          upsertSignal.run({
+            callsign: carrierSignal.callsign,
+            carrierName: carrierSignal.carrierName,
+            starSystem: isInCurrentSystem ? currentSystem.starSystem : null,
+            systemAddress: isInCurrentSystem ? currentSystem.systemAddress : null,
+            timestamp,
+          });
           break;
         }
       }

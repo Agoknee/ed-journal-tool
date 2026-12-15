@@ -8,6 +8,7 @@ import { useApi } from '../hooks/use-api.js';
 import { useListFilters, useTableState } from '../hooks/use-list-filters.js';
 import { STORED_BOOLEAN, useStoredState } from '../hooks/use-stored-state.js';
 import { formatDateTime, formatLightYears, formatNumber } from '../format.js';
+import DocksSection from './travel/DocksSection.jsx';
 import { describeStarClass, getStarClassLabel } from './travel/star-classes.js';
 import './travel/travel.css';
 
@@ -59,6 +60,7 @@ export default function TravelPage({ commanderFilter }) {
   };
 
   return (
+    <>
     <Section title="Jumps" description="Supercharged jumps use a neutron star or white dwarf FSD boost. Synthesis-boosted jumps used FSD injection. A first visit is the commander’s first jump into a system in these journals.">
       <FilterBar filters={filters} updateFilter={updateFilter} searchPlaceholder="Search system…">
         <select value={jumpType} onChange={(changeEvent) => setJumpType(changeEvent.target.value)} aria-label="Jump type">
@@ -164,6 +166,8 @@ export default function TravelPage({ commanderFilter }) {
         ]}
       />
     </Section>
+    <DocksSection commanderFilter={commanderFilter} rangeParams={rangeParams} />
+    </>
   );
 }
 

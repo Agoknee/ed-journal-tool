@@ -3,6 +3,7 @@ import FilterBar from '../components/FilterBar.jsx';
 import { useListFilters, useTableState } from '../hooks/use-list-filters.js';
 import { LoadingState, Section, StatCard, StatGrid } from '../components/ui.jsx';
 import { useApi } from '../hooks/use-api.js';
+import { useCommandersPresent } from '../hooks/use-commanders-present.js';
 import { STORED_BOOLEAN, useStoredState } from '../hooks/use-stored-state.js';
 import { formatDateTime, formatNumber, formatSystemName } from '../format.js';
 
@@ -17,18 +18,9 @@ export default function DepotsPage({ commanderFilter }) {
 
   const totalsRequest = useApi('/api/stats/fuel-deposits/totals', filterParams);
   const depositsRequest = useApi('/api/stats/fuel-deposits/deposits', { ...filterParams, ...tableState.queryParams });
-  const locationsRequest = useApi('/api/stats/travel/locations', { commander: commanderFilter });
-
-  // The commanders in each system (lower-cased), so a deposit's row is highlighted when one of
-  // them is there now: a carrier they could fuel again without a jump.
-  const commandersBySystem = new Map();
-  for (const location of locationsRequest.data?.locations ?? []) {
-    if (!location.star_system) continue;
-    const systemKey = location.star_system.toLowerCase();
-    commandersBySystem.set(systemKey, [...(commandersBySystem.get(systemKey) ?? []), location.commander_name]);
-  }
-  const commandersIn = (starSystem) => (starSystem && commandersBySystem.get(starSystem.toLowerCase())) || null;
-  const presentTitle = (commanderNames) => `${commanderNames.map((name) => `CMDR ${name}`).join(', ')} ${commanderNames.length === 1 ? 'is' : 'are'} in this system now`;
+  // A deposit's row is highlighted when a commander is in its system now: a carrier they could
+  // fuel again without a jump.
+  const { commandersIn, describePresent: presentTitle } = useCommandersPresent(commanderFilter);
 
   return (
     <>
@@ -88,7 +80,7 @@ export default function DepotsPage({ commanderFilter }) {
           rows={depositsRequest.data?.rows ?? []}
           sorting={tableState.sorting}
           rowClassName={(deposit) => (commandersIn(deposit.star_system) ? 'is-commander-present' : undefined)}
-          pagination={depositsRequest.data &&{ ...depositsRequest.data, onOffsetChange: tableState.onOffsetChange }}
+          pagination={depositsRequest.data && { ...depositsRequest.data, onOffsetChange: tableState.onOffsetChange }}
           columns={[
             { key: 'timestamp', label: 'Time', sortKey: 'timestamp', render: (deposit) => formatDateTime(deposit.timestamp) },
             { key: 'commander_name', label: 'Commander' },

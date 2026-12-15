@@ -122,6 +122,63 @@ test('travel: the map lists each system once, with jumps from where they started
   });
 });
 
+test('travel: docks are listed each time and by place, with carriers named, in the system the dock was in', async () => {
+  const ABRAHAM = { StationName: 'Abraham Lincoln', StationType: 'Orbis', MarketID: 128016640 };
+  const CARRIER = { StationName: 'X1X-X1X', StationType: 'FleetCarrier', MarketID: 3700000001 };
+  const dock = (system, station, at, fields = {}) => event('Docked', {
+    ...system, ...station, StationFaction: { Name: 'Mother Gaia' }, StationEconomy: '$economy_Service;', StationEconomy_Localised: 'Service',
+    DistFromStarLS: 506.2, Taxi: false, Multicrew: false, ...fields,
+  }, at);
+  await withTravel([
+    dock(SOL, ABRAHAM, T(1)),
+    event('Undocked', { ...ABRAHAM }, T(1, 30)),
+    event('FSSSignalDiscovered', { SystemAddress: SOL.SystemAddress, SignalName: 'BENDER’S BARGE X1X-X1X', SignalType: 'FleetCarrier' }, T(2)),
+    dock(SOL, CARRIER, T(2, 10), { StationFaction: { Name: 'FleetCarrier' } }),
+    event('Undocked', { ...CARRIER }, T(2, 20)),
+    dock(SOL, ABRAHAM, T(3), { Taxi: true }),
+    // Logging in docked: Location, then a Docked at the same station, which isn't another dock.
+    event('Location', { ...SOL, Docked: true, ...ABRAHAM }, T(4)),
+    dock(SOL, ABRAHAM, T(4, 1)),
+    event('Undocked', { ...ABRAHAM }, T(4, 30)),
+    // The carrier moves on with the commander aboard; it's now in Alpha Centauri.
+    dock(SOL, CARRIER, T(5), { StationFaction: { Name: 'FleetCarrier' } }),
+    event('CarrierJump', { ...ALPHA, Docked: true, ...CARRIER, ...systemDetails('Federation', 'High Tech', 'Democracy', 'High Security') }, T(6)),
+  ], async (get) => {
+    const { rows, total } = await get('/docks?sort=timestamp&order=asc');
+    assert.equal(total, 4);
+    const [first, toCarrier, byTaxi] = rows;
+    assert.equal(first.place_name, 'Abraham Lincoln');
+    assert.equal(first.star_system, 'Sol');
+    assert.equal(first.station_faction, 'Mother Gaia');
+    assert.equal(first.station_economy, 'Service');
+    assert.equal(first.distance_from_star, 506.2);
+    assert.equal(first.ship_type_name, 'Anaconda');
+    assert.equal(first.is_carrier, 0);
+    assert.equal(toCarrier.is_carrier, 1);
+    assert.equal(toCarrier.station_faction, null, 'a carrier’s "FleetCarrier" isn’t a faction');
+    assert.equal(toCarrier.place_name, 'BENDER’S BARGE (X1X-X1X)');
+    assert.equal(toCarrier.star_system, 'Sol', 'where the dock was, though the carrier has moved on');
+    assert.equal(byTaxi.is_taxi, 1);
+    assert.equal(byTaxi.ship_type, null);
+
+    assert.equal((await get('/docks?kind=carrier')).total, 2);
+    assert.equal((await get('/docks?kind=station')).total, 2);
+    assert.equal((await get('/docks?search=bender')).total, 2, 'by carrier name');
+    assert.equal((await get('/docks?search=gaia')).total, 2, 'by faction');
+
+    const places = await get('/docked-places?sort=count&order=desc');
+    assert.equal(places.total, 2);
+    const [station, carrier] = places.rows;
+    assert.equal(station.place_name, 'Abraham Lincoln');
+    assert.equal(station.dock_count, 2);
+    assert.equal(station.first_docked, T(1));
+    assert.equal(station.last_docked, T(3));
+    assert.equal(carrier.dock_count, 2);
+    assert.equal(carrier.star_system, 'Sol', 'where the last dock was');
+    assert.equal((await get('/docked-places?period=custom&from=2026-01-01T02:30:00Z&to=2026-01-01T05:30:00Z')).rows.find((place) => place.is_carrier).dock_count, 1);
+  });
+});
+
 test('travel: a location docked at a carrier carries the carrier’s name once it’s known', async () => {
   const docked = (callsign, marketId, at) => event('Docked', {
     ...SOL, StationName: callsign, StationType: 'FleetCarrier', MarketID: marketId,
