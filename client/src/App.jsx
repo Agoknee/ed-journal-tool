@@ -55,7 +55,7 @@ const PAGES = [
     subSections: [
       { label: 'Overview' },
       { label: 'History', targetId: 'travel-history' },
-      { label: 'Docks', targetId: 'travel-docks' },
+      { label: 'Docking', targetId: 'travel-docks' },
     ],
   },
   {
