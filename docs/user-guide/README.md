@@ -232,7 +232,7 @@ Banners across the top of the page tell you when something is happening or needs
 | **Can't reach EDJT** | The dashboard has lost its connection to EDJT for more than a few seconds. What's on screen is from before then. It catches up by itself once EDJT is back. |
 | **No Elite Dangerous journal folder found yet** | EDJT can't find your journals (see [Journal Folders](#journal-folders)). |
 | **Scanning journals**, **Building stats**, **Compressing stored journal entries** | EDJT is reading journals and working out figures, usually after the first start or an update (see [The First Start](#the-first-start)). |
-| **This computer's clock is about 4.2s ahead of the game server** | Your computer's clock is off from Frontier's server clock, which throws carrier jump and cooldown timers off by the same amount. On Windows, the banner links to *Date & Time* settings, where **Sync now** fixes it. |
+| **This computer's clock is about 4.2s ahead of the game server** | Your computer's clock is off from Frontier's server clock, which throws carrier jump and cooldown timers off by the same amount. On Windows, the banner links to *Date & Time* settings, where **Sync now** fixes it. The banner goes away within about a minute of the clock being set. |
 | **ED Journal Tool 0.7.0 is available** | A new release is out, with a link to download it. **Hide** hides the banner in this browser until the next release. |
 | **Reporting for CMDR … : messages from while EDJT wasn't running wait to be sent or discarded** | Journal entries were written while EDJT wasn't running, and you choose whether to **Send** or **Discard** them. See [Reporting](#reporting). |
 | **Reporting for CMDR … is paused** | Some or all reporting is paused for a commander, with a link to where you can resume it. |
@@ -1330,7 +1330,7 @@ To move or back up your data, quit EDJT and copy the data folder. To start compl
 
 Nothing about you or your journals is sent anywhere, except to the reporting services you turn on.
 
-- **Frontier's server clock,** when EDJT starts and then hourly, to check your computer's clock
+- **Frontier's server clock,** when EDJT starts, hourly, and when your computer's clock is set, to check your computer's clock
 - **GitHub,** hourly, to check for a new release (unless turned off under [Updates](#updates)), whenever you click **Check Now** there, and to check whether a reporting feature of this version has been switched off because of a problem
 - **The BGS tick tracker** ([tick.infomancer.uk](http://tick.infomancer.uk/)), every 5 minutes
 - **Inara,** to download the rank, Powerplay, and engineer pictures, the first time EDJT runs and whenever some are missing
