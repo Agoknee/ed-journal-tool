@@ -238,7 +238,7 @@ export default defineStatModule({
       const getSession = () => moduleState.get(SESSION_STATE_KEY) ?? null;
       const saveSession = (session) => {
         moduleState.set(SESSION_STATE_KEY, session);
-        if (!session) return;
+        if (!session || session.id === null) return;
         updateSession.run({
           id: session.id, lastActivityAt: session.lastActivityAt, idleSeconds: session.idleSeconds, body: session.body ?? null,
           tonnes: session.tonnes, core: session.core, laser: session.laser, surface: session.surface, cores: session.cores,
@@ -254,9 +254,10 @@ export default defineStatModule({
         const shipType = kind === 'surface' ? RHINO : ship().type ?? null;
         const shipName = kind === 'surface' ? null : ship().name ?? null;
         const system = place().system ?? null;
-        const { lastInsertRowid } = insertSession.run(commanderId, kind, timestamp, timestamp, system, body, shipType, shipName);
+        // No row yet (id null): dropping into a ring for something else, or logging in in the Rhino,
+        // isn't a session until there's mining activity in it (see markActivity).
         const session = {
-          id: Number(lastInsertRowid), kind, startedAt: timestamp, lastActivityAt: timestamp, idleSeconds: 0, system, body,
+          id: null, kind, startedAt: timestamp, lastActivityAt: timestamp, idleSeconds: 0, system, body, shipType, shipName,
           tonnes: 0, core: 0, laser: 0, surface: 0, cores: 0, prospects: 0, prospectors: 0, collectors: 0,
           // The core cycle under way: where it started (null when unknown), whether it had an idle
           // gap, the prospector reports in it and the last one that found a motherlode.
@@ -272,6 +273,11 @@ export default defineStatModule({
 
       /** Mining activity now: away time since the last activity is noted. */
       const markActivity = (session) => {
+        if (session.id === null) {
+          const { lastInsertRowid } = insertSession.run(commanderId, session.kind, session.startedAt, session.lastActivityAt,
+            session.system, session.body, session.shipType ?? null, session.shipName ?? null);
+          session.id = Number(lastInsertRowid);
+        }
         const gap = secondsBetween(session.lastActivityAt, timestamp);
         if (gap >= IDLE_GAP_S) {
           session.idleSeconds += Math.round(gap);
@@ -294,7 +300,8 @@ export default defineStatModule({
           });
         }
         if (!hasActivity) {
-          deleteSession.run(session.id);
+          // Only limpets launched, say.
+          if (session.id !== null) deleteSession.run(session.id);
           return;
         }
         // The game closed without saying so: the session ended at its last activity.

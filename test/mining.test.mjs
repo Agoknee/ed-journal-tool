@@ -257,3 +257,19 @@ test('mining: the live status has the session, the rock being collected, the hol
     assert.equal(status.lastProspect.content, 'High');
   });
 });
+
+test('mining: being in a ring without mining isn’t a session, live or listed', async () => {
+  await withMining([
+    dropIntoRing(T(1)),
+    ...refineMany(1, 1, 'Platinum', 2),
+    leave(T(1, 10)),
+    // Still in this ring, with nothing mined yet.
+    dropIntoRing(T(2), 'Peng A 8 A Ring'),
+  ], async (get) => {
+    const sessions = await get('/sessions');
+    assert.equal(sessions.total, 1);
+    const [status] = (await get('/status')).commanders;
+    assert.equal(status.session.body, RING, 'the latest session is the one with mining in it');
+    assert.equal(status.session.is_open, false);
+  });
+});
