@@ -1,0 +1,632 @@
+import { useState } from 'react';
+import { ColumnChart } from '../components/charts.jsx';
+import ChoiceSearch from '../components/ChoiceSearch.jsx';
+import ChoiceSelect from '../components/ChoiceSelect.jsx';
+import CopyableSystem from '../components/CopyableSystem.jsx';
+import DataTable from '../components/DataTable.jsx';
+import FilterBar from '../components/FilterBar.jsx';
+import { Badge, LoadingState, Section, StatCard, StatGrid, StatGroupCard } from '../components/ui.jsx';
+import { formatCredits, formatDateTime, formatFullCredits, formatNumber, formatRelativeTime, formatSystemName } from '../format.js';
+import { useApi } from '../hooks/use-api.js';
+import { useListFilters, useTableState } from '../hooks/use-list-filters.js';
+import { useNow } from '../hooks/use-now.js';
+import './missions/missions.css';
+import './mining/mining.css';
+
+const METHODS = [
+  { key: 'core', label: 'Core', className: 'chart-series-1', tone: 'accent', note: 'Fragments of a rock you cracked: its core material, and the other materials it listed while its core was still coming in.' },
+  { key: 'laser', label: 'Laser', className: 'chart-series-2', tone: 'info', note: 'Everything else mined from asteroids: mining lasers, the Type-11’s repeater and subsurface deposits.' },
+  { key: 'surface', label: 'Surface', className: 'chart-series-3', tone: 'warning', note: 'Mined on a planet’s surface in the Rhino SRV.' },
+];
+const METHOD_LABELS = Object.fromEntries(METHODS.map((method) => [method.key, method.label]));
+const END_REASONS = {
+  supercruise: 'Supercruise', jump: 'Jumped', docked: 'Docked', died: 'Died', quit: 'Quit', crash: 'Game closed',
+  srv_docked: 'SRV docked', srv_lost: 'SRV lost',
+};
+const CYCLE_NOTE = 'From the last rock’s last fragment (or dropping into the ring) until the next crack, leaving out time away (30 minutes or more without mining). Cores without a known start (cracked first after logging in inside the ring) aren’t counted.';
+const LOST_NOTE = 'Mined cargo that was never sold: destroyed with the ship or SRV, or ejected (meeting a pirate’s demand included). Ejected cargo only counts up to the mined tonnes of it aboard.';
+// Fewer limpets than this left warns.
+const LOW_LIMPETS = 5;
+
+export default function MiningPage({ commanderFilter }) {
+  const { filters, updateFilter, queryParams } = useListFilters();
+  const [utcOffset] = useState(() => -new Date().getTimezoneOffset());
+  // A core mining session chosen in the table narrows the Cores section to it.
+  const [selectedSession, setSelectedSession] = useState(null);
+  const rangeParams = { commander: commanderFilter, period: queryParams.period, from: queryParams.from, to: queryParams.to };
+  const listParams = { ...rangeParams, search: queryParams.search };
+  const selectSession = (session) => {
+    setSelectedSession(session);
+    requestAnimationFrame(() => document.getElementById('mining-cores')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  };
+
+  return (
+    <>
+      <CurrentSessionSection commanderFilter={commanderFilter} />
+      <Section
+        id="mining-overview"
+        title="Mining"
+        description="Everything refined from asteroids and planet surfaces. A cracked rock’s fragments count as core mining, other asteroid tonnes as laser, and tonnes refined in the Rhino as surface mining."
+      >
+        <FilterBar filters={filters} updateFilter={updateFilter} searchPlaceholder="Search sessions and cores…" />
+        <SummaryCards rangeParams={rangeParams} />
+      </Section>
+      <TimelineSection rangeParams={rangeParams} utcOffset={utcOffset} />
+      <SessionsSection rangeParams={rangeParams} listParams={listParams} commanderFilter={commanderFilter} onSelectSession={selectSession} />
+      <CoresSection rangeParams={rangeParams} listParams={listParams} commanderFilter={commanderFilter} selectedSession={selectedSession} onClearSession={() => setSelectedSession(null)} />
+      <CommoditiesSection rangeParams={rangeParams} />
+    </>
+  );
+}
+
+function CurrentSessionSection({ commanderFilter }) {
+  const statusRequest = useApi('/api/stats/mining/status', { commander: commanderFilter });
+  return (
+    <Section title="Current Session" description="The mining session under way, or the last one once it’s over.">
+      <LoadingState requestState={statusRequest} emptyMessage="No mining sessions yet.">
+        {({ commanders }) => {
+          if (commanders.length === 0) return <div className="notice">No mining sessions yet.</div>;
+          // Every session under way, or else the latest one.
+          const active = commanders.filter((status) => status.session.isActive);
+          const shown = active.length > 0 ? active : [[...commanders].sort((first, second) => second.session.started_at.localeCompare(first.session.started_at))[0]];
+          return shown.map((status) => <MiningSessionPanel key={status.commanderId} status={status} showCommander={commanderFilter === 'all'} />);
+        }}
+      </LoadingState>
+    </Section>
+  );
+}
+
+/** Like the massacre stack's combat panel: the current (or last) mining session at a glance. */
+function MiningSessionPanel({ status, showCommander }) {
+  const now = useNow(1000);
+  const { session, rock, cores, hold, limpets, lastProspect, topCommodity, usualCycleSeconds } = status;
+  const isActive = session.isActive;
+  const endMs = isActive ? now : Date.parse(session.ended_at);
+  const sessionSeconds = Math.max(0, (endMs - Date.parse(session.started_at)) / 1000 - session.idle_seconds);
+  const hours = sessionSeconds / 3600;
+  const hasRate = sessionSeconds >= 60;
+  const tonnesPerHour = hasRate ? session.tonnes / hours : null;
+  const isSurface = session.kind === 'surface';
+  const hasCores = session.cores > 0;
+
+  const freeTonnes = hold?.capacity ? Math.max(0, hold.capacity - hold.count) : null;
+  const isHoldFull = freeTonnes === 0;
+  const fullSeconds = freeTonnes > 0 && tonnesPerHour > 0 ? (freeTonnes / tonnesPerHour) * 3600 : null;
+  const limpetsPerHour = hasRate ? (session.prospectors + session.collectors) / hours : null;
+  const limpetSeconds = limpets > 0 && limpetsPerHour > 0 ? (limpets / limpetsPerHour) * 3600 : null;
+  const limpetTone = limpets === null ? undefined : limpets === 0 ? 'danger' : limpets < LOW_LIMPETS ? 'warning' : undefined;
+
+  const alerts = [];
+  if (isActive && isHoldFull) alerts.push({ tone: 'danger', text: 'Your cargo hold is full, so fragments won’t refine.' });
+  if (isActive && limpets === 0) alerts.push({ tone: 'danger', text: 'You’re out of limpets.' });
+  else if (isActive && limpetTone === 'warning') alerts.push({ tone: 'warning', text: `Only ${limpets} ${limpets === 1 ? 'limpet' : 'limpets'} left.` });
+  const alertTone = alerts.some((alert) => alert.tone === 'danger') ? 'danger' : alerts.length ? 'warning' : null;
+
+  const badges = [];
+  if (rock?.material) badges.push({ tone: 'accent', label: `Core: ${rock.material}`, title: `Cracked ${formatDateTime(rock.crackedAt)}` });
+  if (lastProspect && !isSurface) {
+    const label = lastProspect.motherlode
+      ? `Last prospect: ${lastProspect.motherlode} core${lastProspect.content ? `, ${lastProspect.content} content` : ''}`
+      : `Last prospect: ${lastProspect.materials.slice(0, 2).map((material) => material.name).join(', ') || 'nothing'}`;
+    const details = lastProspect.materials.map((material) => `${material.name}${material.proportion ? ` ${material.proportion.toFixed(1)}%` : ''}`).join(', ');
+    badges.push({ tone: 'neutral', label, title: `${formatDateTime(lastProspect.at)}${details ? `\n${details}` : ''}` });
+  }
+
+  const metrics = [
+    {
+      label: 'Tonnes / hour',
+      value: tonnesPerHour === null ? '—' : formatNumber(Math.round(tonnesPerHour)),
+      detail: isSurface || !hasCores
+        ? `${formatNumber(session.tonnes)} t this session`
+        : `${formatNumber(session.tonnes)} t: ${formatNumber(session.core_tonnes)} core, ${formatNumber(session.laser_tonnes)} laser`,
+      title: 'Tonnes refined this session, over its time (leaving out time away)',
+    },
+  ];
+  if (hasCores) {
+    metrics.push(
+      {
+        label: 'Cores',
+        value: formatNumber(session.cores),
+        detail: [cores.yield.average !== null && `${cores.yield.average.toFixed(1)} t each`, hasRate && `every ${formatLength(sessionSeconds / session.cores)}`].filter(Boolean).join(', '),
+        title: 'Cores cracked this session, their average yield and how often you crack one',
+      },
+      {
+        label: 'This rock',
+        value: rock ? `${formatNumber(rock.tonnes)} t` : '—',
+        detail: rock ? `${rock.material ?? 'Unknown'} · ${formatLength((endMs - Date.parse(rock.crackedAt)) / 1000)} since the crack` : 'no rock being collected',
+      },
+      {
+        label: 'Core cycle',
+        value: cores.cycle.median === null ? '—' : formatLength(cores.cycle.median),
+        detail: usualCycleSeconds === null ? 'this session' : `your usual: ${formatLength(usualCycleSeconds)}`,
+        title: `This session’s median against your usual. ${CYCLE_NOTE}`,
+      },
+    );
+  } else if (!isSurface) {
+    metrics.push(
+      { label: 'Prospected', value: formatNumber(session.prospects), detail: `${formatNumber(session.prospectors)} prospectors launched`, title: 'Prospector reports this session' },
+      { label: 'Top material', value: topCommodity ? `${formatNumber(topCommodity.tonnes)} t` : '—', detail: topCommodity?.name ?? 'nothing refined yet' },
+      { label: 'Collectors', value: formatNumber(session.collectors), detail: hasRate ? `${formatNumber(Math.round(session.collectors / hours))} an hour` : 'launched' },
+    );
+  } else {
+    metrics.push(
+      { label: 'Top material', value: topCommodity ? `${formatNumber(topCommodity.tonnes)} t` : '—', detail: topCommodity?.name ?? 'nothing refined yet' },
+      { label: 'Driving', value: formatLength(sessionSeconds), detail: 'in the Rhino', title: 'Time this session, leaving out time away' },
+    );
+  }
+  if (!isSurface) {
+    metrics.push(
+      {
+        label: 'Cargo hold',
+        value: hold?.capacity ? `${Math.round((hold.count / hold.capacity) * 100)}%` : '—',
+        tone: isHoldFull ? 'danger' : undefined,
+        detail: hold?.capacity
+          ? `${formatNumber(hold.count)} of ${formatNumber(hold.capacity)} t${isActive && fullSeconds !== null ? ` · full in ~${formatLength(fullSeconds)}` : ''}`
+          : 'capacity unknown',
+        title: 'The hold, and how long until it’s full at this session’s rate',
+      },
+      {
+        label: 'Limpets',
+        value: limpets === null ? '—' : formatNumber(limpets),
+        tone: limpetTone,
+        detail: isActive && limpetSeconds !== null ? `~${formatLength(limpetSeconds)} left at this rate` : 'in the hold',
+        title: 'Limpets in the hold, and how long they last at this session’s use (prospectors and collectors)',
+      },
+    );
+  }
+
+  return (
+    <div className={['combat-panel', 'mining-panel', !isActive && 'combat-panel-ended', alertTone && `combat-panel-alert-${alertTone}`].filter(Boolean).join(' ')}>
+      <div className="combat-panel-header">
+        <span className="combat-panel-status">
+          <span className={`combat-status-dot ${isActive ? 'combat-status-dot-live' : ''}`} aria-hidden="true" />
+          <strong>{isActive ? (isSurface ? 'Surface mining' : 'Mining') : 'Last session'}</strong>
+          <span className="muted">
+            {showCommander && <>{status.commanderName} · </>}
+            <SessionPlace session={session} />
+            {' · '}
+            {[
+              session.ship_type_name,
+              isActive ? `${formatLength(sessionSeconds)} so far` : `${formatLength(sessionSeconds)}, ended ${formatRelativeTime(session.ended_at)}`,
+            ].filter(Boolean).join(' · ')}
+          </span>
+        </span>
+        <span className="combat-panel-badges">
+          {badges.map((badge) => <Badge key={badge.label} tone={badge.tone} title={badge.title}>{badge.label}</Badge>)}
+        </span>
+      </div>
+      {alerts.map((alert) => (
+        <div key={alert.text} className={`combat-panel-alert combat-panel-alert-text-${alert.tone}`}>⚠ {alert.text}</div>
+      ))}
+      <div className="combat-metrics">
+        {metrics.map((metric) => (
+          <div key={metric.label} className={`combat-metric ${metric.tone ? `combat-metric-${metric.tone}` : ''}`} title={metric.title}>
+            <span className="combat-metric-label">{metric.label}</span>
+            <span className="combat-metric-value">{metric.value}</span>
+            {metric.detail && <span className="combat-metric-detail">{metric.detail}</span>}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function SummaryCards({ rangeParams }) {
+  const summaryRequest = useApi('/api/stats/mining/summary', rangeParams);
+  return (
+    <LoadingState requestState={summaryRequest}>
+      {({ tonnes, sessions, cores, losses, profits }) => (
+        <StatGrid>
+          <StatGroupCard
+            label="Tonnes Mined"
+            value={formatNumber(tonnes.total)}
+            unit="t"
+            rows={METHODS.map((method) => ({ label: method.label, value: `${formatNumber(tonnes[method.key])} t`, title: method.note }))}
+          />
+          <StatCard
+            label="Mining Profits"
+            value={profits === null ? '—' : <span title={formatFullCredits(profits)}>{formatCredits(profits)}</span>}
+            title="The game’s Mining_Profits statistic. Individual sales don’t indicate whether cargo was mined."
+          />
+          <StatCard label="Cores Cracked" value={formatNumber(cores.count)} detail={`${formatNumber(cores.prospected)} prospected first`} />
+          <StatCard
+            label="Average Core"
+            value={cores.yield.average === null ? '—' : `${cores.yield.average.toFixed(1)} t`}
+            detail={cores.yield.collectingSeconds === null ? null : `in ${formatLength(cores.yield.collectingSeconds)}`}
+            title="Tonnes of each core’s own material, and how long its fragments took to come in (median)"
+          />
+          <StatCard
+            label="Best Core"
+            value={cores.yield.best ? `${formatNumber(cores.yield.best.tonnes)} t` : '—'}
+            detail={cores.yield.best ? `${cores.yield.best.material} · ${formatDateTime(cores.yield.best.crackedAt)}` : null}
+          />
+          <StatCard label="Sessions" value={formatNumber(sessions.sessions)} detail={`${formatLength(sessions.activeSeconds)} mining`} title="Time in sessions, leaving out time away" />
+          <StatCard
+            label="Median Core Cycle"
+            value={cores.cycle.median === null ? '—' : formatLength(cores.cycle.median)}
+            detail={cores.cycle.count ? `over ${formatNumber(cores.cycle.count)} cores` : null}
+            title={`The median, so a few very long searches don’t stretch it. ${CYCLE_NOTE}`}
+          />
+          <StatCard
+            label="Lost"
+            value={`${formatNumber(losses.tonnes)} t`}
+            tone={losses.tonnes > 0 ? 'warning' : undefined}
+            detail={losses.tonnes > 0 ? `${formatNumber(losses.destroyed)} t destroyed · ${formatNumber(losses.ejected)} t ejected` : null}
+            title={[
+              LOST_NOTE,
+              ...losses.recent.map((loss) => `${formatDateTime(loss.timestamp)} · ${formatNumber(loss.tonnes)} t ${loss.name} · ${describeLoss(loss)}`),
+              losses.count > losses.recent.length ? `and ${formatNumber(losses.count - losses.recent.length)} more` : null,
+            ].filter(Boolean).join('\n')}
+          />
+        </StatGrid>
+      )}
+    </LoadingState>
+  );
+}
+
+function TimelineSection({ rangeParams, utcOffset }) {
+  const timelineRequest = useApi('/api/stats/mining/timeline', { ...rangeParams, utcOffset });
+  return (
+    <Section id="mining-timeline" title="Tonnes Over Time" description="Tonnes refined, by method.">
+      <LoadingState requestState={timelineRequest}>
+        {({ bucket, periods }) => (periods.length === 0 ? <div className="notice">Nothing mined in this period.</div> : (
+          <ColumnChart
+            isStacked
+            label={`Tonnes refined per ${bucket}`}
+            series={METHODS}
+            groups={periods.map((period) => ({
+              key: period.period,
+              label: formatPeriod(period.period, bucket, true),
+              fullLabel: formatPeriod(period.period, bucket, false),
+              values: period,
+            }))}
+            formatValue={(value) => `${formatNumber(value)} t`}
+          />
+        ))}
+      </LoadingState>
+    </Section>
+  );
+}
+
+function SessionsSection({ rangeParams, listParams, commanderFilter, onSelectSession }) {
+  const [sessionFilters, setSessionFilters] = useState({ system: '', ring: '', ship: '', method: '', material: '' });
+  const filterParams = { ...listParams, ...sessionFilters };
+  const tableState = useTableState({ tableId: 'mining.sessions', defaultSort: 'started_at', pageSize: 10, resetKey: JSON.stringify(filterParams) });
+  const choicesRequest = useApi('/api/stats/mining/filters', rangeParams);
+  const sessionsRequest = useApi('/api/stats/mining/sessions', { ...filterParams, ...tableState.queryParams });
+  const updateSessionFilter = (name, value) => setSessionFilters((current) => ({ ...current, [name]: value }));
+  const choices = choicesRequest.data?.sessions;
+  return (
+    <Section
+      id="mining-sessions"
+      title="Sessions"
+      description="A session is one visit to a ring (from dropping in to leaving it) or one Rhino drive, with what was refined. Click a core mining session’s start time to see its details below."
+    >
+      <div className="mining-table-filters">
+        <ChoiceSearch label="All Systems" value={sessionFilters.system} choices={choices?.systems} onChange={(value) => updateSessionFilter('system', value)} formatLabel={formatSystemName} />
+        <ChoiceSearch label="All Rings" value={sessionFilters.ring} choices={choices?.rings} onChange={(value) => updateSessionFilter('ring', value)} />
+        <ChoiceSelect label="All Ships" value={sessionFilters.ship} choices={choices?.ships} onChange={(value) => updateSessionFilter('ship', value)} />
+        <ChoiceSelect label="All Methods" value={sessionFilters.method} choices={choices?.methods} onChange={(value) => updateSessionFilter('method', value)} formatLabel={(method) => METHOD_LABELS[method] ?? method} />
+        <ChoiceSearch label="All Materials" value={sessionFilters.material} choices={choices?.materials} onChange={(value) => updateSessionFilter('material', value)} />
+      </div>
+      <DataTable
+        tableId="mining.sessions"
+        isLoading={sessionsRequest.isLoading}
+        rows={sessionsRequest.data?.rows ?? []}
+        sorting={tableState.sorting}
+        pagination={sessionsRequest.data && { ...sessionsRequest.data, onOffsetChange: tableState.onOffsetChange }}
+        emptyMessage="No mining sessions."
+        columns={[
+          {
+            key: 'started_at',
+            label: 'Started',
+            sortKey: 'started_at',
+            render: (session) => (session.cores > 0
+              ? (
+                <button type="button" className="link-button" title="Show this session’s cores below" onClick={() => onSelectSession(session)}>
+                  {formatDateTime(session.started_at)}
+                </button>
+              )
+              : formatDateTime(session.started_at)),
+          },
+          ...(commanderFilter === 'all' ? [{ key: 'commander_name', label: 'Commander' }] : []),
+          { key: 'body', label: 'Where', wrap: true, sortKey: 'where', render: (session) => <SessionPlace session={session} /> },
+          { key: 'ship', label: 'Ship', render: renderShip },
+          { key: 'active_seconds', label: 'Length', align: 'right', sortKey: 'duration', render: (session) => formatLength(session.active_seconds) },
+          {
+            key: 'tonnes',
+            label: 'Tonnes',
+            align: 'right',
+            sortKey: 'tonnes',
+            render: (session) => (session.lost_tonnes > 0
+              ? <span className="mining-badged"><Badge tone="danger" title={`${formatNumber(session.lost_tonnes)} t of this session’s cargo was lost`}>Lost</Badge>{formatNumber(session.tonnes)}</span>
+              : formatNumber(session.tonnes)),
+          },
+          {
+            key: 'tonnes_per_hour',
+            label: 't / hour',
+            align: 'right',
+            sortKey: 'tonnes_per_hour',
+            render: (session) => (session.active_seconds >= 300 && session.tonnes_per_hour !== null ? formatNumber(Math.round(session.tonnes_per_hour)) : '—'),
+          },
+          { key: 'cores', label: 'Cores', align: 'right', sortKey: 'cores', render: (session) => (session.cores ? formatNumber(session.cores) : '—') },
+          {
+            key: 'core_cycle_seconds',
+            label: 'Core cycle',
+            align: 'right',
+            render: (session) => (session.core_cycle_seconds === null ? '—' : <span title={`Median of this session’s cores. ${CYCLE_NOTE}`}>{formatLength(session.core_cycle_seconds)}</span>),
+          },
+          { key: 'methods', label: 'Method', render: renderMethods },
+          { key: 'commodities', label: 'Mined', wrap: true, render: renderCommodities },
+          {
+            key: 'limpets',
+            label: 'Limpets',
+            align: 'right',
+            render: (session) => (session.prospectors + session.collectors
+              ? <span title={`${formatNumber(session.prospectors)} prospectors, ${formatNumber(session.collectors)} collectors`}>{formatNumber(session.prospectors + session.collectors)}</span>
+              : '—'),
+          },
+          { key: 'end_reason', label: 'Ended', render: (session) => (session.is_open ? <Badge tone="live">Under way</Badge> : END_REASONS[session.end_reason] ?? '—') },
+        ]}
+      />
+    </Section>
+  );
+}
+
+function CoresSection({ rangeParams, listParams, commanderFilter, selectedSession, onClearSession }) {
+  const [coreFilters, setCoreFilters] = useState({ material: '', ring: '' });
+  // A chosen session shows all its cores, whatever the period.
+  const scopeParams = selectedSession
+    ? { commander: selectedSession.commander_id, session: selectedSession.id, ...coreFilters }
+    : { ...rangeParams, ...coreFilters };
+  const tableParams = selectedSession ? scopeParams : { ...scopeParams, search: listParams.search };
+  const tableState = useTableState({ tableId: 'mining.cores', defaultSort: 'cracked_at', pageSize: 10, resetKey: JSON.stringify(tableParams) });
+  const choicesRequest = useApi('/api/stats/mining/filters', rangeParams);
+  const summaryRequest = useApi('/api/stats/mining/cores/summary', scopeParams);
+  const coresRequest = useApi('/api/stats/mining/cores', { ...tableParams, ...tableState.queryParams });
+  const updateCoreFilter = (name, value) => setCoreFilters((current) => ({ ...current, [name]: value }));
+  return (
+    <Section
+      id="mining-cores"
+      title="Cores"
+      description="Every rock you cracked. Its material comes from your prospector (or, if you didn’t prospect it, whatever was refined most after the crack), and its yield counts that material until the next crack, leaving the ring, or other mining."
+    >
+      <div className="mining-table-filters">
+        {selectedSession && (
+          <span className="filter-range">
+            Session {formatDateTime(selectedSession.started_at)}{selectedSession.body ? ` · ${selectedSession.body}` : ''}
+            <button type="button" className="filter-range-clear" onClick={onClearSession} aria-label="Clear" title="Back to every core">×</button>
+          </span>
+        )}
+        <ChoiceSearch label="All Materials" value={coreFilters.material} choices={choicesRequest.data?.cores.materials} onChange={(value) => updateCoreFilter('material', value)} />
+        <ChoiceSearch label="All Rings" value={coreFilters.ring} choices={choicesRequest.data?.cores.rings} onChange={(value) => updateCoreFilter('ring', value)} />
+      </div>
+      <LoadingState requestState={summaryRequest}>
+        {(summary) => (summary.count === 0 ? null : <CoreSummary summary={summary} isSession={Boolean(selectedSession)} />)}
+      </LoadingState>
+      <DataTable
+        tableId="mining.cores"
+        isLoading={coresRequest.isLoading}
+        rows={coresRequest.data?.rows ?? []}
+        sorting={tableState.sorting}
+        pagination={coresRequest.data && { ...coresRequest.data, onOffsetChange: tableState.onOffsetChange }}
+        emptyMessage="No cores cracked."
+        columns={[
+          { key: 'cracked_at', label: 'Cracked', sortKey: 'cracked_at', render: (rock) => formatDateTime(rock.cracked_at) },
+          ...(commanderFilter === 'all' ? [{ key: 'commander_name', label: 'Commander' }] : []),
+          { key: 'ring', label: 'Ring', wrap: true, sortKey: 'ring', render: (rock) => <CopyableSystem starSystem={rock.star_system}>{rock.ring ?? undefined}</CopyableSystem> },
+          {
+            key: 'material_name',
+            label: 'Core',
+            sortKey: 'material',
+            render: (rock) => (rock.material_name
+              ? <>{rock.material_name}{!rock.is_prospected && <div className="muted small" title="Not prospected: the material refined most after the crack">not prospected</div>}</>
+              : '—'),
+          },
+          { key: 'content', label: 'Content', render: (rock) => rock.content ?? '—' },
+          { key: 'tonnes', label: 'Yield', align: 'right', sortKey: 'tonnes', render: (rock) => `${formatNumber(rock.tonnes)} t` },
+          {
+            key: 'other_tonnes',
+            label: 'Also',
+            align: 'right',
+            sortKey: 'other_tonnes',
+            render: (rock) => (rock.other_tonnes ? <span title="Other materials this rock listed, refined while its core was coming in">{formatNumber(rock.other_tonnes)} t</span> : '—'),
+          },
+          {
+            key: 'cycle_seconds',
+            label: 'Core cycle',
+            align: 'right',
+            sortKey: 'cycle',
+            render: (rock) => (rock.cycle_seconds === null ? '—' : (
+              <span title={rock.find_seconds === null ? CYCLE_NOTE : `${formatLength(rock.find_seconds)} finding, ${formatLength(rock.crack_seconds)} cracking${rock.prospects_to_find ? `, ${rock.prospects_to_find} prospected` : ''}`}>
+                {formatLength(rock.cycle_seconds)}
+              </span>
+            )),
+          },
+          {
+            key: 'collecting_seconds',
+            label: 'Collecting',
+            align: 'right',
+            sortKey: 'collecting',
+            render: (rock) => (rock.collecting_seconds === null ? '—' : <span title="From the crack to the last fragment of its core material">{formatLength(rock.collecting_seconds)}</span>),
+          },
+          { key: 'collectors', label: 'Collectors', align: 'right', sortKey: 'collectors', render: (rock) => formatNumber(rock.collectors) },
+        ]}
+      />
+    </Section>
+  );
+}
+
+/** The core cycle and core yield, as two labelled rows of cards, and yield by core material. */
+function CoreSummary({ summary, isSession }) {
+  const { cycle, yield: coreYield, byMaterial, count } = summary;
+  const length = (seconds) => (seconds === null ? '—' : formatLength(seconds));
+  return (
+    <>
+      <h3 className="subheading">Core Cycle</h3>
+      <StatGrid className="mining-core-row">
+        <StatCard
+          label="Median Cycle"
+          value={length(cycle.median)}
+          detail={cycle.slowestQuarter !== null ? `1 in 4 over ${formatLength(cycle.slowestQuarter)}` : `${formatNumber(cycle.count)} ${cycle.count === 1 ? 'core' : 'cores'}`}
+          title={`${cycle.longest !== null ? `The longest took ${formatLength(cycle.longest)}. ` : ''}${CYCLE_NOTE}`}
+        />
+        <StatCard label="Finding" value={length(cycle.finding)} detail="until a motherlode shows" title="From the start of the cycle to the prospector report that found the core (median)" />
+        <StatCard label="Cracking" value={length(cycle.cracking)} detail="from that prospect" title="From the prospect that found the core to the crack: placing the charges and detonating them (median)" />
+        <StatCard
+          label="Prospectors"
+          value={cycle.prospects === null ? '—' : formatNumber(cycle.prospects)}
+          detail={cycle.averageProspects === null ? 'per core' : `per core · avg ${cycle.averageProspects.toFixed(1)}`}
+          title="Prospector reports in a core’s cycle, up to the one that found it. Rocks ruled out by eye or with the pulse wave analyser aren’t in the journal."
+        />
+        <StatCard
+          label={isSession ? 'First Core' : 'First in a Ring'}
+          value={length(cycle.firstInRing)}
+          detail={cycle.later !== null ? `later cores ${formatLength(cycle.later)}` : 'no later cores'}
+          title="The first core after dropping into a ring includes finding a good spot in the ring (median)"
+        />
+      </StatGrid>
+      <h3 className="subheading">Core Yield</h3>
+      <StatGrid className="mining-core-row">
+        <StatCard label="Average" value={coreYield.average === null ? '—' : `${coreYield.average.toFixed(1)} t`} detail={`${formatNumber(count)} ${count === 1 ? 'core' : 'cores'}`} />
+        <StatCard label="Best" value={coreYield.best ? `${formatNumber(coreYield.best.tonnes)} t` : '—'} detail={coreYield.best ? `${coreYield.best.material} · ${formatDateTime(coreYield.best.crackedAt)}` : null} />
+        <StatCard label="Collecting" value={length(coreYield.collectingSeconds)} detail="crack to last fragment" title="From the crack to the last fragment of the core material (median)" />
+        <StatCard label="Collectors" value={coreYield.collectors === null ? '—' : coreYield.collectors.toFixed(1)} detail="per core" />
+        <StatCard label="Other Materials" value={`${formatNumber(coreYield.otherTonnes)} t`} detail="besides the cores" title="Other materials the cracked rocks listed, refined while their cores were coming in" />
+      </StatGrid>
+      {byMaterial.length > 0 && (
+        <div className="chart-card">
+          <h3 className="subheading">Yield by Core Material</h3>
+          <ColumnChart
+            label="Average and best yield by core material"
+            height={170}
+            groups={byMaterial.map((material) => ({
+              key: material.material,
+              label: material.name,
+              fullLabel: `${material.name} · ${formatNumber(material.cores)} ${material.cores === 1 ? 'core' : 'cores'}`,
+              values: { average: Math.round(material.average * 10) / 10, best: material.best },
+            }))}
+            series={[
+              { key: 'average', label: 'Average', className: 'chart-series-1' },
+              { key: 'best', label: 'Best', className: 'chart-series-2' },
+            ]}
+            formatValue={(value) => `${formatNumber(value)} t`}
+          />
+        </div>
+      )}
+    </>
+  );
+}
+
+function CommoditiesSection({ rangeParams }) {
+  const [method, setMethod] = useState('');
+  const commoditiesRequest = useApi('/api/stats/mining/commodities', { ...rangeParams, method });
+  const choices = METHODS.map((entry) => ({ value: entry.key, label: entry.label, count: null }));
+  return (
+    <Section id="mining-commodities" title="Commodities" description="Tonnes of each commodity, by how it was mined.">
+      <div className="mining-table-filters">
+        <select value={method} onChange={(changeEvent) => setMethod(changeEvent.target.value)} aria-label="All Methods">
+          <option value="">All Methods</option>
+          {choices.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
+        </select>
+      </div>
+      <LoadingState requestState={commoditiesRequest}>
+        {({ commodities }) => (commodities.length === 0 ? <div className="notice">Nothing mined in this period.</div> : (
+          <>
+            <div className="chart-card">
+              <h3 className="subheading">Top Commodities</h3>
+              <ColumnChart
+                isStacked
+                label="Tonnes of the most-mined commodities, by method"
+                height={200}
+                series={METHODS}
+                groups={commodities.slice(0, 12).map((commodity) => ({ key: commodity.commodity, label: commodity.name, values: commodity }))}
+                formatValue={(value) => `${formatNumber(value)} t`}
+              />
+            </div>
+            <DataTable
+              tableId="mining.commodities"
+              rowKey="commodity"
+              rows={commodities}
+              pageSize={8}
+              pageResetKey={JSON.stringify({ ...rangeParams, method })}
+              columns={[
+                { key: 'name', label: 'Commodity' },
+                { key: 'total', label: 'Total', align: 'right', render: (row) => <strong>{formatNumber(row.total)} t</strong> },
+                ...METHODS.map((entry) => ({ key: entry.key, label: entry.label, align: 'right', render: (row) => (row[entry.key] ? `${formatNumber(row[entry.key])} t` : '—') })),
+                { key: 'sessions', label: 'Sessions', align: 'right' },
+                { key: 'lastAt', label: 'Last mined', render: (row) => formatDateTime(row.lastAt) },
+              ]}
+            />
+          </>
+        ))}
+      </LoadingState>
+    </Section>
+  );
+}
+
+/** A session's ring (or the body the Rhino drove on), copying its system when clicked. */
+function SessionPlace({ session }) {
+  if (!session.body && !session.star_system) return '—';
+  return <CopyableSystem starSystem={session.star_system}>{session.body ?? undefined}</CopyableSystem>;
+}
+
+/** The ship type, with the commander's name for it underneath. */
+function renderShip(session) {
+  if (!session.ship_type_name) return session.ship_name || '—';
+  return (
+    <>
+      {session.ship_type_name}
+      {session.ship_name && <div className="muted small">{session.ship_name}</div>}
+    </>
+  );
+}
+
+function renderMethods(session) {
+  const tonnes = { core: session.core_tonnes, laser: session.laser_tonnes, surface: session.surface_tonnes };
+  return (
+    <span className="mining-badged">
+      {METHODS.filter((method) => tonnes[method.key] > 0).map((method) => (
+        <Badge key={method.key} tone={method.tone} title={`${formatNumber(tonnes[method.key])} t`}>{method.label}</Badge>
+      ))}
+    </span>
+  );
+}
+
+function renderCommodities(session) {
+  if (session.commodities.length === 0) return '—';
+  const shown = session.commodities.slice(0, 3);
+  const rest = session.commodities.slice(3);
+  return (
+    <span title={rest.length ? session.commodities.map((commodity) => `${commodity.name} ${commodity.tonnes} t`).join('\n') : undefined}>
+      {shown.map((commodity) => `${commodity.name} ${formatNumber(commodity.tonnes)}`).join(', ')}
+      {rest.length > 0 && <span className="muted"> +{rest.length}</span>}
+    </span>
+  );
+}
+
+function describeLoss(loss) {
+  if (loss.kind === 'ejected') return 'ejected';
+  return loss.vessel === 'srv' ? 'SRV destroyed' : 'ship destroyed';
+}
+
+/** A duration: "45s", "12m" or "3h 04m". */
+function formatLength(totalSeconds) {
+  if (totalSeconds === null || totalSeconds === undefined || !Number.isFinite(totalSeconds)) return '—';
+  const seconds = Math.max(0, Math.round(totalSeconds));
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.round(seconds / 60);
+  return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, '0')}m`;
+}
+
+/** A timeline period ("2026-11-03" day or week start, "2026-11" month) as a short axis label or a full one. */
+function formatPeriod(period, bucket, isShort) {
+  if (bucket === 'month') {
+    const [year, month] = period.split('-').map(Number);
+    return new Date(Date.UTC(year, month - 1, 1)).toLocaleDateString(undefined, isShort ? { month: 'short', year: '2-digit', timeZone: 'UTC' } : { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  }
+  const date = new Date(`${period}T00:00:00Z`);
+  if (isShort) return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  const full = date.toLocaleDateString(undefined, { weekday: bucket === 'day' ? 'short' : undefined, year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
+  return bucket === 'week' ? `Week of ${full}` : full;
+}

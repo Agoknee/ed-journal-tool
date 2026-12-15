@@ -1,0 +1,8 @@
+/* Mining */
+/* The live panel (the combat panel's look, from missions.css) gets its own section. */
+.mining-panel { margin-top: 0; }
+.mining-panel + .mining-panel { margin-top: 12px; }
+.mining-table-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 10px; }
+/* Badges beside a figure or each other in a table cell. */
+.mining-badged { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.mining-core-row { margin-bottom: 6px; }

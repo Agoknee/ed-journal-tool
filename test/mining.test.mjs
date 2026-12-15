@@ -1,0 +1,259 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createFixture, event, sessionStart } from './helpers/journal-fixture.mjs';
+
+// A time on the test day; seconds past 59 carry into the minutes.
+const T = (hour, minute = 0, second = 0) => new Date(Date.UTC(2026, 0, 1, hour, minute, second)).toISOString().replace('.000Z', 'Z');
+const RING = 'Peng A 7 A Ring';
+const dropIntoRing = (at, body = RING) => event('SupercruiseExit', { StarSystem: 'Peng', Body: body, BodyType: 'PlanetaryRing' }, at);
+const leave = (at) => event('SupercruiseEntry', { StarSystem: 'Peng' }, at);
+const prospect = (at, materials, motherlode = null) => event('ProspectedAsteroid', {
+  Materials: materials.map((name) => ({ Name: name, Proportion: 10 })),
+  ...(motherlode ? { MotherlodeMaterial: motherlode } : {}),
+  Content: '$AsteroidMaterialContent_High;', Content_Localised: 'Material Content: High', Remaining: 100,
+}, at);
+const crack = (at) => event('AsteroidCracked', { Body: RING }, at);
+const refine = (at, type) => event('MiningRefined', { Type: `$${type.toLowerCase()}_name;`, Type_Localised: type }, at);
+/** Tonnes of one commodity, one every 10 seconds from a start time. */
+const refineMany = (hour, minute, type, count, second = 0) => Array.from({ length: count }, (unused, index) => refine(T(hour, minute, second + index * 10), type));
+const launch = (at, type) => event('LaunchDrone', { Type: type }, at);
+
+async function withMining(events, check) {
+  const fixture = await createFixture();
+  try {
+    fixture.writeJournal([
+      ...sessionStart({ ship: 'corsair' }),
+      event('Loadout', { Ship: 'corsair', ShipName: 'Digger', ShipID: 1, CargoCapacity: 256, Modules: [] }, T(0)),
+      event('Location', { StarSystem: 'Peng', Docked: false }, T(0, 0, 1)),
+      ...events,
+    ]);
+    await fixture.build();
+    const get = async (path) => (await fixture.get(`/api/stats/mining${path}${path.includes('?') ? '&' : '?'}commander=${fixture.commanderId()}`)).body;
+    await check(get, fixture);
+  } finally {
+    await fixture.close();
+  }
+}
+
+test('mining: a core rock, its yield, the next rock’s cycle, and laser mining after', async () => {
+  await withMining([
+    dropIntoRing(T(1)),
+    launch(T(1, 2), 'Prospector'),
+    prospect(T(1, 2, 10), ['Bertrandite']),
+    launch(T(1, 4), 'Prospector'),
+    prospect(T(1, 4, 10), ['Bertrandite', 'Gold'], 'Platinum'),
+    crack(T(1, 6, 30)),
+    launch(T(1, 7), 'Collection'),
+    ...refineMany(1, 7, 'Platinum', 6),
+    refine(T(1, 8, 5), 'Gold'),
+    // A late fragment with nothing in between still belongs to the rock.
+    refine(T(1, 20), 'Platinum'),
+    // The next core: found while nothing else came in, cracked, then laser mining something it didn't list.
+    prospect(T(1, 25), ['Painite'], 'Painite'),
+    crack(T(1, 27)),
+    ...refineMany(1, 27, 'Painite', 3),
+    refine(T(1, 30), 'Osmium'),
+    refine(T(1, 30, 30), 'Painite'),
+    leave(T(1, 40)),
+    // A ring visited without mining isn't a session.
+    dropIntoRing(T(2)),
+    leave(T(2, 5)),
+  ], async (get) => {
+    const sessions = await get('/sessions');
+    assert.equal(sessions.total, 1);
+    const [session] = sessions.rows;
+    assert.equal(session.body, RING);
+    assert.equal(session.ship_type_name, 'Corsair');
+    assert.equal(session.ship_name, 'Digger');
+    assert.equal(session.tonnes, 13);
+    assert.equal(session.core_tonnes, 11, 'the first rock’s 8 (gold too, which it listed) and the second’s 3');
+    assert.equal(session.laser_tonnes, 2, 'osmium the second rock didn’t list, and painite after it');
+    assert.equal(session.cores, 2);
+    assert.equal(session.prospects, 3);
+    assert.equal(session.prospectors, 2);
+    assert.equal(session.collectors, 1);
+    assert.equal(session.end_reason, 'supercruise');
+    assert.equal(session.active_seconds, 40 * 60);
+    assert.deepEqual(session.commodities.map((commodity) => commodity.name), ['Platinum', 'Painite', 'Gold', 'Osmium']);
+
+    const cores = (await get('/cores?sort=cracked_at&order=asc')).rows;
+    assert.equal(cores.length, 2);
+    const [first, second] = cores;
+    assert.equal(first.material_name, 'Platinum');
+    assert.equal(first.content, 'High');
+    assert.equal(first.tonnes, 7);
+    assert.equal(first.other_tonnes, 1);
+    assert.equal(first.collectors, 1);
+    assert.equal(first.is_first_in_ring, 1);
+    assert.equal(first.cycle_seconds, 6 * 60 + 30, 'from dropping in to the crack');
+    assert.equal(first.find_seconds, 4 * 60 + 10);
+    assert.equal(first.crack_seconds, 2 * 60 + 20);
+    assert.equal(first.prospects_to_find, 2);
+    assert.equal(first.collecting_seconds, 13 * 60 + 30);
+    assert.equal(second.is_first_in_ring, 0);
+    assert.equal(second.cycle_seconds, 7 * 60, 'from the first rock’s last fragment');
+    assert.equal(second.tonnes, 3);
+
+    const summary = await get('/summary');
+    assert.deepEqual(summary.tonnes, { total: 13, core: 11, laser: 2, surface: 0 });
+    assert.equal(summary.cores.count, 2);
+    assert.equal(summary.cores.yield.best.material, 'Platinum');
+    assert.deepEqual(summary.cores.byMaterial.map((material) => [material.name, material.cores, material.best]), [['Painite', 1, 3], ['Platinum', 1, 7]]);
+
+    assert.deepEqual((await get('/commodities?method=laser')).commodities.map((row) => [row.name, row.total]), [['Osmium', 1], ['Painite', 1]]);
+    assert.equal((await get('/sessions?method=surface')).total, 0);
+    assert.equal((await get('/sessions?material=osmium')).total, 1);
+    assert.equal((await get('/cores?material=painite')).total, 1);
+    assert.equal((await get(`/cores/summary?session=${session.id}`)).count, 2);
+  });
+});
+
+test('mining: a rock’s window closes on prospecting after its fragments stop', async () => {
+  await withMining([
+    dropIntoRing(T(1)),
+    prospect(T(1, 1), ['Gold'], 'Platinum'),
+    crack(T(1, 3)),
+    ...refineMany(1, 4, 'Platinum', 4),
+    // Prospecting with nothing coming in for 2 minutes: looking for another rock, so what's refined
+    // next is laser mining, even of the same material.
+    prospect(T(1, 8), ['Platinum']),
+    ...refineMany(1, 9, 'Platinum', 5),
+    leave(T(1, 15)),
+  ], async (get) => {
+    const [rock] = (await get('/cores')).rows;
+    assert.equal(rock.tonnes, 4);
+    const [session] = (await get('/sessions')).rows;
+    assert.equal(session.core_tonnes, 4);
+    assert.equal(session.laser_tonnes, 5);
+  });
+});
+
+test('mining: an unprospected rock is what’s refined most after the crack', async () => {
+  await withMining([
+    dropIntoRing(T(1)),
+    crack(T(1, 2)),
+    refine(T(1, 3), 'Bromellite'),
+    ...refineMany(1, 3, 'Low Temperature Diamonds', 4, 5),
+    leave(T(1, 10)),
+  ], async (get) => {
+    const [rock] = (await get('/cores')).rows;
+    assert.equal(rock.material_name, 'Low Temperature Diamonds');
+    assert.equal(rock.is_prospected, false);
+    assert.equal(rock.tonnes, 4);
+    assert.equal(rock.other_tonnes, 1);
+  });
+});
+
+test('mining: time away is left out of a session’s time and of the core cycle it falls in', async () => {
+  await withMining([
+    dropIntoRing(T(1)),
+    prospect(T(1, 1), [], 'Platinum'),
+    crack(T(1, 2)),
+    ...refineMany(1, 3, 'Platinum', 2),
+    // Away for an hour, then back to find and crack another rock.
+    prospect(T(2, 10), [], 'Platinum'),
+    crack(T(2, 12)),
+    ...refineMany(2, 13, 'Platinum', 2),
+    prospect(T(2, 20), [], 'Platinum'),
+    crack(T(2, 22)),
+    leave(T(2, 30)),
+  ], async (get) => {
+    const [session] = (await get('/sessions')).rows;
+    assert.ok(session.active_seconds < 30 * 60, `the hour away isn’t counted (${session.active_seconds}s)`);
+    const cores = (await get('/cores?sort=cracked_at&order=asc')).rows;
+    assert.equal(cores[1].cycle_seconds, null, 'the hour away was in its cycle');
+    assert.equal(cores[2].cycle_seconds, 22 * 60 - (13 * 60 + 10), 'what came after still counts');
+  });
+});
+
+test('mining: moving to another spot in the same ring carries the session on', async () => {
+  await withMining([
+    dropIntoRing(T(1)),
+    prospect(T(1, 1), ['Painite']),
+    refine(T(1, 2), 'Painite'),
+    leave(T(1, 10)),
+    dropIntoRing(T(1, 15)),
+    refine(T(1, 16), 'Painite'),
+    leave(T(1, 20)),
+  ], async (get) => {
+    const { total, rows } = await get('/sessions');
+    assert.equal(total, 1);
+    assert.equal(rows[0].tonnes, 2);
+    assert.equal(rows[0].laser_tonnes, 2);
+  });
+});
+
+test('mining: surface mining in the Rhino, and its cargo lost with the SRV after logging back in', async () => {
+  await withMining([
+    event('Touchdown', { Body: 'Col 285 7 a', StarSystem: 'Col 285' }, T(1)),
+    event('LaunchSRV', { SRVType: 'mev_rhino', SRVType_Localised: 'Rhino', ID: 1 }, T(1, 1)),
+    refine(T(1, 5), 'Tritium'),
+    refine(T(1, 6), 'Tritium'),
+    event('Shutdown', {}, T(1, 30)),
+    ...sessionStart({ ship: 'mev_rhino', shipId: 1, at: T(3) }),
+    event('SRVDestroyed', { SRVType: 'mev_rhino', ID: 1 }, T(3, 5)),
+  ], async (get) => {
+    const { total, rows } = await get('/sessions');
+    assert.equal(total, 1);
+    const [session] = rows;
+    assert.equal(session.kind, 'surface');
+    assert.equal(session.body, 'Col 285 7 a');
+    assert.equal(session.ship_type_name, 'SRV Rhino');
+    assert.equal(session.surface_tonnes, 2);
+    assert.equal(session.lost_tonnes, 2);
+    const summary = await get('/summary');
+    assert.deepEqual([summary.losses.tonnes, summary.losses.destroyed], [2, 2]);
+    assert.equal(summary.losses.recent[0].vessel, 'srv');
+  });
+});
+
+test('mining: ejected cargo counts as lost only up to the mined tonnes aboard', async () => {
+  await withMining([
+    event('MarketBuy', { Type: 'painite', Count: 10, BuyPrice: 1, TotalCost: 10 }, T(0, 30)),
+    dropIntoRing(T(1)),
+    refine(T(1, 1), 'Painite'),
+    refine(T(1, 2), 'Painite'),
+    refine(T(1, 3), 'Painite'),
+    leave(T(1, 5)),
+    event('MarketSell', { Type: 'painite', Count: 1, SellPrice: 1, TotalSale: 1 }, T(1, 10)),
+    // A pirate's demand: 6 painite ejected, of which only 2 mined tonnes were still aboard.
+    event('EjectCargo', { Type: 'painite', Count: 6, Abandoned: true }, T(1, 20)),
+    event('EjectCargo', { Type: 'drones', Type_Localised: 'Limpet', Count: 1, Abandoned: false }, T(1, 21)),
+  ], async (get) => {
+    const summary = await get('/summary');
+    assert.equal(summary.losses.tonnes, 2);
+    assert.equal(summary.losses.ejected, 2);
+    assert.equal((await get('/sessions')).rows[0].lost_tonnes, 2, 'the loss belongs to the session the cargo came from');
+  });
+});
+
+test('mining: profits from the game’s statistics, for all time and for a period', async () => {
+  await withMining([
+    event('Statistics', { Mining: { Mining_Profits: 1000, Quantity_Mined: 10, Materials_Collected: 5 } }, '2025-06-01T00:00:00Z'),
+    event('Statistics', { Mining: { Mining_Profits: 1500, Quantity_Mined: 12, Materials_Collected: 5 } }, '2025-07-01T00:00:00Z'),
+    event('Statistics', { Mining: { Mining_Profits: 4000, Quantity_Mined: 30, Materials_Collected: 5 } }, T(0, 30)),
+  ], async (get) => {
+    assert.equal((await get('/summary')).profits, 4000);
+    assert.equal((await get('/summary?from=2025-06-15&to=2025-12-31')).profits, 500);
+  });
+});
+
+test('mining: the live status has the session, the rock being collected, the hold and limpets', async () => {
+  await withMining([
+    event('Cargo', { Vessel: 'Ship', Count: 30, Inventory: [{ Name: 'drones', Name_Localised: 'Limpet', Count: 3, Stolen: 0 }, { Name: 'platinum', Count: 27, Stolen: 0 }] }, T(0, 59)),
+    dropIntoRing(T(1)),
+    prospect(T(1, 1), ['Gold'], 'Platinum'),
+    crack(T(1, 3)),
+    refine(T(1, 4), 'Platinum'),
+    refine(T(1, 4, 10), 'Platinum'),
+  ], async (get) => {
+    const [status] = (await get('/status')).commanders;
+    assert.equal(status.session.is_open, true);
+    assert.equal(status.session.cores, 1);
+    assert.deepEqual([status.rock.material, status.rock.tonnes], ['Platinum', 2]);
+    assert.equal(status.hold.capacity, 256);
+    assert.equal(status.limpets, 3);
+    assert.equal(status.lastProspect.motherlode, 'Platinum');
+    assert.equal(status.lastProspect.content, 'High');
+  });
+});
