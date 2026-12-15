@@ -382,13 +382,18 @@ export default defineStatModule({
     const router = Router();
     // Journal-style "now", so it compares with the journal timestamps stored as text.
     const nowSql = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')";
-    // Open missions past their expiry are reported as expired.
-    const isExpiredSql = `(missions.status = 'removed' OR (missions.status IN ('active', 'redirected') AND missions.expiry < ${nowSql}))`;
     // A cargo mission with everything delivered is filled: the game doesn't redirect it (as it does
     // a massacre), it waits to be handed in at the station where it was taken.
-    const isFilledSql = "(missions.status = 'active' AND missions.category <> 'donation' AND missions.commodity_count > 0 AND missions.items_delivered >= missions.commodity_count)";
+    // Never NULL (missions without cargo have no counts), so NOT of it works.
+    const isFilledSql = "COALESCE(missions.status = 'active' AND missions.category <> 'donation' AND missions.commodity_count > 0 AND missions.items_delivered >= missions.commodity_count, 0)";
+    // Only a mission still being worked on is taken as expired at its expiry. One that's done
+    // (redirected or filled) outlasts it in game, for an unknown time (handed in and paid hours
+    // late, still in the login list), so it stays open until the game fails it or drops it from
+    // the login list, as ODEliteTracker does.
+    const isPastExpirySql = `(missions.status = 'active' AND NOT ${isFilledSql} AND missions.expiry < ${nowSql})`;
+    const isExpiredSql = `(missions.status = 'removed' OR ${isPastExpirySql})`;
     const effectiveStatusSql = `CASE WHEN ${isExpiredSql} THEN 'expired' WHEN ${isFilledSql} THEN 'filled' ELSE missions.status END`;
-    const openMissionsSql = `missions.status IN ('active', 'redirected') AND (missions.expiry IS NULL OR missions.expiry >= ${nowSql})`;
+    const openMissionsSql = `(missions.status IN ('active', 'redirected') AND NOT ${isPastExpirySql})`;
     const missionColumnsSql = `
       missions.id, missions.commander_id, commanders.name AS commander_name, missions.mission_id, missions.accepted_at,
       missions.name, missions.title, missions.category, missions.faction,
@@ -434,7 +439,7 @@ export default defineStatModule({
           redirected: open.filter((mission) => mission.status === 'redirected' || mission.status === 'filled').length,
           reward: sumBy(open, 'reward'),
           wingReward: sumBy(open.filter((mission) => mission.is_wing), 'reward'),
-          nextExpiry: open.map((mission) => mission.expiry).filter(Boolean).sort()[0] ?? null,
+          nextExpiry: getNextExpiry(open),
         },
         byCategory,
         totals: {
@@ -690,9 +695,19 @@ function summarizeStack(stack) {
       reward,
       wingReward: sumBy(stack.missions.filter((mission) => mission.is_wing), 'reward'),
       rewardPerKill: maxKillsRequired > 0 ? reward / maxKillsRequired : 0,
-      nextExpiry: stack.missions.map((mission) => mission.expiry).filter(Boolean).sort()[0] ?? null,
+      nextExpiry: getNextExpiry(stack.missions),
     },
   };
+}
+
+/** Whether a mission is done (redirected or filled): its expiry no longer says when it ends. */
+function isMissionDone(mission) {
+  return mission.status === 'redirected' || mission.status === 'filled';
+}
+
+/** The soonest expiry among missions still being worked on. */
+function getNextExpiry(missions) {
+  return missions.filter((mission) => !isMissionDone(mission)).map((mission) => mission.expiry).filter(Boolean).sort()[0] ?? null;
 }
 
 function getCategory(name) {
