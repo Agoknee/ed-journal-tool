@@ -26,8 +26,8 @@ export default function TerminalView({ commanderId, columns, rows }) {
       const width = containerRef.current.clientWidth;
       return Math.max(MIN_FONT_SIZE, Math.min(MAX_FONT_SIZE, Math.floor((width - 16) / (columns * CHARACTER_WIDTH_RATIO))));
     };
-    Promise.all([import('@xterm/xterm'), import('@xterm/xterm/css/xterm.css')])
-      .then(([{ Terminal }]) => {
+    Promise.all([import('@xterm/xterm'), import('@xterm/addon-unicode-graphemes'), import('@xterm/xterm/css/xterm.css')])
+      .then(([{ Terminal }, { UnicodeGraphemesAddon }]) => {
         if (!isCurrent) return;
         terminal = new Terminal({
           cols: columns,
@@ -38,7 +38,14 @@ export default function TerminalView({ commanderId, columns, rows }) {
           cursorBlink: false,
           scrollback: 5000,
           theme: { background: '#0c0e12' },
+          // The Unicode width addon is one of xterm's "proposed" APIs.
+          allowProposedApi: true,
         });
+        // Emoji are two cells wide in the hidden console, as is one made an emoji by a variation
+        // selector (AFK Monitor's ⏱️). xterm's default widths (Unicode 6) count most as one, so they
+        // were squeezed into one cell and cut off, and Unicode 11's still counts ⏱️ as one; the
+        // graphemes addon lays out AFK Monitor's lines exactly as the console does.
+        terminal.loadAddon(new UnicodeGraphemesAddon());
         terminal.open(containerRef.current);
         resizeObserver = new ResizeObserver(() => {
           const fontSize = fittingFontSize();
