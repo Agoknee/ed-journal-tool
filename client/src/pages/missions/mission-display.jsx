@@ -104,15 +104,17 @@ export function renderStatus(mission) {
   return <Badge tone={badge.tone} title={badge.title}>{badge.label}</Badge>;
 }
 
-/** Done (redirected or filled): the game keeps it past its expiry, for a time it doesn't say. */
-export function isMissionDone(mission) {
-  return mission.status === 'redirected' || mission.status === 'filled';
+/** The soonest expiry still ahead (a done mission stays open past its own). */
+export function getNextExpiry(missions) {
+  const now = Date.now();
+  return missions.map((mission) => mission.expiry).filter((expiry) => expiry && Date.parse(expiry) >= now).sort()[0] ?? null;
 }
 
 export function renderExpiry(mission) {
-  if (isMissionDone(mission)) return <span className="muted" title="Done: it lasts past its expiry until handed in, for a time the game doesn’t give">—</span>;
   if (!mission.expiry) return <span className="muted">—</span>;
-  const isSoon = Date.parse(mission.expiry) - Date.now() < 60 * MINUTE_MS && Date.parse(mission.expiry) > Date.now();
+  // A done mission (redirected or filled) stays open past its expiry until the game drops it.
+  if (Date.parse(mission.expiry) < Date.now()) return <span className="muted" title={`Expired ${formatDateTime(mission.expiry)}`}>Expired</span>;
+  const isSoon = Date.parse(mission.expiry) - Date.now() < 60 * MINUTE_MS;
   return <span className={isSoon ? 'mission-expiring' : undefined} title={formatDateTime(mission.expiry)}>{formatRelativeTime(mission.expiry)}</span>;
 }
 

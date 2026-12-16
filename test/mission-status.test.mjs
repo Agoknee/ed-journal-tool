@@ -90,13 +90,18 @@ test('missions: an active mission in the login list that the journal never showe
 
 test('missions: a done mission stays open past its expiry until the game drops it; one still being worked on expires', async () => {
   const fixture = await createFixture();
-  // All three expired long ago.
+  // The first three expired long ago; the fourth hasn't yet.
   const expiry = '2026-01-02T00:00:00Z';
-  const massacre = (missionId, faction) => event('MissionAccepted', {
+  const laterExpiry = '2099-01-02T00:00:00Z';
+  const massacre = (missionId, faction, missionExpiry = expiry) => event('MissionAccepted', {
     Faction: faction, Name: 'Mission_Massacre', LocalisedName: 'Kill Pirates', MissionID: missionId, TargetFaction: 'Bad Guys',
     TargetType: '$MissionUtil_FactionTag_Pirate;', TargetType_Localised: 'Pirates', KillCount: 20, DestinationSystem: 'Target',
-    Reward: 5_000_000, Expiry: expiry,
+    Reward: 5_000_000, Expiry: missionExpiry,
   }, T(1));
+  const redirect = (missionId) => event('MissionRedirected', {
+    MissionID: missionId, Name: 'Mission_Massacre', LocalisedName: 'Kill Pirates', NewDestinationStation: 'Port', NewDestinationSystem: 'Home',
+    OldDestinationStation: '', OldDestinationSystem: 'Target',
+  }, T(2));
   try {
     fixture.writeJournal([
       ...sessionStart(),
@@ -106,24 +111,23 @@ test('missions: a done mission stays open past its expiry until the game drops i
         Faction: 'Miners', Name: 'Mission_Mining', LocalisedName: 'Mine 10 Gallite', MissionID: 3,
         Commodity: '$Gallite_Name;', Commodity_Localised: 'Gallite', Count: 10, Reward: 1_000_000, Expiry: expiry,
       }, T(1)),
-      event('MissionRedirected', {
-        MissionID: 1, Name: 'Mission_Massacre', LocalisedName: 'Kill Pirates', NewDestinationStation: 'Port', NewDestinationSystem: 'Home',
-        OldDestinationStation: '', OldDestinationSystem: 'Target',
-      }, T(2)),
+      massacre(4, 'Gamma', laterExpiry),
+      redirect(1),
+      redirect(4),
       delivery(3, 10, 10),
       event('Shutdown', {}, T(3)),
     ]);
     await fixture.build();
     const commander = `commander=${fixture.commanderId()}`;
     const { stacks } = (await fixture.get(`/api/stats/missions/massacre?${commander}`)).body;
-    assert.deepEqual(stacks.map((stack) => [stack.totals.missionCount, stack.totals.redirectedCount, stack.totals.nextExpiry]), [[1, 1, null]],
-      'the redirected mission stays in its stack, with no expiry to count down to');
+    assert.deepEqual(stacks.map((stack) => [stack.totals.missionCount, stack.totals.redirectedCount, stack.totals.nextExpiry]), [[2, 2, laterExpiry]],
+      'the redirected mission past its expiry stays in its stack; the next expiry is the one still ahead');
     const { open, totals } = (await fixture.get(`/api/stats/missions/summary?${commander}`)).body;
-    assert.deepEqual([open.count, open.redirected, open.nextExpiry, totals.expired], [2, 2, null, 1]);
+    assert.deepEqual([open.count, open.redirected, open.nextExpiry, totals.expired], [3, 3, laterExpiry, 1]);
     const { rows } = (await fixture.get(`/api/stats/missions/missions?${commander}`)).body;
     // Taken at the same moment, so in ID order.
     const statuses = (missionRows) => missionRows.map((mission) => [mission.mission_id, mission.status]).sort(([first], [second]) => first - second);
-    assert.deepEqual(statuses(rows), [[1, 'redirected'], [2, 'expired'], [3, 'filled']]);
+    assert.deepEqual(statuses(rows), [[1, 'redirected'], [2, 'expired'], [3, 'filled'], [4, 'redirected']]);
 
     // When the game has let it go, the login list leaves it out.
     fixture.writeJournal([
@@ -133,7 +137,7 @@ test('missions: a done mission stays open past its expiry until the game drops i
     ]);
     await fixture.build();
     const afterLogin = (await fixture.get(`/api/stats/missions/missions?${commander}`)).body.rows;
-    assert.deepEqual(statuses(afterLogin), [[1, 'expired'], [2, 'expired'], [3, 'filled']]);
+    assert.deepEqual(statuses(afterLogin), [[1, 'expired'], [2, 'expired'], [3, 'filled'], [4, 'expired']]);
   } finally {
     await fixture.close();
   }
