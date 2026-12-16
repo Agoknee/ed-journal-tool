@@ -841,6 +841,8 @@ Once AFK Monitor is set up under [Settings → AFK Monitor](#afk-monitor), the *
 
 EDJT won't start a second monitor for a journal that already has one.
 
+AFK Monitor stops by itself when the combat panel goes: when you jump out of the stack's system, log in again (the game starts a new journal), or the game closes. This happens whether or not the dashboard is open, and it stops every monitor watching that journal, including one in a window or one you started yourself. If EDJT was killed or crashed while running AFK Monitor hidden, the next time EDJT starts it stops that monitor too, unless its panel is still showing, in which case the button can stop it.
+
 ![The live combat panel on a massacre stack](images/combat-panel.png)
 
 ### Mining & Cargo
@@ -1174,7 +1176,7 @@ Sets up the button on the [live combat panel](#starting-afk-monitor) that starts
 
 - **Run in:** the folder AFK Monitor is in. **Browse…** opens a picker for the folders on the computer running EDJT, or type or paste the path.
 - **Command:** the program, such as `afk_monitor.exe` (or `py afk_monitor.py` for the Python version), and any options of your own after it, such as `-p` and a profile name. **Browse…** picks the program, and fills in **Run in** too if it's empty. Leave out `-j`, `-s`, and `-f`: EDJT adds the journal itself (`-j` with its folder and `-s` with the file). Clear the command to stop offering AFK Monitor.
-- **Window Mode** (Windows only): on, AFK Monitor opens in a terminal window of its own on the PC running EDJT, just as if you'd started it, and it keeps running if EDJT stops. Off (the default), it runs hidden, and the combat panel's **Show Console** shows its screen on any device. A hidden monitor stops when EDJT does.
+- **Window Mode** (Windows only): on, AFK Monitor opens in a terminal window of its own on the PC running EDJT, just as if you'd started it, and it keeps running if EDJT stops. Off (the default), it runs hidden, and the combat panel's **Show Console** shows its screen on any device. A hidden monitor stops when EDJT does. Either way, it stops when its [combat panel](#starting-afk-monitor) goes.
 
 This section only works on the computer running EDJT, or over HTTPS, since it names a program for EDJT to run. From another device it also asks for the password. Starting and stopping AFK Monitor from the combat panel works from any device that's logged in.
 

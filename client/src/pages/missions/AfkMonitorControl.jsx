@@ -103,7 +103,7 @@ export function AfkMonitorControl({ commanderId }) {
         <div className="reporting-popover afk-monitor-popover">
           <p className="small">
             {monitor.isRunning
-              ? <>Watching <code>{monitor.journalFile}</code>{monitor.isHidden && monitor.startedAt ? `, since ${formatDateTime(monitor.startedAt)}` : ''}{monitor.isHidden ? '' : ' in a window of its own'}.</>
+              ? <>Watching <code>{monitor.journalFile}</code>{monitor.isHidden && monitor.startedAt ? `, since ${formatDateTime(monitor.startedAt)}` : ''}{monitor.isHidden ? '' : ' in a window of its own'}. It stops by itself when this panel goes: you leave the system, or the game closes.</>
               : monitor.error
                 ? <>It couldn’t be started: {monitor.error}</>
                 : <>It ended by itself{monitor.exitCode !== null ? ` (exit code ${monitor.exitCode})` : ''}. Its console may say why.</>}
