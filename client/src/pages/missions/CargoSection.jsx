@@ -185,7 +185,7 @@ function CargoOverview({ missions, commodities, currentShips }) {
         )} />
       <StatCard label="Per Tonne" value={formatCredits(required ? reward / required : 0)} title="Reward ÷ tonnes required" />
       {renderTripsCard(remaining, missions, currentShips)}
-      <StatCard label="Next Expiry" value={nextExpiry ? formatRelativeTime(nextExpiry) : '—'} detail={nextExpiry ? formatDateTime(nextExpiry) : null} />
+      <StatCard label="Next Expiry" value={nextExpiry ? formatRelativeTime(nextExpiry, { withSecondUnit: true }) : '—'} detail={nextExpiry ? formatDateTime(nextExpiry) : null} />
     </StatGrid>
   );
 }

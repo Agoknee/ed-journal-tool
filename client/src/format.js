@@ -54,15 +54,27 @@ export function formatRankTitle(label, rankName, rankSince) {
   return `${label}: ${rankName ?? '—'}${since ? ` · ${since}` : ''}`;
 }
 
-export function formatRelativeTime(timestamp) {
+/**
+ * "in 3h" or "3h ago". With `withSecondUnit`, the next unit down too ("in 1h 25m", "3d 6h ago"),
+ * where one unit is too rough (a countdown): left off when it's 0, and never seconds.
+ */
+export function formatRelativeTime(timestamp, { withSecondUnit = false } = {}) {
   if (!timestamp) return '—';
   const elapsedSeconds = Math.round((Date.now() - new Date(timestamp).getTime()) / 1000);
   const isFuture = elapsedSeconds < 0;
   const absoluteSeconds = Math.abs(elapsedSeconds);
   const steps = [[86400 * 365, 'y'], [86400 * 30, 'mo'], [86400, 'd'], [3600, 'h'], [60, 'm']];
-  const [unitSeconds, unitLabel] = steps.find(([stepSeconds]) => absoluteSeconds >= stepSeconds) ?? [1, 's'];
+  const stepIndex = steps.findIndex(([stepSeconds]) => absoluteSeconds >= stepSeconds);
+  const [unitSeconds, unitLabel] = steps[stepIndex] ?? [1, 's'];
   const amount = Math.floor(absoluteSeconds / unitSeconds);
-  return isFuture ? `in ${amount}${unitLabel}` : `${amount}${unitLabel} ago`;
+  let text = `${amount}${unitLabel}`;
+  const nextStep = stepIndex >= 0 ? steps[stepIndex + 1] : undefined;
+  if (withSecondUnit && nextStep) {
+    const [nextUnitSeconds, nextUnitLabel] = nextStep;
+    const nextAmount = Math.floor((absoluteSeconds - amount * unitSeconds) / nextUnitSeconds);
+    if (nextAmount > 0) text += ` ${nextAmount}${nextUnitLabel}`;
+  }
+  return isFuture ? `in ${text}` : `${text} ago`;
 }
 
 export function formatBytes(byteCount) {
