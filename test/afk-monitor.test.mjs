@@ -83,7 +83,19 @@ function fakeChild(pid) {
  * A fixture with one commander playing now (their journal is active), a folder with a stand-in
  * afk_monitor.exe, and a launcher whose processes are stand-ins.
  */
-async function withLauncher(run, { platform = 'win32', isTestMode = false, journalEvents = [event('Music', { MusicTrack: 'Combat' }, '2026-06-01T00:00:01Z')] } = {}) {
+// A massacre stack in Anana, and a combat session there: the stack's combat panel shows.
+const IN_STACK_SYSTEM = [
+  event('Location', { StarSystem: 'Anana' }, '2026-06-01T00:00:02Z'),
+  event('MissionAccepted', {
+    Name: 'Mission_MassacreWing', LocalisedName: 'Kill Anana Brotherhood pirates', MissionID: 1, Faction: 'Earls of Anana',
+    TargetFaction: 'Anana Brotherhood', KillCount: 20, DestinationSystem: 'Anana', Reward: 10_000_000, Wing: true, Expiry: '2099-01-01T00:00:00Z',
+  }, '2026-06-01T00:00:03Z'),
+  event('SupercruiseDestinationDrop', { Type: '$MULTIPLAYER_SCENARIO79_TITLE;', Type_Localised: 'Resource Extraction Site [High]', Threat: 0 }, '2026-06-01T00:00:04Z'),
+];
+// Playing, but with no massacre stack: no combat panel.
+const WITHOUT_STACK = [event('Location', { StarSystem: 'Anana' }, '2026-06-01T00:00:02Z')];
+
+async function withLauncher(run, { platform = 'win32', isTestMode = false, journalEvents = IN_STACK_SYSTEM } = {}) {
   const fixture = await createFixture();
   const programDirectory = path.join(path.dirname(fixture.journalDirectory), 'afk');
   mkdirSync(programDirectory);
@@ -250,20 +262,10 @@ test('afk monitor: the development server’s monitors are told apart by -t', ()
   assert.equal(hasTestArgument('C:\\tools-t\\afk_monitor.exe -T'), false);
 });
 
-// A massacre stack in Anana, and a combat session there: the stack's combat panel shows.
-const IN_STACK_SYSTEM = [
-  event('Location', { StarSystem: 'Anana' }, '2026-06-01T00:00:02Z'),
-  event('MissionAccepted', {
-    Name: 'Mission_MassacreWing', LocalisedName: 'Kill Anana Brotherhood pirates', MissionID: 1, Faction: 'Earls of Anana',
-    TargetFaction: 'Anana Brotherhood', KillCount: 20, DestinationSystem: 'Anana', Reward: 10_000_000, Wing: true, Expiry: '2099-01-01T00:00:00Z',
-  }, '2026-06-01T00:00:03Z'),
-  event('SupercruiseDestinationDrop', { Type: '$MULTIPLAYER_SCENARIO79_TITLE;', Type_Localised: 'Resource Extraction Site [High]', Threat: 0 }, '2026-06-01T00:00:04Z'),
-];
-
 /** The launcher set up, and an auto-stop for it, not yet looked with. */
-function startAutoStop({ launcher, fixture, programDirectory }) {
+function startAutoStop({ launcher, programDirectory }) {
   launcher.saveSettings({ runIn: programDirectory, command: 'afk_monitor.exe' });
-  return new AfkMonitorAutoStop({ launcher, database: fixture.database, eventHub: new EventEmitter() });
+  return new AfkMonitorAutoStop({ launcher, eventHub: new EventEmitter() });
 }
 
 test('afk monitor: stopped by itself once the commander leaves the stack’s system, with any other monitor of the journal', () => withLauncher(async (context) => {
@@ -289,7 +291,7 @@ test('afk monitor: stopped by itself once the commander leaves the stack’s sys
   assert.deepEqual(stopped, [hiddenPid, 4242], 'the hidden one and the one started by hand, not the other copy’s');
   assert.equal(launcher.settings.getInternal('afkMonitorsRunningHidden'), undefined);
   assert.equal(autoStop.shownJournals.size, 0);
-}, { journalEvents: IN_STACK_SYSTEM }));
+}));
 
 test('afk monitor: stopped by itself when the commander logs in again (a new journal) or the game closes', () => withLauncher(async (context) => {
   const { launcher, journalFile, commanderId, spawned, stopped, writeNextJournal } = context;
@@ -309,17 +311,14 @@ test('afk monitor: stopped by itself when the commander logs in again (a new jou
   await autoStop.check();
   assert.deepEqual(stopped, [spawned[0].child.pid, spawned[1].child.pid], 'with no journal active, the panel is gone');
   assert.notEqual(journalFile, nextJournal);
-}, { journalEvents: IN_STACK_SYSTEM }));
-
-test('afk monitor: a hidden one started for a journal without a combat panel is stopped, as nothing would show it', () => withLauncher(async (context) => {
-  const { launcher, commanderId, spawned, stopped } = context;
-  const autoStop = startAutoStop(context);
-  await autoStop.check();
-  assert.equal(autoStop.shownJournals.size, 0);
-  await launcher.launch(commanderId);
-  await autoStop.check();
-  assert.deepEqual(stopped, [spawned[0].child.pid]);
 }));
+
+test('afk monitor: not started for a journal without a combat panel, as nothing would stop it', () => withLauncher(async (context) => {
+  const { launcher, commanderId, spawned } = context;
+  startAutoStop(context);
+  await assert.rejects(launcher.launch(commanderId), { status: 409, message: /starts from the combat panel/ });
+  assert.equal(spawned.length, 0);
+}, { journalEvents: WITHOUT_STACK }));
 
 test('afk monitor: hidden ones left running when EDJT was killed are stopped on the next start, unless their panel shows', async () => {
   const orphansOf = (journalFile) => [
@@ -335,7 +334,7 @@ test('afk monitor: hidden ones left running when EDJT was killed are stopped on 
     await startAutoStop(context).check();
     assert.deepEqual(stopped, [600]);
     assert.equal(launcher.settings.getInternal('afkMonitorsRunningHidden'), undefined, 'nothing is left noted');
-  });
+  }, { journalEvents: WITHOUT_STACK });
 
   await withLauncher(async (context) => {
     const { launcher, journalFile, stopped, setRunningProcesses, addToJournal } = context;
@@ -349,7 +348,7 @@ test('afk monitor: hidden ones left running when EDJT was killed are stopped on 
     await autoStop.check();
     assert.deepEqual(stopped, [600, 700], 'once the panel goes, as any monitor of the journal is');
     assert.equal(launcher.settings.getInternal('afkMonitorsRunningHidden'), undefined);
-  }, { journalEvents: IN_STACK_SYSTEM });
+  });
 });
 
 test('afk monitor: setting up needs a secure connection, starting it only a login', async () => {
@@ -410,7 +409,7 @@ test('afk monitor: setting up needs a secure connection, starting it only a logi
 test('afk monitor: a real hidden console’s output reaches the dashboard', { skip: !['win32', 'linux'].includes(process.platform) }, async () => {
   const fixture = await createFixture();
   try {
-    const journalFile = fixture.writeJournal([...sessionStart({ at: '2026-06-01T00:00:00Z' })]);
+    const journalFile = fixture.writeJournal([...sessionStart({ at: '2026-06-01T00:00:00Z' }), ...IN_STACK_SYSTEM]);
     const now = new Date();
     utimesSync(path.join(fixture.journalDirectory, journalFile), now, now);
     await fixture.build();

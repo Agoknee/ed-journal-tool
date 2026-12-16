@@ -177,7 +177,6 @@ export async function startApp() {
   // Stops a monitor once its journal's combat panel is gone (started after the startup scan).
   const afkMonitorAutoStop = new AfkMonitorAutoStop({
     launcher: afkMonitorLauncher,
-    database,
     eventHub,
     isBusy: () => journalMonitor.isPaused || journalMonitor.scanProgress.isScanning || statsEngine.buildProgress.isBuilding,
   });

@@ -3,6 +3,7 @@ import { existsSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { logger } from '../logger.mjs';
+import { openMissionsSql } from '../stats/modules/missions.mjs';
 import { findManagedArgument, hasTestArgument, quotePosixArgument, splitCommand, windowCommandLine } from './command-line.mjs';
 import { listMonitorProcesses, stopProcessTree } from './process-list.mjs';
 
@@ -100,6 +101,17 @@ export class AfkMonitorLauncher {
       FROM journal_files JOIN commanders ON commanders.id = journal_files.commander_id
       WHERE journal_files.is_active = 1 AND journal_files.directory != ''
       ORDER BY journal_files.modified_ms DESC
+    `);
+    // For findPanelJournals.
+    this.selectCombatJournals = database.prepare(`
+      SELECT journal_files.commander_id, journal_files.file_name, combat_status.current_system, combat_status.session_system
+      FROM journal_files JOIN combat_status ON combat_status.commander_id = journal_files.commander_id
+      WHERE journal_files.is_active = 1 AND journal_files.directory != '' AND combat_status.session_started_at IS NOT NULL
+      ORDER BY journal_files.modified_ms DESC
+    `);
+    this.selectStackSystems = database.prepare(`
+      SELECT DISTINCT missions.commander_id, missions.target_system FROM missions
+      WHERE missions.category = 'massacre' AND missions.target_system IS NOT NULL AND ${openMissionsSql}
     `);
   }
 
@@ -220,6 +232,27 @@ export class AfkMonitorLauncher {
     };
   }
 
+  /**
+   * The journals whose combat panel shows now: each commander's newest active journal, while they're
+   * in the target system of an open massacre stack and their latest combat session was there (as
+   * isCombatForStack in client/src/pages/missions/MassacreSection.jsx).
+   * @returns {Map<string, string>}  file name (lower case) → file name
+   */
+  findPanelJournals() {
+    const stackSystems = new Set(this.selectStackSystems.all().map((row) => `${row.commander_id}|${row.target_system.toLowerCase()}`));
+    const shown = new Map();
+    const seenCommanders = new Set();
+    for (const journal of this.selectCombatJournals.all()) {
+      // A commander's newest active journal only, as the panel's button watches that one.
+      if (seenCommanders.has(journal.commander_id)) continue;
+      seenCommanders.add(journal.commander_id);
+      const currentSystem = journal.current_system?.toLowerCase();
+      if (!currentSystem || journal.session_system?.toLowerCase() !== currentSystem) continue;
+      if (stackSystems.has(`${journal.commander_id}|${currentSystem}`)) shown.set(journal.file_name.toLowerCase(), journal.file_name);
+    }
+    return shown;
+  }
+
   findActiveJournal(commanderId) {
     return this.selectActiveJournals.all().find((journal) => journal.commander_id === commanderId) ?? null;
   }
@@ -234,6 +267,8 @@ export class AfkMonitorLauncher {
     const journal = this.findActiveJournal(commanderId);
     if (!journal) throw new AfkMonitorError('That commander isn’t playing right now, so there’s no journal to watch.', 409);
     const key = journal.file_name.toLowerCase();
+    // Only from the combat panel: one started without it would have nothing to stop it from.
+    if (!this.findPanelJournals().has(key)) throw new AfkMonitorError('AFK Monitor starts from the combat panel, which shows while the commander is fighting in a massacre stack’s system.', 409);
     const processes = await this.getProcesses({ isFresh: true });
     if (this.describeMonitor(journal, processes).isRunning) throw new AfkMonitorError('AFK Monitor is already watching this journal.', 409);
 
@@ -362,14 +397,6 @@ export class AfkMonitorLauncher {
     this.processList = null;
     this.eventHub.publish('afkMonitor', { commanderId: hidden?.commanderId ?? null });
     return true;
-  }
-
-  /** The journal file names of the hidden monitors EDJT is running (a previous run's still going included). */
-  getHiddenJournals() {
-    return [...this.hiddenMonitors.values()]
-      .filter((monitor) => monitor.exitCode === undefined && !monitor.isStopping)
-      .map((monitor) => monitor.journalFile)
-      .concat(this.keptOrphans.map((orphan) => orphan.journalFile));
   }
 
   /** Keeps the hidden monitors running in settings.json, for stopOrphans after a crash. */
