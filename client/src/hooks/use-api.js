@@ -76,8 +76,9 @@ function getStatsTopic(path) {
  * @param {string[]} [refreshTopics]      live update topics that should trigger a refetch
  * While it loads, a URL fetched before (on this page) shows its last response straight away. When
  * a refresh fails, the last data for this URL stays, with the error beside it (isStale); an
- * UnreachableError (error.isUnreachable) means EDJT couldn't be reached.
- * @returns {{ data: any, error: Error | null, isLoading: boolean, isStale: boolean }}
+ * UnreachableError (error.isUnreachable) means EDJT couldn't be reached. isLoading is for new
+ * parameters; isRefreshing is for a live refresh of the data already shown.
+ * @returns {{ data: any, error: Error | null, isLoading: boolean, isRefreshing: boolean, isStale: boolean }}
  */
 export function useApi(path, params = {}, refreshTopics = ['stats']) {
   const { versions, reconnectCount } = useLiveUpdates();
@@ -120,10 +121,17 @@ export function useApi(path, params = {}, refreshTopics = ['stats']) {
   // before (the previous parameters' data, as it's refetched).
   const data = result.requestUrl === requestUrl ? result.data : (lastResponses.get(requestUrl)?.data ?? result.data);
   const error = result.requestUrl === requestUrl ? result.error : null;
+  const isFetching = Boolean(requestKey) && result.requestKey !== requestKey;
+  // Loading only counts a request for something not shown yet (other parameters: a page, a sort, a
+  // filter). A live refresh of what's already on screen isn't: tables dim while loading, and a
+  // refresh after every game event that touched the module made them flash even when nothing in
+  // them changed.
+  const isRefreshing = isFetching && result.requestUrl === requestUrl;
   return {
     data,
     error,
-    isLoading: Boolean(requestKey) && result.requestKey !== requestKey,
+    isLoading: isFetching && !isRefreshing,
+    isRefreshing,
     isStale: Boolean(error && data),
   };
 }
