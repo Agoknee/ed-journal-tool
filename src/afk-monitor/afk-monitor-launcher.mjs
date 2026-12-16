@@ -3,7 +3,7 @@ import { existsSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { logger } from '../logger.mjs';
-import { findManagedArgument, quotePosixArgument, splitCommand, windowCommandLine } from './command-line.mjs';
+import { findManagedArgument, hasTestArgument, quotePosixArgument, splitCommand, windowCommandLine } from './command-line.mjs';
 import { listMonitorProcesses, stopProcessTree } from './process-list.mjs';
 
 /**
@@ -24,7 +24,13 @@ import { listMonitorProcesses, stopProcessTree } from './process-list.mjs';
  *   to a journal and isn't counted.
  * - Under --mock-reporting (the development server) -t is added: AFK Monitor then writes its
  *   Discord messages to its console instead of sending them.
+ * - Monitors are stopped by themselves once their journal's combat panel is gone (afk-monitor-auto-stop.mjs).
+ *   The hidden ones running are kept in settings.json, as if EDJT is killed (or crashes) their
+ *   console host ends but AFK Monitor carries on, with no console or window to stop it from; the
+ *   next start stops them (stopOrphans).
  */
+/** settings.json's internal value listing the hidden monitors running: [{ pid, journalFile }]. */
+const HIDDEN_MONITORS_KEY = 'afkMonitorsRunningHidden';
 
 /** The hidden console's size; AFK Monitor's lines fit in 110 columns. */
 export const CONSOLE_COLUMNS = 110;
@@ -82,6 +88,11 @@ export class AfkMonitorLauncher {
     this.hiddenMonitors = new Map();
     /** Monitors started in a window, by journal file name (lower case), until they're seen running. */
     this.windowStarts = new Map();
+    /**
+     * Hidden monitors a previous run left running whose journal still had its combat panel when
+     * this one started (stopOrphans): { pid, journalFile }, still noted in settings.json.
+     */
+    this.keptOrphans = [];
     this.processList = null;
     this.pendingProcessList = null;
     this.selectActiveJournals = database.prepare(`
@@ -278,6 +289,7 @@ export class AfkMonitorLauncher {
       listeners: new Set(),
     };
     this.hiddenMonitors.set(key, monitor);
+    this.recordHiddenMonitors();
     const decoder = new StringDecoder('utf8');
     const addOutput = (chunk) => {
       const text = typeof chunk === 'string' ? chunk : decoder.write(chunk);
@@ -299,6 +311,7 @@ export class AfkMonitorLauncher {
       addOutput(ending);
       for (const listener of monitor.listeners) listener.onExit();
       logger.info(`AFK Monitor for ${monitor.journalFile} ${monitor.isStopping ? 'was stopped' : error ? `couldn't start: ${error}` : `ended (exit code ${exitCode})`}.`);
+      this.recordHiddenMonitors();
       this.processList = null;
       this.eventHub.publish('afkMonitor', { commanderId: monitor.commanderId });
     };
@@ -315,21 +328,100 @@ export class AfkMonitorLauncher {
   async stop(commanderId) {
     const journal = this.findActiveJournal(commanderId);
     if (!journal) throw new AfkMonitorError('That commander isn’t playing right now.', 409);
-    const key = journal.file_name.toLowerCase();
+    if (!(await this.stopJournal(journal.file_name))) throw new AfkMonitorError('No AFK Monitor is watching this journal.', 409);
+    logger.info(`Stopped AFK Monitor for ${journal.file_name}.`);
+  }
+
+  /**
+   * Stops every monitor watching a journal: the hidden one EDJT started, and any found running.
+   * Automatically (the journal's combat panel has gone), only monitors of this copy's kind are
+   * stopped from the process list: the development server's are given -t, so it doesn't stop the
+   * monitor of the copy playing for real, nor that copy the development server's.
+   * @param {string} journalFile
+   * @param {{ isAutomatic?: boolean }} [options]
+   * @returns {Promise<boolean>}  whether there was any to stop
+   */
+  async stopJournal(journalFile, { isAutomatic = false } = {}) {
+    const key = journalFile.toLowerCase();
     const hidden = this.hiddenMonitors.get(key);
-    const processes = (await this.getProcesses({ isFresh: true })).filter((candidate) => candidate.journalFile.toLowerCase() === key);
+    const processes = (await this.getProcesses({ isFresh: true })).filter((candidate) => candidate.journalFile.toLowerCase() === key
+      && (!isAutomatic || hasTestArgument(candidate.commandLine) === this.isTestMode));
     const isHiddenRunning = Boolean(hidden && hidden.exitCode === undefined);
-    if (!isHiddenRunning && processes.length === 0) throw new AfkMonitorError('No AFK Monitor is watching this journal.', 409);
+    this.windowStarts.delete(key);
+    if (!isHiddenRunning && processes.length === 0) return false;
     if (isHiddenRunning) {
       hidden.isStopping = true;
       await this.stopProcess(hidden.child.pid);
     }
     // The hidden one's console host is among these too; stopping it again does no harm.
     for (const candidate of processes) await this.stopProcess(candidate.pid);
-    this.windowStarts.delete(key);
+    if (this.keptOrphans.some((orphan) => orphan.journalFile.toLowerCase() === key)) {
+      this.keptOrphans = this.keptOrphans.filter((orphan) => orphan.journalFile.toLowerCase() !== key);
+      this.recordHiddenMonitors();
+    }
     this.processList = null;
-    logger.info(`Stopped AFK Monitor for ${journal.file_name}.`);
-    this.eventHub.publish('afkMonitor', { commanderId });
+    this.eventHub.publish('afkMonitor', { commanderId: hidden?.commanderId ?? null });
+    return true;
+  }
+
+  /** The journal file names of the hidden monitors EDJT is running (a previous run's still going included). */
+  getHiddenJournals() {
+    return [...this.hiddenMonitors.values()]
+      .filter((monitor) => monitor.exitCode === undefined && !monitor.isStopping)
+      .map((monitor) => monitor.journalFile)
+      .concat(this.keptOrphans.map((orphan) => orphan.journalFile));
+  }
+
+  /** Keeps the hidden monitors running in settings.json, for stopOrphans after a crash. */
+  recordHiddenMonitors() {
+    const running = [...this.hiddenMonitors.values()]
+      .filter((monitor) => monitor.exitCode === undefined && monitor.child.pid)
+      .map((monitor) => ({ pid: monitor.child.pid, journalFile: monitor.journalFile }))
+      .concat(this.keptOrphans);
+    try {
+      this.settings.setInternal({ [HIDDEN_MONITORS_KEY]: running.length > 0 ? running : undefined });
+    } catch (error) {
+      logger.warn(`Couldn't note the hidden AFK Monitors running: ${error.message}`);
+    }
+  }
+
+  /**
+   * On starting: stops the hidden monitors a previous run of EDJT left running (it was killed, or
+   * crashed), which nothing else could stop, as their console went with EDJT. A process counts when
+   * it's watching the noted journal and is the noted process, its child (its parent ID stays that of
+   * the ended console host on Windows), or in its process group (elsewhere). Ones whose journal
+   * still has its combat panel are left, as the panel's button stops them; the panel going stops
+   * them then.
+   * @param {Set<string>} shownJournalKeys  journal file names (lower case) with a combat panel now
+   * @returns {Promise<number>}  how many were stopped
+   */
+  async stopOrphans(shownJournalKeys) {
+    const noted = this.settings.getInternal(HIDDEN_MONITORS_KEY);
+    if (!Array.isArray(noted) || noted.length === 0) return 0;
+    const processes = await this.getProcesses({ isFresh: true });
+    let stoppedCount = 0;
+    this.keptOrphans = [];
+    for (const { pid, journalFile } of noted) {
+      const key = String(journalFile ?? '').toLowerCase();
+      if (!Number.isInteger(pid)) continue;
+      const orphans = processes.filter((candidate) => candidate.journalFile.toLowerCase() === key
+        && [candidate.pid, candidate.parentPid, candidate.groupId].includes(pid));
+      if (orphans.length === 0) continue;
+      // Still noted, in case EDJT closes again before they're stopped.
+      if (shownJournalKeys.has(key)) {
+        this.keptOrphans.push({ pid, journalFile });
+        continue;
+      }
+      for (const orphan of orphans) await this.stopProcess(orphan.pid);
+      stoppedCount += 1;
+      logger.info(`Stopped the hidden AFK Monitor for ${journalFile} that was left running when EDJT last closed.`);
+    }
+    this.recordHiddenMonitors();
+    if (stoppedCount > 0) {
+      this.processList = null;
+      this.eventHub.publish('afkMonitor', {});
+    }
+    return stoppedCount;
   }
 
   /**
@@ -359,6 +451,8 @@ export class AfkMonitorLauncher {
       monitor.isStopping = true;
       await this.stopProcess(monitor.child.pid);
     }
+    // A previous run's, still going (stopOrphans left them for their panel).
+    for (const orphan of this.keptOrphans) await this.stopJournal(orphan.journalFile, { isAutomatic: true });
   }
 }
 

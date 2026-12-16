@@ -38,6 +38,23 @@ const ON_FOOT_STATE_KEY = 'onFoot';
 // Kills of ships or people that belong to no minor faction can't count toward a massacre.
 const NON_FACTION_VICTIMS = new Set(['', '$faction_none;', '$faction_Pirate;', 'faction_none', 'faction_Pirate']);
 
+// Journal-style "now", so it compares with the journal timestamps stored as text.
+const nowSql = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')";
+// A cargo mission with everything delivered is filled: the game doesn't redirect it (as it does
+// a massacre), it waits to be handed in at the station where it was taken.
+// Never NULL (missions without cargo have no counts), so NOT of it works.
+const isFilledSql = "COALESCE(missions.status = 'active' AND missions.category <> 'donation' AND missions.commodity_count > 0 AND missions.items_delivered >= missions.commodity_count, 0)";
+// Only a mission still being worked on is taken as expired at its expiry. One that's done
+// (redirected or filled) outlasts it in game, for an unknown time (handed in and paid hours
+// late, still in the login list), so it stays open until the game fails it or drops it from
+// the login list, as ODEliteTracker does.
+const isPastExpirySql = `(missions.status = 'active' AND NOT ${isFilledSql} AND missions.expiry < ${nowSql})`;
+/**
+ * SQL that's true for a mission still open (in the missions table, as `missions`): the dashboard's
+ * open missions, and the massacre stacks (also used to know when a stack's combat panel shows).
+ */
+export const openMissionsSql = `(missions.status IN ('active', 'redirected') AND NOT ${isPastExpirySql})`;
+
 /** Mission categories, from the start of the mission's internal name. First match wins. */
 const CATEGORY_PATTERNS = [
   ['massacre', /^Mission_(OnFoot_)?Massacre/i],
@@ -380,20 +397,8 @@ export default defineStatModule({
 
   createRouter(database) {
     const router = Router();
-    // Journal-style "now", so it compares with the journal timestamps stored as text.
-    const nowSql = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')";
-    // A cargo mission with everything delivered is filled: the game doesn't redirect it (as it does
-    // a massacre), it waits to be handed in at the station where it was taken.
-    // Never NULL (missions without cargo have no counts), so NOT of it works.
-    const isFilledSql = "COALESCE(missions.status = 'active' AND missions.category <> 'donation' AND missions.commodity_count > 0 AND missions.items_delivered >= missions.commodity_count, 0)";
-    // Only a mission still being worked on is taken as expired at its expiry. One that's done
-    // (redirected or filled) outlasts it in game, for an unknown time (handed in and paid hours
-    // late, still in the login list), so it stays open until the game fails it or drops it from
-    // the login list, as ODEliteTracker does.
-    const isPastExpirySql = `(missions.status = 'active' AND NOT ${isFilledSql} AND missions.expiry < ${nowSql})`;
     const isExpiredSql = `(missions.status = 'removed' OR ${isPastExpirySql})`;
     const effectiveStatusSql = `CASE WHEN ${isExpiredSql} THEN 'expired' WHEN ${isFilledSql} THEN 'filled' ELSE missions.status END`;
-    const openMissionsSql = `(missions.status IN ('active', 'redirected') AND NOT ${isPastExpirySql})`;
     const missionColumnsSql = `
       missions.id, missions.commander_id, commanders.name AS commander_name, missions.mission_id, missions.accepted_at,
       missions.name, missions.title, missions.category, missions.faction,

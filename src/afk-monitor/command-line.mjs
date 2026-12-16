@@ -63,6 +63,15 @@ export function findJournalFileArgument(commandLine) {
 }
 
 /**
+ * Whether a running AFK Monitor was started in its test mode (-t or --test: Discord messages go to
+ * its console), as the development server starts them.
+ * @param {string} commandLine
+ */
+export function hasTestArgument(commandLine) {
+  return /(?:^|[\s"])(?:-t|--test)"?(?=\s|$)/.test(String(commandLine ?? ''));
+}
+
+/**
  * The arguments for cmd.exe that open the command in a console window of its own (`start`), titled
  * `title`. Every word is quoted, so cmd's special characters (& | < > ^) are taken as they are;
  * double quotes and % can't be (cmd reads %NAME% even inside quotes), so those are refused.

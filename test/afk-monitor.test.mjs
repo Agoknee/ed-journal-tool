@@ -6,8 +6,9 @@ import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import express from 'express';
+import { AfkMonitorAutoStop } from '../src/afk-monitor/afk-monitor-auto-stop.mjs';
 import { AfkMonitorLauncher } from '../src/afk-monitor/afk-monitor-launcher.mjs';
-import { findJournalFileArgument, findManagedArgument, splitCommand, windowCommandLine } from '../src/afk-monitor/command-line.mjs';
+import { findJournalFileArgument, findManagedArgument, hasTestArgument, splitCommand, windowCommandLine } from '../src/afk-monitor/command-line.mjs';
 import { listFolder } from '../src/afk-monitor/folder-listing.mjs';
 import { createAfkMonitorRoutes } from '../src/server/routes/afk-monitor-routes.mjs';
 import { SettingsStore } from '../src/settings/settings-store.mjs';
@@ -82,16 +83,22 @@ function fakeChild(pid) {
  * A fixture with one commander playing now (their journal is active), a folder with a stand-in
  * afk_monitor.exe, and a launcher whose processes are stand-ins.
  */
-async function withLauncher(run, { platform = 'win32', isTestMode = false } = {}) {
+async function withLauncher(run, { platform = 'win32', isTestMode = false, journalEvents = [event('Music', { MusicTrack: 'Combat' }, '2026-06-01T00:00:01Z')] } = {}) {
   const fixture = await createFixture();
   const programDirectory = path.join(path.dirname(fixture.journalDirectory), 'afk');
   mkdirSync(programDirectory);
   writeFileSync(path.join(programDirectory, 'afk_monitor.exe'), '');
-  const journalFile = fixture.writeJournal([...sessionStart({ commander: 'PILOT', at: '2026-06-01T00:00:00Z' }), event('Music', { MusicTrack: 'Combat' }, '2026-06-01T00:00:01Z')]);
-  const now = new Date();
-  utimesSync(path.join(fixture.journalDirectory, journalFile), now, now);
-  await fixture.build();
-  fixture.ingester.refreshActiveFiles();
+  // Written as the game would be writing it now, so it's active; read, with the stats built.
+  const writeActiveJournal = async (events, fileName) => {
+    const name = fixture.writeJournal(events, { fileName });
+    const now = new Date();
+    utimesSync(path.join(fixture.journalDirectory, name), now, now);
+    await fixture.build();
+    fixture.ingester.refreshActiveFiles();
+    return name;
+  };
+  let journalEntries = [...sessionStart({ commander: 'PILOT', at: '2026-06-01T00:00:00Z' }), ...journalEvents];
+  const journalFile = await writeActiveJournal(journalEntries);
 
   const settings = new SettingsStore({ filePath: path.join(path.dirname(fixture.journalDirectory), 'settings.json'), definitions: {} });
   const published = [];
@@ -130,6 +137,13 @@ async function withLauncher(run, { platform = 'win32', isTestMode = false } = {}
       spawned,
       stopped,
       setRunningProcesses: (processes) => { runningProcesses = processes; },
+      /** Adds entries to the commander's journal, as the game writing more of it. */
+      addToJournal: async (events) => {
+        journalEntries = [...journalEntries, ...events];
+        await writeActiveJournal(journalEntries, journalFile);
+      },
+      /** Starts another journal (the commander logging in again) and returns its name; or, given its name, writes it again. */
+      writeNextJournal: (events, fileName) => writeActiveJournal(events, fileName),
     });
   } finally {
     await fixture.close();
@@ -227,6 +241,116 @@ test('afk monitor: in a window through cmd’s start, counted as running until i
   assert.equal(monitor.isStarting, true);
   await assert.rejects(launcher.launch(commanderId), { status: 409 });
 }, { isTestMode: true }));
+
+test('afk monitor: the development server’s monitors are told apart by -t', () => {
+  assert.equal(hasTestArgument('C:\\AFK\\afk_monitor.exe -p Combat -j C:\\J -s Journal.2026-12-11T141508.01.log -t'), true);
+  assert.equal(hasTestArgument('"afk_monitor.exe" "-t" "-s" "Journal.2026-12-11T141508.01.log"'), true);
+  assert.equal(hasTestArgument('python3 afk_monitor.py --test --setfile=Journal.2026-12-11T141508.01.log'), true);
+  assert.equal(hasTestArgument('afk_monitor.exe -p test-profile -s Journal.2026-12-11T141508.01.log'), false);
+  assert.equal(hasTestArgument('C:\\tools-t\\afk_monitor.exe -T'), false);
+});
+
+// A massacre stack in Anana, and a combat session there: the stack's combat panel shows.
+const IN_STACK_SYSTEM = [
+  event('Location', { StarSystem: 'Anana' }, '2026-06-01T00:00:02Z'),
+  event('MissionAccepted', {
+    Name: 'Mission_MassacreWing', LocalisedName: 'Kill Anana Brotherhood pirates', MissionID: 1, Faction: 'Earls of Anana',
+    TargetFaction: 'Anana Brotherhood', KillCount: 20, DestinationSystem: 'Anana', Reward: 10_000_000, Wing: true, Expiry: '2099-01-01T00:00:00Z',
+  }, '2026-06-01T00:00:03Z'),
+  event('SupercruiseDestinationDrop', { Type: '$MULTIPLAYER_SCENARIO79_TITLE;', Type_Localised: 'Resource Extraction Site [High]', Threat: 0 }, '2026-06-01T00:00:04Z'),
+];
+
+/** The launcher set up, and an auto-stop for it, not yet looked with. */
+function startAutoStop({ launcher, fixture, programDirectory }) {
+  launcher.saveSettings({ runIn: programDirectory, command: 'afk_monitor.exe' });
+  return new AfkMonitorAutoStop({ launcher, database: fixture.database, eventHub: new EventEmitter() });
+}
+
+test('afk monitor: stopped by itself once the commander leaves the stack’s system, with any other monitor of the journal', () => withLauncher(async (context) => {
+  const { launcher, journalFile, commanderId, spawned, stopped, setRunningProcesses, addToJournal } = context;
+  const autoStop = startAutoStop(context);
+  await autoStop.check();
+  assert.deepEqual([...autoStop.shownJournals.values()], [journalFile], 'the panel shows');
+
+  await launcher.launch(commanderId);
+  const hiddenPid = spawned[0].child.pid;
+  assert.deepEqual(launcher.settings.getInternal('afkMonitorsRunningHidden'), [{ pid: hiddenPid, journalFile }], 'noted, in case EDJT is killed');
+  // One started by hand for the same journal, and one the development server started (-t).
+  setRunningProcesses([
+    { pid: 4242, parentPid: 1, name: 'afk_monitor.exe', commandLine: `afk_monitor.exe -s ${journalFile}`, journalFile },
+    { pid: 4343, parentPid: 1, name: 'afk_monitor.exe', commandLine: `afk_monitor.exe -s ${journalFile} -t`, journalFile },
+  ]);
+  await addToJournal([event('SupercruiseEntry', { StarSystem: 'Anana' }, '2026-06-01T01:00:00Z')]);
+  await autoStop.check();
+  assert.deepEqual(stopped, [], 'supercruise in the same system leaves the panel (as the last session)');
+
+  await addToJournal([event('FSDJump', { StarSystem: 'Elsewhere' }, '2026-06-01T01:01:00Z')]);
+  await autoStop.check();
+  assert.deepEqual(stopped, [hiddenPid, 4242], 'the hidden one and the one started by hand, not the other copy’s');
+  assert.equal(launcher.settings.getInternal('afkMonitorsRunningHidden'), undefined);
+  assert.equal(autoStop.shownJournals.size, 0);
+}, { journalEvents: IN_STACK_SYSTEM }));
+
+test('afk monitor: stopped by itself when the commander logs in again (a new journal) or the game closes', () => withLauncher(async (context) => {
+  const { launcher, journalFile, commanderId, spawned, stopped, writeNextJournal } = context;
+  const autoStop = startAutoStop(context);
+  await autoStop.check();
+  await launcher.launch(commanderId);
+
+  const nextEntries = [...sessionStart({ commander: 'PILOT', at: '2026-06-01T02:00:00Z' }), event('Location', { StarSystem: 'Anana' }, '2026-06-01T02:00:01Z')];
+  const nextJournal = await writeNextJournal(nextEntries);
+  await autoStop.check();
+  assert.deepEqual(stopped, [spawned[0].child.pid], 'the old journal’s monitor');
+  assert.deepEqual([...autoStop.shownJournals.values()], [nextJournal], 'the new journal shows the panel (the last session)');
+
+  await launcher.launch(commanderId);
+  assert.ok(spawned[1].args.includes(nextJournal));
+  await writeNextJournal([...nextEntries, event('Shutdown', {}, '2026-06-01T03:00:01Z')], nextJournal);
+  await autoStop.check();
+  assert.deepEqual(stopped, [spawned[0].child.pid, spawned[1].child.pid], 'with no journal active, the panel is gone');
+  assert.notEqual(journalFile, nextJournal);
+}, { journalEvents: IN_STACK_SYSTEM }));
+
+test('afk monitor: a hidden one started for a journal without a combat panel is stopped, as nothing would show it', () => withLauncher(async (context) => {
+  const { launcher, commanderId, spawned, stopped } = context;
+  const autoStop = startAutoStop(context);
+  await autoStop.check();
+  assert.equal(autoStop.shownJournals.size, 0);
+  await launcher.launch(commanderId);
+  await autoStop.check();
+  assert.deepEqual(stopped, [spawned[0].child.pid]);
+}));
+
+test('afk monitor: hidden ones left running when EDJT was killed are stopped on the next start, unless their panel shows', async () => {
+  const orphansOf = (journalFile) => [
+    // The console host ended with EDJT; AFK Monitor carried on (its parent ID is still the host's).
+    { pid: 600, parentPid: 500, name: 'afk_monitor.exe', commandLine: `afk_monitor.exe -s ${journalFile}`, journalFile },
+    // Started by hand for the same journal: not EDJT's.
+    { pid: 700, parentPid: 1, name: 'afk_monitor.exe', commandLine: `afk_monitor.exe -s ${journalFile}`, journalFile },
+  ];
+  await withLauncher(async (context) => {
+    const { launcher, journalFile, stopped, setRunningProcesses } = context;
+    launcher.settings.setInternal({ afkMonitorsRunningHidden: [{ pid: 500, journalFile }, { pid: 501, journalFile: 'Journal.2026-05-01T000000.01.log' }] });
+    setRunningProcesses(orphansOf(journalFile));
+    await startAutoStop(context).check();
+    assert.deepEqual(stopped, [600]);
+    assert.equal(launcher.settings.getInternal('afkMonitorsRunningHidden'), undefined, 'nothing is left noted');
+  });
+
+  await withLauncher(async (context) => {
+    const { launcher, journalFile, stopped, setRunningProcesses, addToJournal } = context;
+    launcher.settings.setInternal({ afkMonitorsRunningHidden: [{ pid: 500, journalFile }] });
+    setRunningProcesses(orphansOf(journalFile));
+    const autoStop = startAutoStop(context);
+    await autoStop.check();
+    assert.deepEqual(stopped, [], 'its panel shows, and the panel’s button can stop it');
+    assert.deepEqual(launcher.settings.getInternal('afkMonitorsRunningHidden'), [{ pid: 500, journalFile }], 'still noted');
+    await addToJournal([event('FSDJump', { StarSystem: 'Elsewhere' }, '2026-06-01T01:01:00Z')]);
+    await autoStop.check();
+    assert.deepEqual(stopped, [600, 700], 'once the panel goes, as any monitor of the journal is');
+    assert.equal(launcher.settings.getInternal('afkMonitorsRunningHidden'), undefined);
+  }, { journalEvents: IN_STACK_SYSTEM });
+});
 
 test('afk monitor: setting up needs a secure connection, starting it only a login', async () => {
   await withLauncher(async ({ launcher, programDirectory, commanderId }) => {

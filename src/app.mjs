@@ -2,6 +2,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { AfkMonitorAutoStop } from './afk-monitor/afk-monitor-auto-stop.mjs';
 import { AfkMonitorLauncher } from './afk-monitor/afk-monitor-launcher.mjs';
 import { ensureInaraAssets } from './assets/inara-assets.mjs';
 import { appVersion, parseCommandLineOptions, projectRootPath } from './cli.mjs';
@@ -173,6 +174,13 @@ export async function startApp() {
   // Starting ED AFK Monitor from the combat panel. The development server has it write its Discord
   // messages to its console (-t) rather than send them, as with reporting.
   const afkMonitorLauncher = new AfkMonitorLauncher({ settings, database, eventHub, isTestMode: options.mockReporting });
+  // Stops a monitor once its journal's combat panel is gone (started after the startup scan).
+  const afkMonitorAutoStop = new AfkMonitorAutoStop({
+    launcher: afkMonitorLauncher,
+    database,
+    eventHub,
+    isBusy: () => journalMonitor.isPaused || journalMonitor.scanProgress.isScanning || statsEngine.buildProgress.isBuilding,
+  });
   const databaseReset = createDatabaseReset({ database, databasePath, statsEngine, journalMonitor, statusMonitor, eventHub, compression, reporter, chatRecording });
 
   const app = createServer({
@@ -222,6 +230,7 @@ export async function startApp() {
     await journalMonitor.stop();
     await chatRecording.stop();
     await reporter.stop();
+    afkMonitorAutoStop.stop();
     await afkMonitorLauncher.stopHidden();
     await mockReportingServers?.close();
     clockMonitor.stop();
@@ -292,6 +301,8 @@ export async function startApp() {
   statusMonitor.start();
   // After the startup scan: entries read in it are from before EDJT started, so they're a catch-up.
   reporter.start();
+  // After it too, so whether each journal's combat panel shows is up to date.
+  afkMonitorAutoStop.start();
   databaseReset.markStarted();
   if (journalSearch.status) {
     journalSearchTimer = watchForJournalFolders({ options, journalSearch, journalMonitor, statusMonitor, eventHub });

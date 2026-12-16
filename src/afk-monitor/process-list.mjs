@@ -25,7 +25,8 @@ $ErrorActionPreference = 'Stop'
 `;
 
 /**
- * @typedef {{ pid: number, parentPid: number | null, name: string, commandLine: string, journalFile: string }} MonitorProcess
+ * @typedef {{ pid: number, parentPid: number | null, groupId?: number | null, name: string, commandLine: string, journalFile: string }} MonitorProcess
+ * groupId: the process group, outside Windows (a monitor EDJT started hidden leads its own).
  */
 
 /**
@@ -80,9 +81,13 @@ async function listProcProcesses() {
       const commandLine = (await readFile(`/proc/${entry}/cmdline`, 'utf8')).split('\0').filter(Boolean).join(' ');
       if (!commandLine.includes('Journal.')) continue;
       const status = await readFile(`/proc/${entry}/status`, 'utf8');
+      // stat's fields after the name (in parentheses, which may hold spaces): state, parent, group.
+      const stat = await readFile(`/proc/${entry}/stat`, 'utf8');
+      const [, , groupId] = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
       processes.push({
         pid: Number(entry),
         parentPid: Number(/^PPid:\s*(\d+)/m.exec(status)?.[1] ?? 0) || null,
+        groupId: Number(groupId) || null,
         name: /^Name:\s*(.*)$/m.exec(status)?.[1] ?? '',
         commandLine,
       });
