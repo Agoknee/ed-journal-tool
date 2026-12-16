@@ -1057,7 +1057,7 @@ The filter bar at the top searches sessions, kills, and deaths, and chooses the 
 
 ![Combat](images/combat.png)
 
-**Kills Over Time** charts kills, and the credits earned from them, split into bounties and combat bonds. Each bar is a day, a week, or a month, depending on how long the chosen period is (up to 92 days by day, up to 2 years by week, and longer by month). Hover over a bar to see its figures.
+**Kills Over Time** charts kills, and the credits earned from them, split into bounties and combat bonds. Each bar is a day, a week, or a month, depending on how long the chosen period is (up to 92 days by day, up to 2 years by week, and longer by month). Hover over a bar to see its figures. Click a bar to see only its time on the whole page: a month or a week opens out into its days, and the filter bar shows the bar's time in place of the period. Its **×** goes back to the period you had chosen.
 
 **When You Fight** is a grid of your kills by day of the week and hour of the day, in your time zone. The stronger a square's colour, the more kills it had. Hover over a square to see its kills and their share of the total.
 
