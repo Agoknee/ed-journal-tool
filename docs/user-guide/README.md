@@ -10,7 +10,7 @@ EDJT only ever *reads* your journal files. It never changes them.
 - [Finding Your Way Around](#finding-your-way-around): the sidebar, the commander picker, banners, and tables
 - [Commanders](#commanders): overview, fleet and loadouts, route planning, inventory, ranks, credits, and engineers
 - [Carriers](#carriers): overview, carrier details, notes, and jump and bank history
-- [Travel](#travel), including the 3D galaxy map
+- [Travel](#travel): jump history, the 3D galaxy map, and docking
 - [Trade](#trade)
 - [Depots](#depots)
 - [BGS](#bgs): activity, Discord reports, manual adjustments, and tick history
@@ -38,7 +38,8 @@ Download EDJT from the [Releases page](https://github.com/Agoknee/ed-journal-too
 2. **Double-click it.** EDJT starts in the background with no window. An icon appears in the system tray (the notification area at the right of the taskbar), and a notification says "Running in the background. The dashboard is at http://localhost:4267." If you don't see the icon, look under the **^** arrow beside the tray.
    - **Left-click the icon** to open the dashboard in your browser.
    - **Right-click the icon** for a menu with **Open Dashboard**, **Show Log** (opens a PowerShell window that follows EDJT's log as it's written), and **Quit**.
-   - If EDJT is already running, starting the `.exe` again doesn't start a second copy. It opens the dashboard instead.
+   - **While EDJT is getting ready,** hover over the icon to see what it's doing: **Starting**, or **Shrinking the database file** (see [Database](#database)). On a large database, the first start after an update can take a minute. Opening the dashboard meanwhile opens it once EDJT is ready.
+   - If EDJT is already running, starting the `.exe` again doesn't start a second copy. It opens the dashboard instead. If the copy running is an older version, a window says so instead: quit that one from its tray icon, then start the new one again.
 3. **Open the dashboard** at **http://localhost:4267** (the tray icon does this for you).
 
 Windows may warn about the `.exe` the first time you run it, because it isn't code-signed yet. SmartScreen's "Windows protected your PC" message has a *More info* → *Run anyway* link. Smart App Control (on some Windows 11 PCs) and antivirus programs can also get in the way. The main [README](../../README.md#windows-smart-app-control-smartscreen-and-antivirus) explains each warning and what to do about it.
@@ -88,7 +89,7 @@ All of the installer's options:
 | `--uninstall` | Removes the program, icon, menu entry, and service. Your data (the database and settings) is kept in `~/.local/share/edjt`; delete that folder to remove it too. |
 | `-h`, `--help` | Shows these options. |
 
-**To update,** run the new version's installer. It replaces the program and keeps your options. If EDJT runs as a service, the installer restarts it on the new version. If you start EDJT from the menu, close its terminal window and start it again.
+**To update,** run the new version's installer. It replaces the program and keeps your options. If EDJT runs as a service, the installer restarts it on the new version. If you start EDJT from the menu, close its terminal window and start it again (the installer reminds you when it sees EDJT running).
 
 ### Steam Deck
 
@@ -556,7 +557,7 @@ The search box and period menu at the top of *Carrier History* filter its tables
 
 ## Travel
 
-Every jump your commanders have made, with filters, totals, and a 3D map.
+Every jump your commanders have made, with filters, totals, and a 3D map, and everywhere they've docked.
 
 ### Filters
 
@@ -622,6 +623,19 @@ The map draws up to the latest 250,000 jumps in your filters. If there are more,
 
 ![The galaxy map](images/galaxy-map.png)
 
+### Docking
+
+Every time a commander docked at a station or carrier, in the period chosen at the top of the page (the other filters are for jumps). Two tabs show it:
+
+- **Each Dock:** every dock with its time, the commander (with All Commanders chosen), where they **Docked at**, its system, the station's faction, how far it is from the star, and the ship (or **Taxi** or **Multicrew**)
+- **By Place:** one row per station or carrier, with how many times you docked there, how many commanders did (with All Commanders chosen), and when you first and last docked. A carrier's system is where you last docked at it.
+
+Carriers are marked **Carrier**, and stations show their type, such as Coriolis, Surface port, Settlement, or Construction site. The menu chooses **Stations and Carriers**, **Stations Only**, or **Carriers Only**, and the search box finds a name, system, or faction. Click a system to copy its name.
+
+A **highlighted** row is in a system one of your commanders is in now. Hover over its system to see who.
+
+![Docking](images/travel-docks.png)
+
 ---
 
 ## Trade
@@ -664,7 +678,7 @@ The tiles show how much tritium was donated, how many donations were made, how m
 
 - **By Carrier:** donations and tritium for each carrier, and when you last donated to it
 - **By Commander** (with All Commanders chosen): the same for each commander
-- **Deposits:** every donation with its time, commander, carrier, system, amount, and the depot's total afterwards. Click a carrier or system to search for it.
+- **Deposits:** every donation with its time, commander, carrier, system, amount, and the depot's total afterwards. Click a carrier or system to search for it. A **highlighted** row is in a system one of your commanders is in now (hover over its carrier or system to see who), which is handy for finding a carrier near you that you've fuelled before.
 
 ![Depots](images/depots.png)
 
@@ -756,7 +770,7 @@ The tiles show:
 
 - **Open missions,** and how many are ready to turn in (marked **Filled**)
 - **Open value:** what the open missions pay, and how much of that comes from wing missions, which can be shared with your wing
-- **Next expiry:** when the next open mission expires
+- **Next expiry:** when the next open mission expires, such as "in 1h 25m" or "in 3d 6h"
 - **Earned:** what completed missions paid in the period, and how many were completed
 - **Accepted:** missions accepted in the period, and the success rate
 - **Failed / Abandoned:** how many were failed or abandoned, and how many expired
@@ -777,7 +791,7 @@ Each stack's card shows:
 - **Per kill** and **Per mission:** the average reward
 - **Missions:** how many, how many are complete (ready to hand in at the issuing station), and how many stations they came from. Hover over the station count to see their names.
 - **Stack ratio:** total kills asked for across all missions, divided by the kills the stack needs. A higher ratio means each kill pays out more.
-- **Next expiry:** when the next mission in the stack expires
+- **Next expiry:** when the next mission in the stack expires, such as "in 1h 25m"
 
 The table under the tiles has a row for each issuing faction, with:
 
@@ -787,9 +801,13 @@ The table under the tiles has a row for each issuing faction, with:
 - **Difference:** how many fewer kills it needs than the largest faction. That's room to take more missions from that faction without needing more kills.
 - its reward, and the stations its missions came from
 
-**Highlighted** factions are present in the system you're in now, which is handy for finding more missions to stack. **Show missions** expands a list of every mission in the stack, with its faction (a wing icon marks a wing mission), station, kills, reward, status, expiry, and when it was accepted. An expiry less than an hour away is highlighted.
+**Highlighted** factions are present in the system you're in now, which is handy for finding more missions to stack. **Show missions** expands a list of every mission in the stack, with its faction (a wing icon marks a wing mission), station, kills, reward, status, expiry, and when it was accepted. An expiry less than a day away is highlighted.
 
 Not every kill is written to your journal, so the tracked count can lag behind the game until the game marks a mission complete.
+
+**A complete mission stays open past its expiry.** Once the game sends you back to the mission giver, the game keeps the mission for a while after its expiry, for a time it doesn't say. So EDJT keeps it in the stack until you hand it in, or until the game fails it or leaves it out of its mission list when you log in. Its expiry then shows **Expired** (hover over it for the time). The **Next expiry** tiles count only expiries still ahead. The same goes for a filled [cargo mission](#mining--cargo).
+
+**A mission the journal missed** is added from the list of missions the game writes when you log in. Sometimes the game doesn't write that you accepted a mission (a wing massacre taken just before logging out, say), so a stack would come up a mission short. EDJT adds it from that list, and works out its target from a mission taken from the same mission board, until the game says more about it.
 
 ![Massacre stacks](images/massacre.png)
 
@@ -859,7 +877,7 @@ The tiles at the top sum up the missions shown, like a [massacre stack's](#massa
 - **Delivered:** the tonnes delivered, with a progress bar, out of the tonnes needed. Hover over it to see how much is still to mine: what's left to deliver, minus what's in your hold.
 - **Per Tonne:** the reward for each tonne needed, for comparing stacks
 - **Trips Left:** about how many deliveries are left in the ship you're flying, from what's left to deliver and the ship's cargo capacity. With **All Commanders** chosen and missions from more than one commander shown, it asks you to choose a commander.
-- **Next Expiry:** when the next mission expires
+- **Next Expiry:** when the next mission expires, such as "in 1h 25m"
 
 ![Mining and delivery missions](images/cargo-missions.png)
 
@@ -875,9 +893,7 @@ The first table has a row for each commodity (and commander), with:
 
 Commodities with every mission filled go to the bottom of the table, faded. When your cargo had to be worked out from journal events (see [Inventory](#inventory)), the hold and still-needed amounts are marked with ≈.
 
-Under it, click **Show *n* missions** for the **Missions** table (it stays open until you close it). It lists each mission with its type, commodity, progress, faction (a wing icon marks a wing mission), where to deliver it, reward, status, and expiry. Tick **Hide Filled Missions** to list only the ones with more to deliver. The status is **Active** (blue) while there's more to deliver, then **Filled** (green) until it's handed in, whether everything's been delivered or the game has sent you back to the mission giver.
-
-![Mining and delivery missions](images/cargo-missions.png)
+Under it, click **Show *n* missions** for the **Missions** table (it stays open until you close it). It lists each mission with its type, commodity, progress, faction (a wing icon marks a wing mission), where to deliver it, reward, status, and expiry. Tick **Hide Filled Missions** to list only the ones with more to deliver. The status is **Active** (blue) while there's more to deliver, then **Filled** (green) until it's handed in, whether everything's been delivered or the game has sent you back to the mission giver. As in a massacre stack, an expiry less than a day away is highlighted, and a filled mission stays open past its expiry (shown as **Expired**) until you hand it in or the game drops it.
 
 ### Mission History
 
@@ -937,7 +953,7 @@ Projects are named by what they are:
 - **Colonization Build *Station* - *System* (Loading):** a carrier filled shortly before it supplied a build. Filled in stretches days apart, it's a project for each stretch; the build links to each of them (**Show Carrier Loading**), and each to the build (**Show Build**).
 - **Booze Cruise - *Month Year*:** wine bought from carriers and sold at a station (Rackham's Peak). If you rode a cruise without unloading wine, there's no project for it, but EDJT still knows when it was: a commander arriving in N0, N1, or N2 aboard a carrier. Riding someone else's carrier there counts even once, so you don't need a carrier of your own. Your own carriers count when several arrive within a few days (the fleet arriving), since carriers are also moved there between cruises.
 - **Booze Cruise Prep - *Month Year*:** wine bought at a station and sold to carriers, and wine or tritium carried to or from carriers in a system where the fleet is loaded with wine (Gali, or Col 285 Sector YF-D c13-18 since 2026). Your own carriers are part of the prep when at least two other carriers are being loaded before the same cruise; filling only your own carriers isn't prep, and neither is tritium taken to a carrier anywhere else. All the prep before one cruise is one project, however many stations and carriers it used and however long it paused, named for that cruise (or for one it was hauled during). Its card says when that cruise began, and it links to the cruise's project (**Show Cruise**), if there is one. Prep with no cruise after it yet is named for the month it started, and ends after a 2-day pause like any project.
-- **Community Goal: *Title*:** cargo taken to a community goal's station while the goal ran, however spread out, if one of your commanders contributed to it. That includes extra cargo sold there while the goal was on (for its better prices), so the tonnes hauled can be far more than the goal credits you with. Its card shows the goal's own figures beside what was hauled: the tier reached, when the goal ends, and each commander's contribution and top percentage (as of the journal's last report). It's current until the goal ends.
+- **Community Goal: *Title*:** cargo taken to a community goal's station while the goal ran, however spread out, if one of your commanders contributed to it. Even one trip makes a project, since the journal names the goal. That includes extra cargo sold there while the goal was on (for its better prices), so the tonnes hauled can be far more than the goal credits you with. Its card shows the goal's own figures beside what was hauled: the tier reached, when the goal ends, and each commander's contribution and top percentage (as of the journal's last report). It's current until the goal ends.
 - **Trade Orders: *Cargo* to *Carrier*** (selling to a carrier's buy orders), **Loading: *Cargo* to *Carrier*** (moving cargo onto a carrier), and **Buying** or **Unloading *Cargo* from *Carrier***.
 - ***Cargo* from** or **to *Station* - *System*** for everything else.
 
@@ -1100,7 +1116,7 @@ The menus beside **Victim** and **Faction** narrow each of those tables to **Bou
 
 ## Chat
 
-Every chat message your commanders have received or sent, on every channel.
+Every chat message your commanders have received or sent, on every channel. Chat recording can be turned off under [Settings → Database](#database); the Chat page then leaves the sidebar.
 
 The buttons at the top show or hide each kind of message, with how many there are of each:
 
@@ -1198,6 +1214,10 @@ Below them is the database's location (click it to copy it), and **Journal Detai
 
 ![Database](images/settings-database.png)
 
+**Record chat messages** chooses whether chat is kept for the [Chat](#chat) page. After long combat sessions, NPC chatter can be most of the database. Turning it off asks first, because it removes all the chat stored so far (pirate cargo scans are kept, for the combat figures), and the Chat page leaves the sidebar. Turned back on, chat is recorded from then on. What was removed only comes back by resetting the database, and only from journals still in your journal folder.
+
+**Shrink Database File** rewrites the database file without the space left unused inside it. The database never gets smaller by itself otherwise, but that's usually only a few percent. After chat is removed or stored entries are compressed again, EDJT does it by itself the next time it starts, and this section says it's due. EDJT does nothing else while it shrinks the file, which can take a minute or two for a large database.
+
 **Reset Database…** deletes everything EDJT has stored and reads your journals again from scratch. Use it if something has gone badly wrong; [rebuilding the stat modules](#stat-modules) is usually enough to fix wrong figures. A reset deletes:
 
 - every stored journal entry. Journals that are no longer in your journal folder (deleted, or from another computer) can't be read again, and the reset says how many of those there are.
@@ -1216,7 +1236,7 @@ Resetting only works on the computer running EDJT, or over HTTPS.
 
 For the curious: run your own SQL queries on everything EDJT has stored, journal entries included.
 
-- **Example Queries…** has some to start from: events by count, the latest 50 entries, bounties by commander, corrupt journal files, and known carriers.
+- **Example Queries…** has some to start from: events by count, the latest 50 entries, bounties by commander, corrupt journal files, and known carriers. Others show what no page does: docking denied, exobiology species, fuel scooped by month, codex discoveries, first discoveries by type, mapping efficiency, and FSD supercharges.
 - **Show Schema** lists every table and view, and their columns. Click a table to expand it.
 - **Run Query** (or Ctrl+Enter) runs the query, and shows how many rows came back and how long it took.
 

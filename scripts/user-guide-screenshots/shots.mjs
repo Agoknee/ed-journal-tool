@@ -49,6 +49,9 @@ export const shots = [
   } },
   section('fleet', 'commanders', 'commanders-fleet'),
   { name: 'ship-loadout', page: 'commanders', action: async (page) => {
+    // The loadout starts folded away.
+    await page.getByRole('button', { name: 'Show Loadout' }).first().click();
+    await page.waitForTimeout(800);
     await scrollToText('Open in EDSY', 140)(page);
     await page.getByText('Power Plant', { exact: true }).first().click();
   } },
@@ -77,6 +80,7 @@ export const shots = [
 
   section('travel', 'travel'),
   section('travel-history', 'travel', 'travel-history'),
+  section('travel-docks', 'travel', 'travel-docks'),
   // Before the galaxy map: the dashboard remembers the map being open.
   { name: 'table-settings', page: 'travel', action: async (page) => {
     await scrollToSection('travel-history')(page);
