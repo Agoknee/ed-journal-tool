@@ -114,7 +114,8 @@ export function renderExpiry(mission) {
   if (!mission.expiry) return <span className="muted">—</span>;
   // A done mission (redirected or filled) stays open past its expiry until the game drops it.
   if (Date.parse(mission.expiry) < Date.now()) return <span className="muted" title={`Expired ${formatDateTime(mission.expiry)}`}>Expired</span>;
-  const isSoon = Date.parse(mission.expiry) - Date.now() < 60 * MINUTE_MS;
+  // Within a day: most missions last a day or more, so this is a mission that needs doing today.
+  const isSoon = Date.parse(mission.expiry) - Date.now() < 24 * 60 * MINUTE_MS;
   return <span className={isSoon ? 'mission-expiring' : undefined} title={formatDateTime(mission.expiry)}>{formatRelativeTime(mission.expiry)}</span>;
 }
 
