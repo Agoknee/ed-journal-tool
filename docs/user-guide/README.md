@@ -1133,8 +1133,10 @@ Everything you've refined from asteroids and planet surfaces, from every journal
 A **session** starts when you drop into a ring (or log in at one, or start mining elsewhere) and ends when you leave: by entering supercruise, jumping, docking, dying, quitting, or the game closing. Driving the Rhino is a session of its own, from launching it until it docks or is lost.
 
 - **Moving within a ring:** drop back into the same ring within 10 minutes and it's the same session.
-- **Only mining is kept:** a ring visit without prospecting, cracking, or refining isn't listed.
+- **Only mining is kept:** a ring visit without prospecting, cracking, or refining isn't listed, and isn't shown as the current session while you're there.
 - **Time away:** 30 minutes or more without mining activity (prospecting, cracking, refining, or launching a prospector or collector) counts as away. It's left out of the session's time and rates, and the core cycle it falls in isn't counted. What you mined before and after still counts.
+
+Only what you refine yourself counts. Cargo bought (from a carrier, say) and handed in for a mining mission isn't mining; the missions themselves are under [Missions → Mining & Cargo](#mining--cargo).
 
 ### Current Session
 

@@ -252,6 +252,7 @@ On the next launch, a new module processes all stored entries. Bumping `version`
 | `/api/stats/commodities/{trades,totals,list}` | Commodity purchase/sale history and totals |
 | `/api/stats/fuel-deposits/{deposits,totals}` | Carrier depot tritium deposits |
 | `/api/stats/markets` | Known stations/carriers (resolves market ids to names), with the system a carrier's market was last known in and the system it was last seen in (also counting its signal or dropping in at it) |
+| `/api/stats/mining/{status,summary,timeline,filters,sessions,cores,cores/summary,commodities}` | The live mining panel's session (with the rock being collected, hold and limpets); tonnes by method, cores, losses and the game's mining profits; tonnes over time; filter choices; sessions, cracked cores (`session=` for one session's), and their summary; tonnes by commodity (`method=`) |
 | `/api/stats/hauling/projects`, `/projects/:key` | Hauling projects (found and the user's own, `hidden=true` for hidden ones too), and one with its trips |
 | `POST /api/hauling-projects`, `PUT`/`DELETE /api/hauling-projects/:id`, `PUT /api/hauling-project-overrides/:key` | The user's own hauling projects `{ title, commanderId, startAt, endAt, replacesKey? }` (`replacesKey`: a found project it replaces, which is hidden); renaming, finishing or hiding a found one `{ title?, isEnded?, isHidden? }` |
 
