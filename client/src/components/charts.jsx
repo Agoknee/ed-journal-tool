@@ -124,10 +124,11 @@ function niceTimeTicks(minTime, maxTime, count) {
 /**
  * Grouped columns: one group per category (e.g. month), one column per series. With isStacked,
  * one column per group with the series stacked bottom-up, a 2px gap between segments and only
- * the top one rounded; the tooltip adds the total.
- * @param {{ groups: { key: string, label: string, values: Record<string, number> }[], series: { key: string, label: string, className: string }[], formatValue: (value: number, isFull?: boolean) => string, height?: number, label: string, isStacked?: boolean }} props
+ * the top one rounded; the tooltip adds the total. With onSelectGroup, clicking a group's band
+ * calls it with the group, and selectHint ("Click to show only this month") ends the tooltip.
+ * @param {{ groups: { key: string, label: string, values: Record<string, number> }[], series: { key: string, label: string, className: string }[], formatValue: (value: number, isFull?: boolean) => string, height?: number, label: string, isStacked?: boolean, onSelectGroup?: (group: object) => void, selectHint?: string }} props
  */
-export function ColumnChart({ groups, series, formatValue, height = 240, label, isStacked = false }) {
+export function ColumnChart({ groups, series, formatValue, height = 240, label, isStacked = false, onSelectGroup, selectHint }) {
   const [containerRef, { width }] = useElementSize();
   const [hoverIndex, setHoverIndex] = useState(null);
   if (groups.length === 0) return <div className="notice">No data yet.</div>;
@@ -170,7 +171,12 @@ export function ColumnChart({ groups, series, formatValue, height = 240, label, 
             {groups.map((group, groupIndex) => {
               const groupX = MARGIN.left + bandWidth * groupIndex + (bandWidth - groupWidth) / 2;
               return (
-                <g key={group.key} onPointerEnter={() => setHoverIndex(groupIndex)}>
+                <g
+                  key={group.key}
+                  className={onSelectGroup ? 'chart-band-clickable' : undefined}
+                  onPointerEnter={() => setHoverIndex(groupIndex)}
+                  onClick={onSelectGroup ? () => onSelectGroup(group) : undefined}
+                >
                   {/* A hit target the full height of the band, bigger than the columns. */}
                   <rect className={hoverIndex === groupIndex ? 'chart-band chart-band-hover' : 'chart-band'} x={MARGIN.left + bandWidth * groupIndex} y={MARGIN.top} width={bandWidth} height={plotHeight} />
                   {isStacked && stackedSegments(group, series, toY).map((segment) => (
@@ -212,6 +218,7 @@ export function ColumnChart({ groups, series, formatValue, height = 240, label, 
             {isStacked && (
               <div className="chart-tooltip-row chart-tooltip-total">Total<strong>{formatValue(groupTotal(hovered), true)}</strong></div>
             )}
+            {onSelectGroup && selectHint && <div className="chart-tooltip-hint muted">{selectHint}</div>}
           </ChartTooltip>
         )}
       </div>
