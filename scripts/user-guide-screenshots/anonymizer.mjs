@@ -73,10 +73,11 @@ const PERSON_KEYS = new Set(['sender_name', 'senderName', 'recipient', 'killer_n
 const CARRIER_NAME_KEYS = new Set(['carrier_name', 'carrierName']);
 // Fields where a four-character value is a squadron carrier's callsign or a squadron tag.
 const SHORT_CALLSIGN_KEYS = new Set(['callsign', 'station_name', 'carrier_callsign', 'stationName', 'market_name',
-  'squadronId', 'squadron_id', 'squadron_tag', 'squadronTag']);
+  'place_name', 'squadronId', 'squadron_id', 'squadron_tag', 'squadronTag']);
 // Fields that can hold another player's carrier name as a plain string. Only these: some carriers are
 // named after ordinary words ("Anarchy") that also appear as governments and security levels.
-const CARRIER_FIELD_PATTERN = /station|carrier|market|signal|display|killer|location|docked|^name$/i;
+// place_name: where the Travel page's Docking table says a commander docked.
+const CARRIER_FIELD_PATTERN = /station|carrier|market|signal|display|killer|location|docked|^name$|^place_name$/i;
 // A hauling project's titles, which end with the carrier the project is about, if it's about one.
 const HAULING_TITLE_KEYS = new Set(['title', 'autoTitle']);
 // A death's cause when the killer was another player: "player" now, "commander" in older databases.
