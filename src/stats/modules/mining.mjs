@@ -134,6 +134,7 @@ export default defineStatModule({
       other_tonnes      INTEGER NOT NULL DEFAULT 0,  -- of other materials it listed
       last_core_at      TEXT,               -- its last core-material tonne
       collectors        INTEGER NOT NULL DEFAULT 0,
+      is_done           INTEGER NOT NULL DEFAULT 0,  -- its fragments stopped counting (see refineFromRock): the live panel lets it go
       is_first_in_ring  INTEGER,            -- NULL when the cycle's start isn't known
       cycle_seconds     INTEGER,            -- see the module notes; NULL when unknown
       find_seconds      INTEGER,
@@ -210,7 +211,7 @@ export default defineStatModule({
     `);
     const updateRock = database.prepare(`
       UPDATE mining_rocks SET material = :material, material_name = :materialName, tonnes = :tonnes, other_tonnes = :otherTonnes,
-        last_core_at = :lastCoreAt, collectors = :collectors
+        last_core_at = :lastCoreAt, collectors = :collectors, is_done = :isDone
       WHERE id = :id
     `);
     const insertRefined = database.prepare(`
@@ -248,6 +249,9 @@ export default defineStatModule({
       const saveRock = (rock) => updateRock.run({
         id: rock.id, material: rock.material, materialName: rock.materialName, tonnes: rock.tonnes, otherTonnes: rock.otherTonnes,
         lastCoreAt: rock.lastCoreAt, collectors: rock.collectors,
+        // Prospecting after its fragments stopped is looking for the next rock: done for the live
+        // panel now, though refineFromRock only acts on it at the next tonne.
+        isDone: rock.isDone || rock.hasProspectedAfterPause ? 1 : 0,
       });
 
       const beginSession = ({ kind, isStartKnown, body = null }) => {
@@ -426,7 +430,10 @@ export default defineStatModule({
           session.searchProspects += 1;
           // Prospecting once the rock's material has stopped coming in is looking for the next rock.
           const { rock } = session;
-          if (rock && !rock.isDone && secondsBetween(rock.lastCoreAt ?? rock.crackedAt, timestamp) >= PROSPECT_PAUSE_S) rock.hasProspectedAfterPause = true;
+          if (rock && !rock.isDone && !rock.hasProspectedAfterPause && secondsBetween(rock.lastCoreAt ?? rock.crackedAt, timestamp) >= PROSPECT_PAUSE_S) {
+            rock.hasProspectedAfterPause = true;
+            saveRock(rock);
+          }
           const materials = (data.Materials ?? []).map((material) => ({
             key: getCommodityKey(material.Name),
             name: getCommodityDisplayName(material.Name_Localised, material.Name),
@@ -506,9 +513,11 @@ export default defineStatModule({
           const name = getCommodityDisplayName(data.Type_Localised, key);
           const session = ensureSession();
           markActivity(session);
+          const wasRockDone = session.rock?.isDone;
           const method = isInRhino() ? 'surface' : refineFromRock(session.rock, key, name, timestamp);
+          // Saved when this tonne counted for it, or closed it.
+          if (method === 'core' || (session.rock && session.rock.isDone !== wasRockDone)) saveRock(session.rock);
           if (method === 'core') {
-            saveRock(session.rock);
             // The next rock's cycle starts once this one's fragments stop: its last core tonne. An idle
             // gap before that isn't part of the next cycle.
             if (session.rock.lastCoreAt === timestamp) {
@@ -805,20 +814,30 @@ export default defineStatModule({
       const commanders = latestSessions.map((row) => {
         const [session] = describeSessions(database, [row]);
         const rocks = selectSessionRocks.all(row.id);
-        const openRock = session.is_open ? rocks.at(-1) ?? null : null;
+        const lastRock = session.is_open ? rocks.at(-1) ?? null : null;
+        // Only while its fragments still count: once it's done, you're looking for the next one.
+        const openRock = lastRock && !lastRock.is_done ? lastRock : null;
+        // The report that found the rock cracked since says what the rock already does: left out
+        // until the next prospect.
+        const lastProspect = row.last_prospect ? JSON.parse(row.last_prospect) : null;
+        const isProspectOfLastRock = lastProspect && lastRock && lastProspect.at <= lastRock.cracked_at;
         const cargo = cargoByCommander.get(row.commander_id) ?? null;
         const limpets = cargo ? (cargo.inventory.find((item) => item.key === 'drones')?.count ?? 0) : null;
         return {
           commanderId: row.commander_id,
           commanderName: row.commander_name,
           session: { ...session, isActive: session.is_open && Boolean(row.is_journal_active) },
-          rock: openRock && { material: openRock.material_name, tonnes: openRock.tonnes, otherTonnes: openRock.other_tonnes, crackedAt: openRock.cracked_at, lastCoreAt: openRock.last_core_at },
+          rock: openRock && {
+            material: openRock.material_name, tonnes: openRock.tonnes, otherTonnes: openRock.other_tonnes, crackedAt: openRock.cracked_at, lastCoreAt: openRock.last_core_at,
+            // The report that found it, shown with the rock in place of lastProspect.
+            prospect: isProspectOfLastRock ? lastProspect : null,
+          },
           cores: describeRocks(rocks),
           usualCycleSeconds: median(selectCycles.all(row.commander_id).map((rock) => rock.cycle_seconds)),
           topCommodity: selectTop.get(row.id) ?? null,
           hold: cargo && session.kind === 'ring' ? { count: cargo.count, capacity: row.cargo_capacity ?? null, isExact: cargo.isExact } : null,
           limpets: session.kind === 'ring' ? limpets : null,
-          lastProspect: row.last_prospect ? JSON.parse(row.last_prospect) : null,
+          lastProspect: isProspectOfLastRock ? null : lastProspect,
         };
       });
       response.json({ commanders });
@@ -874,7 +893,7 @@ function describeSessions(database, rows) {
   const placeholders = ids.map(() => '?').join(', ');
   const commodities = database.prepare(`
     SELECT session_id, MAX(name) AS name, COUNT(*) AS tonnes FROM mining_refined WHERE session_id IN (${placeholders})
-    GROUP BY session_id, commodity ORDER BY tonnes DESC
+    GROUP BY session_id, commodity ORDER BY tonnes DESC, name
   `).all(...ids);
   const cycles = database.prepare(`SELECT session_id, cycle_seconds FROM mining_rocks WHERE session_id IN (${placeholders}) AND cycle_seconds IS NOT NULL`).all(...ids);
   return rows.map((row) => ({

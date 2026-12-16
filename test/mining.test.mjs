@@ -253,8 +253,35 @@ test('mining: the live status has the session, the rock being collected, the hol
     assert.deepEqual([status.rock.material, status.rock.tonnes], ['Platinum', 2]);
     assert.equal(status.hold.capacity, 256);
     assert.equal(status.limpets, 3);
-    assert.equal(status.lastProspect.motherlode, 'Platinum');
-    assert.equal(status.lastProspect.content, 'High');
+    assert.equal(status.lastProspect, null, 'the report that found the rock being collected…');
+    assert.deepEqual([status.rock.prospect.motherlode, status.rock.prospect.content], ['Platinum', 'High'], '…goes with the rock');
+  });
+});
+
+test('mining: the live status lets a rock go once it’s done, and shows the next prospect', async () => {
+  const beforeCrack = [
+    dropIntoRing(T(1)),
+    prospect(T(1, 1), ['Gold'], 'Platinum'),
+  ];
+  // Found but not cracked yet: the report shows, and there's no rock.
+  await withMining(beforeCrack, async (get) => {
+    const [status] = (await get('/status')).commanders;
+    assert.equal(status.rock, null);
+    assert.deepEqual([status.lastProspect.motherlode, status.lastProspect.content], ['Platinum', 'High']);
+  });
+  const collected = [...beforeCrack, crack(T(1, 3)), ...refineMany(1, 4, 'Platinum', 4)];
+  // Prospecting after the fragments stopped: looking for the next rock.
+  await withMining([...collected, prospect(T(1, 8), ['Bauxite', 'Gallite'])], async (get) => {
+    const [status] = (await get('/status')).commanders;
+    assert.equal(status.rock, null);
+    assert.deepEqual(status.lastProspect.materials.map((material) => material.name), ['Bauxite', 'Gallite']);
+    assert.equal(status.session.cores, 1);
+  });
+  // Refining something the rock didn't list: mining elsewhere.
+  await withMining([...collected, refine(T(1, 6), 'Osmium')], async (get) => {
+    const [status] = (await get('/status')).commanders;
+    assert.equal(status.rock, null);
+    assert.equal(status.lastProspect, null, 'still the report that found the finished rock');
   });
 });
 

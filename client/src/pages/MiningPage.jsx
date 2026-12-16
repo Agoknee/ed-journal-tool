@@ -10,6 +10,7 @@ import { formatCredits, formatDateTime, formatFullCredits, formatNumber, formatR
 import { useApi } from '../hooks/use-api.js';
 import { useListFilters, useTableState } from '../hooks/use-list-filters.js';
 import { useNow } from '../hooks/use-now.js';
+import { formatPeriod, periodClickProps } from '../timeline-periods.js';
 import './missions/missions.css';
 import './mining/mining.css';
 
@@ -33,46 +34,44 @@ export default function MiningPage({ commanderFilter }) {
   const [utcOffset] = useState(() => -new Date().getTimezoneOffset());
   // A core mining session chosen in the table narrows the Cores section to it.
   const [selectedSession, setSelectedSession] = useState(null);
-  const rangeParams = { commander: commanderFilter, period: queryParams.period, from: queryParams.from, to: queryParams.to };
+  // A month (or week or day) clicked in Tonnes Over Time narrows the whole page to it, over the
+  // period chosen (which comes back when it's cleared).
+  const [selectedPeriod, setSelectedPeriod] = useState(null);
+  const rangeParams = selectedPeriod
+    ? { commander: commanderFilter, period: '', from: selectedPeriod.from, to: selectedPeriod.to }
+    : { commander: commanderFilter, period: queryParams.period, from: queryParams.from, to: queryParams.to };
+  const rangeOverride = selectedPeriod && { label: selectedPeriod.label, onClear: () => setSelectedPeriod(null) };
   const listParams = { ...rangeParams, search: queryParams.search };
   const selectSession = (session) => {
     setSelectedSession(session);
     requestAnimationFrame(() => document.getElementById('mining-cores')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   };
 
+  const statusRequest = useApi('/api/stats/mining/status', { commander: commanderFilter });
+  const activeStatuses = (statusRequest.data?.commanders ?? []).filter((status) => status.session.isActive);
+
   return (
     <>
-      <CurrentSessionSection commanderFilter={commanderFilter} />
+      {activeStatuses.length > 0 && (
+        // Only while mining: a finished session at the top of the page, above its heading, looked
+        // out of place, and the last one is the Sessions table's first row anyway.
+        <Section title="Current Session" description="The mining session under way.">
+          {activeStatuses.map((status) => <MiningSessionPanel key={status.commanderId} status={status} showCommander={commanderFilter === 'all'} />)}
+        </Section>
+      )}
       <Section
         id="mining-overview"
         title="Mining"
         description="Everything refined from asteroids and planet surfaces. A cracked rock’s fragments count as core mining, other asteroid tonnes as laser, and tonnes refined in the Rhino as surface mining."
       >
-        <FilterBar filters={filters} updateFilter={updateFilter} searchPlaceholder="Search sessions and cores…" />
+        <FilterBar filters={filters} updateFilter={updateFilter} searchPlaceholder="Search sessions and cores…" rangeOverride={rangeOverride} />
         <SummaryCards rangeParams={rangeParams} />
       </Section>
-      <TimelineSection rangeParams={rangeParams} utcOffset={utcOffset} />
+      <TimelineSection rangeParams={rangeParams} utcOffset={utcOffset} onSelectPeriod={setSelectedPeriod} />
       <SessionsSection rangeParams={rangeParams} listParams={listParams} commanderFilter={commanderFilter} onSelectSession={selectSession} />
       <CoresSection rangeParams={rangeParams} listParams={listParams} commanderFilter={commanderFilter} selectedSession={selectedSession} onClearSession={() => setSelectedSession(null)} />
       <CommoditiesSection rangeParams={rangeParams} />
     </>
-  );
-}
-
-function CurrentSessionSection({ commanderFilter }) {
-  const statusRequest = useApi('/api/stats/mining/status', { commander: commanderFilter });
-  return (
-    <Section title="Current Session" description="The mining session under way, or the last one once it’s over.">
-      <LoadingState requestState={statusRequest} emptyMessage="No mining sessions yet.">
-        {({ commanders }) => {
-          if (commanders.length === 0) return <div className="notice">No mining sessions yet.</div>;
-          // Every session under way, or else the latest one.
-          const active = commanders.filter((status) => status.session.isActive);
-          const shown = active.length > 0 ? active : [[...commanders].sort((first, second) => second.session.started_at.localeCompare(first.session.started_at))[0]];
-          return shown.map((status) => <MiningSessionPanel key={status.commanderId} status={status} showCommander={commanderFilter === 'all'} />);
-        }}
-      </LoadingState>
-    </Section>
   );
 }
 
@@ -103,13 +102,19 @@ function MiningSessionPanel({ status, showCommander }) {
   const alertTone = alerts.some((alert) => alert.tone === 'danger') ? 'danger' : alerts.length ? 'warning' : null;
 
   const badges = [];
-  if (rock?.material) badges.push({ tone: 'accent', label: `Core: ${rock.material}`, title: `Cracked ${formatDateTime(rock.crackedAt)}` });
+  if (rock?.material) {
+    // The report that found it (hidden as the last prospect while the rock is collected) goes here.
+    const found = rock.prospect && [
+      `Prospected ${formatDateTime(rock.prospect.at)}${rock.prospect.content ? `, ${rock.prospect.content} content` : ''}`,
+      describeProspectMaterials(rock.prospect),
+    ];
+    badges.push({ tone: 'accent', label: `Core: ${rock.material}`, title: [`Cracked ${formatDateTime(rock.crackedAt)}`, ...(found || [])].filter(Boolean).join('\n') });
+  }
   if (lastProspect && !isSurface) {
     const label = lastProspect.motherlode
       ? `Last prospect: ${lastProspect.motherlode} core${lastProspect.content ? `, ${lastProspect.content} content` : ''}`
       : `Last prospect: ${lastProspect.materials.slice(0, 2).map((material) => material.name).join(', ') || 'nothing'}`;
-    const details = lastProspect.materials.map((material) => `${material.name}${material.proportion ? ` ${material.proportion.toFixed(1)}%` : ''}`).join(', ');
-    badges.push({ tone: 'neutral', label, title: `${formatDateTime(lastProspect.at)}${details ? `\n${details}` : ''}` });
+    badges.push({ tone: 'neutral', label, title: [formatDateTime(lastProspect.at), describeProspectMaterials(lastProspect)].filter(Boolean).join('\n') });
   }
 
   const metrics = [
@@ -264,25 +269,29 @@ function SummaryCards({ rangeParams }) {
   );
 }
 
-function TimelineSection({ rangeParams, utcOffset }) {
+function TimelineSection({ rangeParams, utcOffset, onSelectPeriod }) {
   const timelineRequest = useApi('/api/stats/mining/timeline', { ...rangeParams, utcOffset });
   return (
-    <Section id="mining-timeline" title="Tonnes Over Time" description="Tonnes refined, by method.">
+    <Section id="mining-timeline" title="Tonnes Over Time" description="Tonnes refined, by method. Click a column to see only its time on the whole page.">
       <LoadingState requestState={timelineRequest}>
-        {({ bucket, periods }) => (periods.length === 0 ? <div className="notice">Nothing mined in this period.</div> : (
-          <ColumnChart
-            isStacked
-            label={`Tonnes refined per ${bucket}`}
-            series={METHODS}
-            groups={periods.map((period) => ({
-              key: period.period,
-              label: formatPeriod(period.period, bucket, true),
-              fullLabel: formatPeriod(period.period, bucket, false),
-              values: period,
-            }))}
-            formatValue={(value) => `${formatNumber(value)} t`}
-          />
-        ))}
+        {({ bucket, periods }) => {
+          if (periods.length === 0) return <div className="notice">Nothing mined in this period.</div>;
+          return (
+            <ColumnChart
+              isStacked
+              label={`Tonnes refined per ${bucket}`}
+              series={METHODS}
+              groups={periods.map((period) => ({
+                key: period.period,
+                label: formatPeriod(period.period, bucket, true),
+                fullLabel: formatPeriod(period.period, bucket, false),
+                values: period,
+              }))}
+              formatValue={(value) => `${formatNumber(value)} t`}
+              {...periodClickProps(periods, bucket, rangeParams, onSelectPeriod)}
+            />
+          );
+        }}
       </LoadingState>
     </Section>
   );
@@ -338,9 +347,14 @@ function SessionsSection({ rangeParams, listParams, commanderFilter, onSelectSes
             label: 'Tonnes',
             align: 'right',
             sortKey: 'tonnes',
-            render: (session) => (session.lost_tonnes > 0
-              ? <span className="mining-badged"><Badge tone="danger" title={`${formatNumber(session.lost_tonnes)} t of this session’s cargo was lost`}>Lost</Badge>{formatNumber(session.tonnes)}</span>
-              : formatNumber(session.tonnes)),
+            render: (session) => {
+              // Commodities come most first, so the first is the top material.
+              const top = session.commodities[0];
+              const tonnes = <span title={top ? `Top material: ${top.name} ${formatNumber(top.tonnes)} t` : undefined}>{formatNumber(session.tonnes)}</span>;
+              return session.lost_tonnes > 0
+                ? <span className="mining-badged"><Badge tone="danger" title={`${formatNumber(session.lost_tonnes)} t of this session’s cargo was lost`}>Lost</Badge>{tonnes}</span>
+                : tonnes;
+            },
           },
           {
             key: 'tonnes_per_hour',
@@ -605,6 +619,11 @@ function renderCommodities(session) {
   );
 }
 
+/** A prospector report's materials and their shares: "Platinum 14.8%, Painite 3.9%". */
+function describeProspectMaterials(prospect) {
+  return prospect.materials.map((material) => `${material.name}${material.proportion ? ` ${material.proportion.toFixed(1)}%` : ''}`).join(', ');
+}
+
 function describeLoss(loss) {
   if (loss.kind === 'ejected') return 'ejected';
   return loss.vessel === 'srv' ? 'SRV destroyed' : 'ship destroyed';
@@ -617,16 +636,4 @@ function formatLength(totalSeconds) {
   if (seconds < 60) return `${seconds}s`;
   const minutes = Math.round(seconds / 60);
   return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, '0')}m`;
-}
-
-/** A timeline period ("2026-11-03" day or week start, "2026-11" month) as a short axis label or a full one. */
-function formatPeriod(period, bucket, isShort) {
-  if (bucket === 'month') {
-    const [year, month] = period.split('-').map(Number);
-    return new Date(Date.UTC(year, month - 1, 1)).toLocaleDateString(undefined, isShort ? { month: 'short', year: '2-digit', timeZone: 'UTC' } : { month: 'long', year: 'numeric', timeZone: 'UTC' });
-  }
-  const date = new Date(`${period}T00:00:00Z`);
-  if (isShort) return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
-  const full = date.toLocaleDateString(undefined, { weekday: bucket === 'day' ? 'short' : undefined, year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
-  return bucket === 'week' ? `Week of ${full}` : full;
 }

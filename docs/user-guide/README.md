@@ -1140,7 +1140,7 @@ Only what you refine yourself counts. Cargo bought (from a carrier, say) and han
 
 ### Current Session
 
-The mining session under way, or the last one once it's over, in the same style as the [live combat panel](#the-live-combat-panel):
+While you're mining, the page starts with the session under way, in the same style as the [live combat panel](#the-live-combat-panel). Once it's over, the panel goes and the session is the first row of [Sessions](#sessions). The panel shows:
 
 - **Tonnes / hour,** with the session's tonnes split into core and laser
 - **Cores:** how many you've cracked, their average yield, and how often you crack one
@@ -1149,7 +1149,7 @@ The mining session under way, or the last one once it's over, in the same style 
 - **Cargo hold:** how full it is, and how long until it's full at this session's rate
 - **Limpets:** how many are left, and how long they last at this session's use
 
-Without a cracked core, the core figures are replaced by how many rocks you've prospected, your top material, and collectors launched. In the Rhino, the panel shows your top material and how long you've been driving. The badges show the core you're collecting and your last prospector report (hover over it to see every material and its share).
+Without a cracked core, the core figures are replaced by how many rocks you've prospected, your top material, and collectors launched. In the Rhino, the panel shows your top material and how long you've been driving. The badges show the core you're collecting, from the crack until its fragments stop counting, and your last prospector report (hover over it to see every material and its share). While you collect a core, the report that found it moves into the core badge (hover over it for its content and materials), and the next report shows as you look for another rock.
 
 The panel warns you, in orange or red, when your cargo hold is full (fragments won't refine) or you're running out of limpets.
 
@@ -1166,7 +1166,7 @@ The filter bar searches sessions and cores, and chooses the period for the whole
 - **Median Core Cycle:** the median time from one core to the next (see [Cores](#cores))
 - **Lost:** mined cargo you never sold, destroyed with your ship or SRV or ejected (including cargo dropped for a pirate). Only the mined tonnes aboard count, not cargo of the same kind you bought. Hover over it to see the latest losses.
 
-**Tonnes Over Time** charts the tonnes refined, by method. Each bar is a day, a week, or a month, depending on how long the chosen period is.
+**Tonnes Over Time** charts the tonnes refined, by method. Each bar is a day, a week, or a month, depending on how long the chosen period is. Click a bar to see only its time on the whole page; the filter bar shows it in place of the period, and its **×** goes back to the period you chose.
 
 ### Sessions
 
@@ -1174,10 +1174,10 @@ Filter the sessions by system, ring, ship, method, and material. The table lists
 
 - when it started, and the commander (with All Commanders chosen)
 - where it was: the ring, or the body you drove the Rhino on. Click it to copy the system's name.
-- the ship, how long the session lasted (leaving out time away), its tonnes, and tonnes per hour (for sessions of 5 minutes or more). A **Lost** badge marks a session whose cargo was lost.
+- the ship, how long the session lasted (leaving out time away), its tonnes (hover over them for the top material), and tonnes per hour (for sessions of 5 minutes or more). A **Lost** badge marks a session whose cargo was lost.
 - **Cores,** and the session's median **Core cycle**
 - **Method:** a badge for each way you mined (hover over one for its tonnes)
-- **Mined:** the top three commodities (hover over the rest for every one)
+- **Mined:** the top three commodities, most first (hover over the rest for every one)
 - **Limpets:** prospectors and collectors launched
 - how it ended (**Under way** for the session in progress)
 

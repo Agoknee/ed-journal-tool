@@ -130,7 +130,8 @@ const PAGES = [
     label: 'Mining',
     component: MiningPage,
     subSections: [
-      { label: 'Current Session' },
+      // No Current Session entry: it's only there while mining, at the top, and Overview goes there
+      // otherwise.
       { label: 'Overview', targetId: 'mining-overview' },
       { label: 'Tonnes Over Time', targetId: 'mining-timeline' },
       { label: 'Sessions', targetId: 'mining-sessions' },
