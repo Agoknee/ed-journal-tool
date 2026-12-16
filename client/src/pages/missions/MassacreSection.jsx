@@ -89,7 +89,7 @@ function MassacreStack({ stack, combat, shipStatus, showCommander }) {
             </>
           )} />
         <StatCard label="Stack ratio" value={`${totals.killRatio.toFixed(2)}×`} detail={`${formatNumber(totals.totalKillCount)} kills across missions`} />
-        <StatCard label="Next expiry" value={totals.nextExpiry ? formatRelativeTime(totals.nextExpiry) : '—'}
+        <StatCard label="Next expiry" value={totals.nextExpiry ? formatRelativeTime(totals.nextExpiry, { withSecondUnit: true }) : '—'}
           detail={totals.nextExpiry ? formatDateTime(totals.nextExpiry) : null} />
       </StatGrid>
 

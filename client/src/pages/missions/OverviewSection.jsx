@@ -38,7 +38,7 @@ export function OverviewSection({ commanderFilter }) {
                   detail={open.redirected ? `${formatNumber(open.redirected)} ready to turn in` : null} />
                 <StatCard label="Open value" value={formatCredits(open.reward)}
                   detail={renderWingReward(open.wingReward)} />
-                <StatCard label="Next expiry" value={open.nextExpiry ? formatRelativeTime(open.nextExpiry) : '—'}
+                <StatCard label="Next expiry" value={open.nextExpiry ? formatRelativeTime(open.nextExpiry, { withSecondUnit: true }) : '—'}
                   detail={open.nextExpiry ? formatDateTime(open.nextExpiry) : null} />
                 <StatCard label="Earned" value={formatCredits(totals.earned)} tone="accent"
                   detail={`${formatNumber(totals.completed)} completed`} />

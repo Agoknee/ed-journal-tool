@@ -705,14 +705,13 @@ function summarizeStack(stack) {
   };
 }
 
-/** Whether a mission is done (redirected or filled): its expiry no longer says when it ends. */
-function isMissionDone(mission) {
-  return mission.status === 'redirected' || mission.status === 'filled';
-}
-
-/** The soonest expiry among missions still being worked on. */
+/**
+ * The soonest expiry still ahead. A done mission (redirected or filled) stays open past its
+ * expiry, so one already passed is left out rather than shown as the next.
+ */
 function getNextExpiry(missions) {
-  return missions.filter((mission) => !isMissionDone(mission)).map((mission) => mission.expiry).filter(Boolean).sort()[0] ?? null;
+  const now = Date.now();
+  return missions.map((mission) => mission.expiry).filter((expiry) => expiry && Date.parse(expiry) >= now).sort()[0] ?? null;
 }
 
 function getCategory(name) {
