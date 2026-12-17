@@ -604,13 +604,11 @@ function renderShip(session) {
 
 function renderMethods(session) {
   const tonnes = { core: session.core_tonnes, laser: session.laser_tonnes, surface: session.surface_tonnes };
-  return (
-    <span className="mining-badged">
-      {METHODS.filter((method) => tonnes[method.key] > 0).map((method) => (
-        <Badge key={method.key} tone={method.tone} title={`${formatNumber(tonnes[method.key])} t`}>{method.label}</Badge>
-      ))}
-    </span>
-  );
+  const badges = METHODS.filter((method) => tonnes[method.key] > 0).map((method) => (
+    <Badge key={method.key} tone={method.tone} title={`${method.label}: ${formatNumber(tonnes[method.key])} t`}>{method.label}</Badge>
+  ));
+  // More than one method in a session reads as one split badge, each half its method's colour.
+  return badges.length > 1 ? <span className="mining-method-group">{badges}</span> : badges;
 }
 
 function renderCommodities(session) {
