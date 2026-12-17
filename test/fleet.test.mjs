@@ -467,6 +467,59 @@ test('fleet: a ship bought between a fleet wipe and its return is its own ship',
   }
 });
 
+test('fleet: each ship counts its own jumps, distance and time flown, matching Travel', async () => {
+  const fixture = await createFixture();
+  try {
+    const jump = (distance, minute, fields = {}) => event('FSDJump', { StarSystem: `System ${minute}`, SystemAddress: minute, StarPos: [minute, 0, 0], JumpDist: distance, ...fields }, T(minute));
+    fixture.writeJournal([
+      ...sessionStart(),
+      jump(10, 2),
+      // A taxi ride: neither the jump nor the time is the Sidewinder's.
+      event('Disembark', { SRV: false, Taxi: false, Multicrew: false, OnStation: true }, T(3)),
+      event('Embark', { SRV: false, Taxi: true, Multicrew: false }, T(3)),
+      jump(5, 4, { Taxi: true }),
+      event('Disembark', { SRV: false, Taxi: true, Multicrew: false, OnStation: true }, T(5)),
+      event('Embark', { SRV: false, Taxi: false, Multicrew: false }, T(6)),
+      jump(20, 7),
+      event('Shutdown', {}, T(8)),
+    ]);
+    fixture.writeJournal([
+      ...sessionStart({ at: T(30) }),
+      event('Docked', { StationName: 'Home', StationType: 'Coriolis', StarSystem: 'System 7', MarketID: 10 }, T(31)),
+      event('ShipyardBuy', { ShipType: 'python', ShipPrice: 1000, StoreOldShip: 'sidewinder', StoreShipID: 1, MarketID: 10 }, T(32)),
+      event('ShipyardNew', { ShipType: 'python', NewShipID: 2 }, T(32)),
+      event('Undocked', { StationName: 'Home', MarketID: 10 }, T(33)),
+      // Crewing in someone else's ship: their jump, and not the Python's time.
+      event('JoinACrew', { Captain: 'Friend' }, T(34)),
+      jump(40, 35, { Multicrew: true }),
+      event('QuitACrew', { Captain: 'Friend' }, T(36)),
+      jump(30, 37),
+      // The game closes without a Shutdown: the time after the last event is lost.
+    ]);
+    fixture.writeJournal([
+      ...sessionStart({ ship: 'python', shipId: 2, at: T(50) }),
+      jump(7, 52),
+      event('Shutdown', {}, T(53)),
+    ]);
+    await fixture.build();
+    const fleet = (await fixture.get(`/api/stats/fleet?commander=${fixture.commanderId()}`)).body;
+    const ships = Object.fromEntries(fleet.ships.map((ship) => [ship.shipTypeName, [ship.jumpCount, ship.jumpDistance, ship.secondsFlown / 60]]));
+    assert.deepEqual(ships, {
+      // 0–3 and 6–8, then 30–32 until the Python was bought.
+      Sidewinder: [2, 30, 7],
+      // 32–34 and 36–37, then 50–53.
+      Python: [2, 37, 6],
+    });
+    const travel = fixture.database.prepare(`
+      SELECT COUNT(*) AS jumpCount, SUM(jump_distance) AS jumpDistance FROM travel_jumps
+      WHERE jump_type = 'fsd' AND is_taxi = 0 AND is_multicrew = 0 AND ship_type IS NOT NULL
+    `).get();
+    assert.deepEqual({ ...travel }, { jumpCount: 4, jumpDistance: 67 });
+  } finally {
+    await fixture.close();
+  }
+});
+
 test('fleet: fighter launches that don\'t name the fighter are matched to it by loadout', async () => {
   const fixture = await createFixture();
   try {

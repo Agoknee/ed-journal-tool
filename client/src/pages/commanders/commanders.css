@@ -104,8 +104,8 @@
 .card-header .commander-card-badges { align-items: center; align-self: flex-start; justify-content: flex-end; margin-top: -3.5px; }
 .ship-loadout-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .ship-loadout-actions button { font-size: 0.85rem; padding: 5px 10px; }
-/* Folded away, the header is all the card holds, so it keeps no gap under it. */
-.ship-loadout-header:last-child { margin-bottom: 0; }
+/* Whatever ends the card (the header for a ship with no loadout known, the figures with the loadout folded away) keeps no gap under it. */
+.ship-loadout-header:last-child, .ship-loadout > .stat-grid:last-child { margin-bottom: 0; }
 .ship-loadout-toggle { display: inline-flex; align-items: center; gap: 6px; }
 .ship-loadout-toggle-arrow { display: inline-block; transition: transform 0.15s; }
 .ship-loadout-toggle[aria-expanded="true"] .ship-loadout-toggle-arrow { transform: rotate(90deg); }

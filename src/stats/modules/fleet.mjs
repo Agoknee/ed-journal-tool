@@ -24,6 +24,11 @@ import { getEffectiveLocation } from './carriers.mjs';
  *   this) comes back under new IDs: each ship's record follows it to its new ID (see loseFleet).
  * - When a ship was bought is only logged at the time (ShipyardNew), so ships bought before the
  *   journals began have no purchase date.
+ * - Each ship's jumps, distance and time flown are counted on its record, so they follow it when its
+ *   ID changes. Only from the journals: the game's Statistics totals aren't split by ship. Jumps are
+ *   the ones Travel counts as the commander's own (FSDJump, not in a taxi or crewing). Time flown is
+ *   time logged in with the ship as theirs (its SRVs included), not on foot, in a taxi or crewing,
+ *   up to the last event logged before leaving the game.
  * - There's no full list of suits and weapons in the journal: they're built from purchases, sales,
  *   upgrades and suit loadouts. Statistics gives how many of each are owned, to compare.
  * - Module and ship names come from the localised names the game logs (when modules are bought,
@@ -43,10 +48,10 @@ export default defineStatModule({
   title: 'Fleet',
   description: 'Ships with their loadouts, suits, weapons, suit loadouts and vehicles.',
   // 15: localised names start each word with a capital ("FSD destabiliser"), and no hot flag (4.5
-  // stopped logging it; docs/decisions.md). 16: purchase dates.
-  version: 16,
+  // stopped logging it; docs/decisions.md). 16: purchase dates. 17: jumps, distance and time flown per ship.
+  version: 17,
   events: [
-    'LoadGame', 'Loadout', 'StoredShips', 'ShipyardSwap', 'ShipyardNew', 'ShipyardBuy', 'ShipyardSell', 'ShipyardTransfer',
+    'LoadGame', 'Loadout', 'FSDJump', 'Shutdown', 'Embark', 'Disembark', 'JoinACrew', 'QuitACrew', 'EndCrewSession', 'StoredShips', 'ShipyardSwap', 'ShipyardNew', 'ShipyardBuy', 'ShipyardSell', 'ShipyardTransfer',
     'SellShipOnRebuy', 'SetUserShipName', 'ModuleBuy', 'ModuleSell', 'ModuleSellRemote', 'ModuleStore', 'ModuleRetrieve',
     'ModuleBuyAndStore', 'MassModuleStore', 'StoredModules', 'FetchRemoteModule', 'BuySuit', 'SellSuit', 'UpgradeSuit', 'BuyWeapon', 'SellWeapon',
     'UpgradeWeapon', 'SuitLoadout', 'CreateSuitLoadout', 'DeleteSuitLoadout', 'RenameSuitLoadout', 'LaunchSRV', 'DockSRV', 'LaunchFighter',
@@ -93,6 +98,9 @@ export default defineStatModule({
       took_id_after   TEXT,          -- took over another ship's ID with no purchase logged: when that ship was last listed
       lost_in_reset   INTEGER NOT NULL DEFAULT 0,  -- gone when the fleet was wiped (see loseFleet), until given back
       renumbered_at   TEXT,          -- given back under a new ID after a fleet wipe
+      jump_count      INTEGER NOT NULL DEFAULT 0,
+      jump_distance   REAL NOT NULL DEFAULT 0,     -- light years
+      seconds_flown   INTEGER NOT NULL DEFAULT 0,
       sold_at        TEXT,          -- sold or lost; NULL while owned
       PRIMARY KEY (commander_id, ship_id)
     );
@@ -186,6 +194,8 @@ export default defineStatModule({
     `);
     const updateShipName = database.prepare('UPDATE fleet_ships SET ship_name = ?, ship_ident = ? WHERE commander_id = ? AND ship_id = ?');
     const markPurchased = database.prepare('UPDATE fleet_ships SET purchased_at = ? WHERE commander_id = ? AND ship_id = ?');
+    const addJump = database.prepare('UPDATE fleet_ships SET jump_count = jump_count + 1, jump_distance = jump_distance + ? WHERE commander_id = ? AND ship_id = ?');
+    const addTimeFlown = database.prepare('UPDATE fleet_ships SET seconds_flown = seconds_flown + ? WHERE commander_id = ? AND ship_id = ?');
     const markSold = database.prepare('UPDATE fleet_ships SET sold_at = ? WHERE commander_id = ? AND ship_id = ? AND sold_at IS NULL');
     // The game gives a sold ship's ID to the next ship bought. The old ship's record moves to an
     // archive ID (negative, so it never clashes with a game ID) and stays as sold or lost.
@@ -398,7 +408,49 @@ export default defineStatModule({
       return changed ? items.with(index, { ...changed, changedAt: timestamp }) : items.toSpliced(index, 1);
     });
 
+    /**
+     * Adds the time since the last event to the current ship, if the commander was in it, and keeps
+     * the clock for the next one. Every event this module reads moves the clock on, so time between
+     * them (a long fight with nothing logged here, say) still counts; only the time after the last
+     * event before leaving the game without a Shutdown (to the menu, or a crash) is lost.
+     */
+    const keepFlightClock = (commanderId, event, timestamp, data, moduleState) => {
+      const clock = moduleState.get(FLIGHT_CLOCK_STATE_KEY);
+      if (clock?.isInShip && event !== 'LoadGame') {
+        const seconds = Math.round((Date.parse(timestamp) - Date.parse(clock.lastAt)) / 1000);
+        const currentShipId = selectCurrentShip.get(commanderId)?.ship_id;
+        if (seconds > 0 && Number.isInteger(currentShipId)) addTimeFlown.run(seconds, commanderId, currentShipId);
+      }
+      // A new session starts at login; before the first one seen, whether they're in a ship isn't known.
+      if (event === 'LoadGame') {
+        const shipKey = normalizeItem(data.Ship);
+        moduleState.set(FLIGHT_CLOCK_STATE_KEY, { lastAt: timestamp, isInShip: isOwnShip(data.Ship, data.ShipID) || Boolean(VEHICLE_NAMES[shipKey]) });
+        return;
+      }
+      if (!clock) return;
+      if (event === 'Shutdown') {
+        moduleState.set(FLIGHT_CLOCK_STATE_KEY, null);
+        return;
+      }
+      const isInShip = {
+        // Into their ship or its SRV; a taxi or someone else's ship (crewing) isn't theirs.
+        Embark: data.Taxi !== true && data.Multicrew !== true,
+        Disembark: false,
+        JoinACrew: false,
+        // Back in their own ship (QuitACrew), or ending the crew they were captain of (EndCrewSession).
+        QuitACrew: true,
+        EndCrewSession: true,
+      }[event] ?? clock.isInShip;
+      moduleState.set(FLIGHT_CLOCK_STATE_KEY, { lastAt: timestamp, isInShip });
+    };
+
     return ({ commanderId, event, timestamp, data }, moduleState) => {
+      keepFlightClock(commanderId, event, timestamp, data, moduleState);
+      // The same jumps Travel counts as the commander's own.
+      if (event === 'FSDJump' && data.Taxi !== true && data.Multicrew !== true) {
+        const currentShipId = selectCurrentShip.get(commanderId)?.ship_id;
+        if (Number.isInteger(currentShipId)) addJump.run(data.JumpDist ?? 0, commanderId, currentShipId);
+      }
       if (trackDockingState(event, data, moduleState)) return;
       /**
        * Makes sure there's a record for the ship. identity ({ name, value }, as far as the event says)
@@ -817,6 +869,9 @@ export default defineStatModule({
           purchasedAt: row.purchased_at,
           tookIdAfter: row.took_id_after,
           renumberedAt: row.renumbered_at,
+          jumpCount: row.jump_count,
+          jumpDistance: row.jump_distance,
+          secondsFlown: row.seconds_flown,
           hasLoadout: modules !== null,
           engineeredCount: modules?.filter((module) => module.engineering).length ?? 0,
           preEngineeredCount: modules?.filter((module) => module.engineering?.isPreEngineered).length ?? 0,
@@ -1102,6 +1157,8 @@ const FIGHTER_TYPES_STATE_KEY = 'fighterTypesByLoadout';
 const VEHICLES_BY_ID_STATE_KEY = 'vehiclesById';
 // The ship the commander was last put in without swapping to it or buying it: { shipId, at }, or null.
 const UNEXPLAINED_BOARDING_STATE_KEY = 'unexplainedBoarding';
+/** { lastAt, isInShip } through a game session (from LoadGame to Shutdown), for time flown. */
+const FLIGHT_CLOCK_STATE_KEY = 'flightClock';
 // The latest launch that didn't say what was launched: { id, loadout, isCrew }, or null.
 const UNKNOWN_LAUNCH_STATE_KEY = 'unknownLaunch';
 

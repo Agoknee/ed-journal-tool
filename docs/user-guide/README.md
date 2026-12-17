@@ -325,9 +325,12 @@ The **Ships** table lists each ship with:
 - its value and rebuy cost
 - its jump range and cargo capacity
 - when it was last flown
+- **Purchased** (hidden until you turn it on in the table's settings): when it was bought. That's only logged at the time, so for a ship bought before your journals began it shows a range instead, such as *Before 24 Dec 2024*. The game numbers ships in the order they're bought, which narrows it down between the purchases your journals do have. Sorting by this column puts the ships in the order they were bought.
 - its two route buttons (see [Route Planning](#route-planning))
 
 The table is sorted by when each ship was last flown, newest first. Tick **Show sold and lost ships** to include ships you no longer have.
+
+When the game wipes a fleet and gives the ships back under new numbers (upgrading to Odyssey did this to some commanders), each ship keeps its history, purchase date included.
 
 ![Fleet](images/fleet.png)
 
@@ -335,14 +338,18 @@ The table is sorted by when each ship was last flown, newest first. Tick **Show 
 
 Below the table is the picked ship: the current ship until you click another. Its loadout starts folded away under the ship's name; **Show Loadout** opens it, and **Hide Loadout** folds it again. Once open, it stays open whichever ship you pick, until you leave the page or reload it, and clicking the ship on a [commander card](#commander-details) opens it. A loadout is as of the last time the ship was flown, and a ship that hasn't been flown since your journals began has no known loadout.
 
-The loadout starts with tiles for:
+Under the ship's name are tiles for its figures, shown even while the loadout is folded away:
 
 - **Hull + modules:** the ship's total value, and the hull's value on its own
 - **Rebuy:** the insurance cost
+- **Hull health,** as of the last loadout (amber when damaged, or red below 50%)
 - **Jump range:** unladen, with a full tank
-- **Cargo capacity**
-- **Fuel tank** size
-- **Mass,** unladen
+- **Cargo capacity,** and the fuel tank's size
+- **Owned since:** when it was bought, or the range the Purchased column shows
+- **Jumps** made in it, and how far they took you
+- **Time flown:** time you were logged in with it as your ship (its SRVs included), not on foot, in a taxi, or crewing for someone else
+
+Jumps and time flown come from your journals, so anything before they begin isn't counted. They add up to the jumps in [Travel](#travel) made in your own ships.
 
 Below the tiles, every module is listed in groups: **Core internals**, **Optional internals**, **Military**, **Hardpoints**, and **Utility**. Built-in equipment is listed underneath them. Each row shows:
 
