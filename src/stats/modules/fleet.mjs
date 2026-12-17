@@ -19,8 +19,11 @@ import { getEffectiveLocation } from './carriers.mjs';
  *   value and where it is).
  * - StoredShips (at a shipyard) lists every ship but the one being flown, so a ship missing from it
  *   has been sold or lost.
- * - The game reuses a sold ship's ID for the next ship bought; the sold ship's record then moves to
- *   a negative archive ID so both are kept.
+ * - The game can give a sold ship's ID to the next ship bought; the sold ship's record then moves to
+ *   a negative archive ID so both are kept. A fleet wiped and given back (the Odyssey upgrade did
+ *   this) comes back under new IDs: each ship's record follows it to its new ID (see loseFleet).
+ * - When a ship was bought is only logged at the time (ShipyardNew), so ships bought before the
+ *   journals began have no purchase date.
  * - There's no full list of suits and weapons in the journal: they're built from purchases, sales,
  *   upgrades and suit loadouts. Statistics gives how many of each are owned, to compare.
  * - Module and ship names come from the localised names the game logs (when modules are bought,
@@ -40,8 +43,8 @@ export default defineStatModule({
   title: 'Fleet',
   description: 'Ships with their loadouts, suits, weapons, suit loadouts and vehicles.',
   // 15: localised names start each word with a capital ("FSD destabiliser"), and no hot flag (4.5
-  // stopped logging it; docs/decisions.md).
-  version: 15,
+  // stopped logging it; docs/decisions.md). 16: purchase dates.
+  version: 16,
   events: [
     'LoadGame', 'Loadout', 'StoredShips', 'ShipyardSwap', 'ShipyardNew', 'ShipyardBuy', 'ShipyardSell', 'ShipyardTransfer',
     'SellShipOnRebuy', 'SetUserShipName', 'ModuleBuy', 'ModuleSell', 'ModuleSellRemote', 'ModuleStore', 'ModuleRetrieve',
@@ -86,7 +89,11 @@ export default defineStatModule({
       location_at     TEXT,
       last_flown_at   TEXT,          -- when the commander last left it (or boarded it, for the ship being flown)
       first_seen_at   TEXT,
-      sold_at         TEXT,          -- sold or lost; NULL while owned
+      purchased_at    TEXT,          -- from ShipyardNew; NULL when bought before the journals began
+      took_id_after   TEXT,          -- took over another ship's ID with no purchase logged: when that ship was last listed
+      lost_in_reset   INTEGER NOT NULL DEFAULT 0,  -- gone when the fleet was wiped (see loseFleet), until given back
+      renumbered_at   TEXT,          -- given back under a new ID after a fleet wipe
+      sold_at        TEXT,          -- sold or lost; NULL while owned
       PRIMARY KEY (commander_id, ship_id)
     );
     CREATE TABLE IF NOT EXISTS fleet_current_ship (
@@ -165,28 +172,69 @@ export default defineStatModule({
     `);
     const updateLoadout = database.prepare(`
       UPDATE fleet_ships SET ship_name = ?, ship_ident = ?, hull_value = ?, modules_value = ?, rebuy = ?, hull_health = ?,
-        max_jump_range = ?, cargo_capacity = ?, fuel_capacity = ?, unladen_mass = ?, modules = ?, raw_loadout = ?, loadout_at = ?, sold_at = NULL
+        max_jump_range = ?, cargo_capacity = ?, fuel_capacity = ?, unladen_mass = ?, modules = ?, raw_loadout = ?, loadout_at = ?, sold_at = NULL,
+        lost_in_reset = 0
       WHERE commander_id = ? AND ship_id = ?
     `);
     const updateStored = database.prepare(`
       UPDATE fleet_ships SET ship_name = COALESCE(?, ship_name), stored_value = ?, star_system = ?, station_name = ?, market_id = ?,
-        in_transit = ?, location_at = ?, sold_at = NULL
+        in_transit = ?, location_at = ?, sold_at = NULL, lost_in_reset = 0
       WHERE commander_id = ? AND ship_id = ?
     `);
     const updateLocation = database.prepare(`
       UPDATE fleet_ships SET star_system = ?, station_name = ?, market_id = ?, in_transit = ?, location_at = ? WHERE commander_id = ? AND ship_id = ?
     `);
     const updateShipName = database.prepare('UPDATE fleet_ships SET ship_name = ?, ship_ident = ? WHERE commander_id = ? AND ship_id = ?');
+    const markPurchased = database.prepare('UPDATE fleet_ships SET purchased_at = ? WHERE commander_id = ? AND ship_id = ?');
     const markSold = database.prepare('UPDATE fleet_ships SET sold_at = ? WHERE commander_id = ? AND ship_id = ? AND sold_at IS NULL');
     // The game gives a sold ship's ID to the next ship bought. The old ship's record moves to an
     // archive ID (negative, so it never clashes with a game ID) and stays as sold or lost.
     const selectShipExists = database.prepare('SELECT 1 FROM fleet_ships WHERE commander_id = ? AND ship_id = ?');
+    const selectShipType = database.prepare('SELECT ship_type, sold_at FROM fleet_ships WHERE commander_id = ? AND ship_id = ?');
+    const markTookId = database.prepare('UPDATE fleet_ships SET took_id_after = ? WHERE commander_id = ? AND ship_id = ?');
     const selectLowestArchiveId = database.prepare('SELECT MIN(ship_id) AS id FROM fleet_ships WHERE commander_id = ? AND ship_id < 0');
     const archiveShip = database.prepare('UPDATE fleet_ships SET ship_id = ?, sold_at = COALESCE(sold_at, ?) WHERE commander_id = ? AND ship_id = ?');
+    /** @returns {number | null} the archive ID the ship's record moved to */
     const retireReusedShipId = (commanderId, shipId, timestamp) => {
-      if (!Number.isInteger(shipId) || !selectShipExists.get(commanderId, shipId)) return;
+      if (!Number.isInteger(shipId) || !selectShipExists.get(commanderId, shipId)) return null;
       const archiveId = Math.min(0, selectLowestArchiveId.get(commanderId)?.id ?? 0) - 1;
       archiveShip.run(archiveId, timestamp, commanderId, shipId);
+      return archiveId;
+    };
+
+    /*
+     * A fleet wiped and given back renumbered. Upgrading to Odyssey had a bug that did this: on the
+     * first Odyssey login the commander was in a free Sidewinder and the shipyard listed nothing;
+     * Frontier gave the ships back later, under new IDs. The ships lost are kept (as lost_in_reset)
+     * and, as each one turns up under an ID without being bought, its record moves to that ID.
+     */
+    const selectStoredShipCount = database.prepare(`
+      SELECT COUNT(*) AS count FROM fleet_ships WHERE commander_id = ? AND sold_at IS NULL AND ship_id >= 0 AND ship_id IS NOT ?
+    `);
+    const markFleetLost = database.prepare(`
+      UPDATE fleet_ships SET sold_at = ?, lost_in_reset = 1 WHERE commander_id = ? AND sold_at IS NULL AND ship_id >= 0 AND ship_id IS NOT ?
+    `);
+    const markLostInReset = database.prepare('UPDATE fleet_ships SET lost_in_reset = 1 WHERE commander_id = ? AND ship_id = ?');
+    const selectLostShips = database.prepare(`
+      SELECT ship_id, ship_name, stored_value FROM fleet_ships WHERE commander_id = ? AND lost_in_reset = 1 AND ship_type = ?
+    `);
+    const moveShipRecord = database.prepare(`
+      UPDATE fleet_ships SET ship_id = ?, sold_at = NULL, lost_in_reset = 0, renumbered_at = ? WHERE commander_id = ? AND ship_id = ?
+    `);
+    /**
+     * The lost ship given back under shipId, if there's one to match: the one of its type with its
+     * name, or the only one of its type, or the one of its type with its value.
+     * @returns {boolean} whether a lost ship's record moved to shipId
+     */
+    const restoreLostShip = (commanderId, shipId, type, { name, value }, timestamp) => {
+      const candidates = selectLostShips.all(commanderId, type);
+      const pickOnly = (matches) => (matches.length === 1 ? matches[0] : null);
+      const match = (name ? pickOnly(candidates.filter((candidate) => candidate.ship_name === name)) : null)
+        ?? pickOnly(candidates)
+        ?? (value ? pickOnly(candidates.filter((candidate) => candidate.stored_value === value)) : null);
+      if (!match) return false;
+      moveShipRecord.run(shipId, timestamp, commanderId, match.ship_id);
+      return true;
     };
     const markUnlistedSold = database.prepare(`
       UPDATE fleet_ships SET sold_at = ? WHERE commander_id = ? AND sold_at IS NULL
@@ -352,17 +400,51 @@ export default defineStatModule({
 
     return ({ commanderId, event, timestamp, data }, moduleState) => {
       if (trackDockingState(event, data, moduleState)) return;
-      const touchShip = (shipId, shipType = null) => {
-        if (Number.isInteger(shipId)) ensureShip.run(commanderId, shipId, shipType ? normalizeItem(shipType) : null, timestamp);
+      /**
+       * Makes sure there's a record for the ship. identity ({ name, value }, as far as the event says)
+       * matches a ship lost in a fleet wipe; isPurchase: the ship was just bought, so it isn't one.
+       */
+      const touchShip = (shipId, shipType = null, { identity = {}, isPurchase = false } = {}) => {
+        if (!Number.isInteger(shipId)) return;
+        const type = shipType ? normalizeItem(shipType) : null;
+        // A ship's type never changes, so another type under its ID is another ship: the ID was given
+        // out again without a purchase logged (a wiped fleet given back renumbered, say).
+        const known = type ? selectShipType.get(commanderId, shipId) : null;
+        const isAnotherShip = Boolean(known?.ship_type) && known.ship_type !== type;
+        if (isAnotherShip) retireReusedShipId(commanderId, shipId, timestamp);
+        const isNewHere = type && (!known || isAnotherShip);
+        if (isNewHere && !isPurchase && restoreLostShip(commanderId, shipId, type, identity, timestamp)) return;
+        ensureShip.run(commanderId, shipId, type, timestamp);
+        if (isAnotherShip) markTookId.run(known.sold_at ?? timestamp, commanderId, shipId);
       };
       // Boarding a ship marks it flown now, and the ship left behind as flown until now.
-      const becomeCurrent = (shipId, shipType) => {
+      const becomeCurrent = (shipId, shipType, { isBoardedHere = false } = {}) => {
         touchShip(shipId, shipType);
         if (!Number.isInteger(shipId)) return;
         const previousShipId = selectCurrentShip.get(commanderId)?.ship_id;
+        // In another ship without having swapped to it (or bought it): the journals don't say how.
+        // Normally that's play the journals here didn't see; in a fleet wipe, it's the free Sidewinder.
+        if (isBoardedHere) moduleState.set(UNEXPLAINED_BOARDING_STATE_KEY, null);
+        else if (Number.isInteger(previousShipId) && previousShipId !== shipId) moduleState.set(UNEXPLAINED_BOARDING_STATE_KEY, { shipId, at: timestamp });
         if (Number.isInteger(previousShipId) && previousShipId !== shipId) markFlown.run(timestamp, commanderId, previousShipId);
         markFlown.run(timestamp, commanderId, shipId);
         setCurrentShip.run(commanderId, shipId);
+      };
+      /**
+       * The fleet's been wiped: every stored ship is lost (until given back). If the commander was
+       * put in another ship without swapping to it, that's the free one handed out in the wipe, under
+       * the ID of a ship of theirs, so that ship's record is set aside as lost too.
+       */
+      const loseFleet = (currentShipId) => {
+        markFleetLost.run(timestamp, commanderId, currentShipId);
+        const boarding = moduleState.get(UNEXPLAINED_BOARDING_STATE_KEY);
+        if (!boarding || boarding.shipId !== currentShipId) return;
+        const shipType = selectShipType.get(commanderId, currentShipId)?.ship_type ?? null;
+        const archiveId = retireReusedShipId(commanderId, currentShipId, boarding.at);
+        if (archiveId !== null) markLostInReset.run(commanderId, archiveId);
+        ensureShip.run(commanderId, currentShipId, shipType, boarding.at);
+        markTookId.run(boarding.at, commanderId, currentShipId);
+        markFlown.run(timestamp, commanderId, currentShipId);
       };
       // A ship left at the station the commander is docked at.
       const storeHere = (shipId, shipType) => {
@@ -394,10 +476,14 @@ export default defineStatModule({
 
         case 'StoredShips': {
           const listedIds = [];
+          const currentShipId = selectCurrentShip.get(commanderId)?.ship_id ?? null;
+          // Nothing listed, though there were ships stored and none was sold: the fleet's been wiped.
+          const isListEmpty = (data.ShipsHere ?? []).length === 0 && (data.ShipsRemote ?? []).length === 0;
+          if (isListEmpty && selectStoredShipCount.get(commanderId, currentShipId).count > 0) loseFleet(currentShipId);
           const store = (ship, isHere) => {
             if (!Number.isInteger(ship.ShipID)) return;
             rememberName(ship.ShipType, ship.ShipType_Localised);
-            touchShip(ship.ShipID, ship.ShipType);
+            touchShip(ship.ShipID, ship.ShipType, { identity: { name: ship.Name?.trim() || null, value: ship.Value ?? null } });
             listedIds.push(ship.ShipID);
             updateStored.run(
               ship.Name?.trim() || null, ship.Value ?? null,
@@ -407,9 +493,10 @@ export default defineStatModule({
           };
           for (const ship of data.ShipsHere ?? []) store(ship, true);
           for (const ship of data.ShipsRemote ?? []) store(ship, false);
-          const currentShipId = selectCurrentShip.get(commanderId)?.ship_id;
           if (Number.isInteger(currentShipId)) listedIds.push(currentShipId);
           markUnlistedSold.run(timestamp, commanderId, JSON.stringify(listedIds));
+          // A wipe's empty listing comes straight after the login that put the commander in the free ship.
+          moduleState.set(UNEXPLAINED_BOARDING_STATE_KEY, null);
           return;
         }
 
@@ -417,14 +504,17 @@ export default defineStatModule({
           rememberName(data.ShipType, data.ShipType_Localised);
           if (Number.isInteger(data.SellShipID)) markSold.run(timestamp, commanderId, data.SellShipID);
           storeHere(data.StoreShipID, data.StoreOldShip);
-          becomeCurrent(data.ShipID, data.ShipType);
+          becomeCurrent(data.ShipID, data.ShipType, { isBoardedHere: true });
           return;
 
         case 'ShipyardNew':
           rememberName(data.ShipType, data.ShipType_Localised);
           // A brand-new ship: anything already recorded under its ID was an earlier ship, since sold.
           retireReusedShipId(commanderId, data.NewShipID, timestamp);
-          becomeCurrent(data.NewShipID, data.ShipType);
+          touchShip(data.NewShipID, data.ShipType, { isPurchase: true });
+          becomeCurrent(data.NewShipID, data.ShipType, { isBoardedHere: true });
+          // The only record of when a ship was bought: nothing later (StoredShips, Loadout) says.
+          if (Number.isInteger(data.NewShipID)) markPurchased.run(timestamp, commanderId, data.NewShipID);
           return;
 
         case 'ShipyardBuy':
@@ -724,6 +814,9 @@ export default defineStatModule({
             at: row.location_at,
           },
           firstSeenAt: row.first_seen_at,
+          purchasedAt: row.purchased_at,
+          tookIdAfter: row.took_id_after,
+          renumberedAt: row.renumbered_at,
           hasLoadout: modules !== null,
           engineeredCount: modules?.filter((module) => module.engineering).length ?? 0,
           preEngineeredCount: modules?.filter((module) => module.engineering?.isPreEngineered).length ?? 0,
@@ -731,6 +824,7 @@ export default defineStatModule({
           modules,
         };
       });
+      addPurchaseWindows(ships);
       const weapons = selectWeapons.all(commanderId).map((row) => ({
         weaponId: row.weapon_id,
         name: row.name ?? tidyName(row.item),
@@ -870,13 +964,65 @@ export function getFleetSummaries(database) {
   return summaries;
 }
 
-/** A ship's value: its loadout's (hull + modules) or the shipyard listing's, whichever is newer. */
+/**
+ * When a ship bought before the journals (or bought where they weren't kept) was bought, narrowed
+ * down from its ID: sets purchasedAfter and purchasedBefore on owned ships with no purchase date, and
+ * purchaseSortKey on every ship (purchase order, for sorting).
+ *
+ * A new ship's ID is one more than the highest ID in use (ships and SRVs share the numbers, so some
+ * are skipped), so a ship's ID only goes back to a sold one's when that was the highest. So of two
+ * ships owned now, the one with the lower ID was bought first. (From the journals: in about forty
+ * purchases IDs never went down and gaps were never filled; the two reused IDs were each the highest
+ * when sold. No ship that wasn't the highest has been seen sold and its ID then given out, so if a
+ * window ever contradicts a known date, none is given.) Sold ships are left out: a ship bought after
+ * one was sold can have a lower ID.
+ *
+ * A wiped fleet given back comes back renumbered, out of purchase order, so ships given back (their
+ * records carried over: see loseFleet) aren't placed by their ID. A ship that took over another's ID
+ * without being bought is only known to have got it between that ship's last listing and its own first.
+ */
+function addPurchaseWindows(ships) {
+  const ownedShips = ships
+    .filter((ship) => !ship.isSold && ship.shipId >= 0)
+    .sort((first, second) => first.shipId - second.shipId);
+  for (const ship of ownedShips) {
+    if (ship.purchasedAt) continue;
+    if (ship.tookIdAfter) {
+      ship.purchasedAfter = ship.tookIdAfter;
+      ship.purchasedBefore = ship.firstSeenAt;
+    } else if (ship.renumberedAt) {
+      ship.purchasedAfter = null;
+      ship.purchasedBefore = ship.firstSeenAt;
+    }
+  }
+  const numberedShips = ownedShips.filter((ship) => !ship.renumberedAt && !ship.tookIdAfter);
+  let latestEarlierPurchase = null;
+  for (const [index, ship] of numberedShips.entries()) {
+    if (ship.purchasedAt) {
+      latestEarlierPurchase = ship.purchasedAt;
+      continue;
+    }
+    const laterPurchases = numberedShips.slice(index + 1).map((laterShip) => laterShip.purchasedAt).filter(Boolean);
+    const before = [ship.firstSeenAt, ...laterPurchases].filter(Boolean).sort()[0] ?? null;
+    const isConsistent = !latestEarlierPurchase || !before || latestEarlierPurchase <= before;
+    ship.purchasedAfter = isConsistent ? latestEarlierPurchase : null;
+    ship.purchasedBefore = isConsistent ? before : null;
+  }
+  // Owned ships in ID order, each placed after the latest known purchase before it; sold ships by
+  // their own date (or when first seen). The ID breaks ties, keeping the order among undated ships.
+  for (const ship of ships) {
+    const time = ship.purchasedAt ?? (ship.isSold ? ship.firstSeenAt : ship.purchasedAfter) ?? '';
+    ship.purchaseSortKey = `${time}|${String(Math.max(ship.shipId, 0)).padStart(6, '0')}`;
+  }
+}
+
 /** The later of two ISO timestamps, either of which may be missing. */
 function latest(first, second) {
   if (!first || !second) return first ?? second ?? null;
   return first > second ? first : second;
 }
 
+/** A ship's value: its loadout's (hull + modules) or the shipyard listing's, whichever is newer. */
 function getShipValue(row) {
   const loadoutValue = row.hull_value !== null && row.hull_value !== undefined ? row.hull_value + (row.modules_value ?? 0) : null;
   if (loadoutValue === null) return row.stored_value ?? null;
@@ -954,6 +1100,8 @@ const PRE_ENGINEERED_STORED_STATE_KEY = 'preEngineeredStored';
 const FIGHTER_TYPES_STATE_KEY = 'fighterTypesByLoadout';
 // Vehicles by the ID the game gives each: { "36": { kind: "srv", type: "lander01" } }.
 const VEHICLES_BY_ID_STATE_KEY = 'vehiclesById';
+// The ship the commander was last put in without swapping to it or buying it: { shipId, at }, or null.
+const UNEXPLAINED_BOARDING_STATE_KEY = 'unexplainedBoarding';
 // The latest launch that didn't say what was launched: { id, loadout, isCrew }, or null.
 const UNKNOWN_LAUNCH_STATE_KEY = 'unknownLaunch';
 

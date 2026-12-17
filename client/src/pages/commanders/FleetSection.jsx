@@ -6,7 +6,7 @@ import SearchInput from '../../components/SearchInput.jsx';
 import { Badge, LoadingState, Section, StatCard, StatGrid } from '../../components/ui.jsx';
 import { useApi } from '../../hooks/use-api.js';
 import {
-  formatCredits, formatDateTime, formatNumber, formatRelativeTime, formatSystemName,
+  formatCredits, formatDate, formatDateTime, formatNumber, formatRelativeTime, formatSystemName,
 } from '../../format.js';
 import { fetchShipExport } from '../../ship-export.js';
 import ShipRouteButtons from './ShipRouteButtons.jsx';
@@ -118,6 +118,15 @@ export default function FleetSection({ commanderId, picker, focusRequest }) {
                     render: (ship) => (ship.lastFlownAt
                       ? <span title={formatDateTime(ship.lastFlownAt)}>{formatRelativeTime(ship.lastFlownAt)}</span>
                       : <span className="muted" title="Not flown since the journals began">—</span>),
+                  },
+                  {
+                    key: 'purchasedAt',
+                    label: 'Purchased',
+                    align: 'right',
+                    isHiddenByDefault: true,
+                    // Sorts in purchase order, with ships bought before the journals placed by their ID (see the server).
+                    sortValue: (ship) => ship.purchaseSortKey,
+                    render: renderPurchased,
                   },
                   {
                     key: 'route',
@@ -261,6 +270,20 @@ function renderShipLocation(ship) {
   const place = formatSystemName(starSystem) ?? stationName;
   const text = isInTransit ? `In transit to ${place ?? 'you'}` : place ?? '—';
   return stationName && starSystem ? <span title={`${isInTransit ? 'Going to' : 'At'} ${stationName}`}>{text}</span> : text;
+}
+
+/**
+ * When a ship was bought. The date's only logged at the time, so for a ship bought before the
+ * journals it's narrowed down from its ID instead, where that's possible.
+ */
+function renderPurchased(ship) {
+  if (ship.purchasedAt) return formatDateTime(ship.purchasedAt);
+  const note = 'Bought before the journals began (or where they weren’t kept). Ships are numbered in the order they’re bought, which narrows it down.';
+  const { purchasedAfter: after, purchasedBefore: before } = ship;
+  if (after && before) return <span className="muted" title={note}>{formatDate(after)} – {formatDate(before)}</span>;
+  if (before) return <span className="muted" title={note}>Before {formatDate(before)}</span>;
+  if (after) return <span className="muted" title={note}>After {formatDate(after)}</span>;
+  return <span className="muted" title="Bought before the journals began">—</span>;
 }
 
 // Core internals in the outfitting screen's order, with short codes for the slot column.
