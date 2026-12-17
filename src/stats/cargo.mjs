@@ -27,12 +27,15 @@ import { getCommodityDisplayName, getCommodityKey } from './commodity-names.mjs'
  */
 export const CARGO_EVENTS = [
   'LoadGame', 'Cargo', 'MarketBuy', 'MarketSell', 'MiningRefined', 'CollectCargo', 'EjectCargo', 'CargoTransfer',
-  'BuyDrones', 'SellDrones', 'LaunchDrone', 'CargoDepot', 'MissionCompleted',
+  'BuyDrones', 'SellDrones', 'LaunchDrone', 'Synthesis', 'CargoDepot', 'MissionCompleted',
   'EngineerContribution', 'TechnologyBroker', 'CarrierDepositFuel', 'ColonisationContribution', 'SearchAndRescue', 'PowerplayCollect', 'PowerplayDeliver',
   'LaunchSRV', 'DockSRV', 'SRVDestroyed', 'Embark', 'Disembark', 'Died',
 ];
 
 export const CARGO_FILE_NAME = 'Cargo.json';
+
+/** Limpets made by one "Limpet Basic" synthesis (the journal's Cargo totals rise by four). */
+const LIMPETS_PER_SYNTHESIS = 4;
 
 /**
  * @typedef {object} CargoItem
@@ -123,6 +126,12 @@ export function applyCargoEvent(cargo, { event, timestamp, data }, { isDocked, d
       return true;
     case 'LaunchDrone':
       ship.remove({ type: 'drones', count: 1 });
+      return true;
+    case 'Synthesis':
+      // Limpets are the only synthesis that goes in the hold: four of them. A nearly full hold
+      // takes fewer, which the next Cargo total shows (and Cargo.json corrects).
+      if (data.Name !== 'Limpet Basic') return false;
+      ship.add({ type: 'drones', name: 'Limpet', count: LIMPETS_PER_SYNTHESIS });
       return true;
 
     case 'CargoDepot': {

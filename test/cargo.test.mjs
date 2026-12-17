@@ -111,6 +111,32 @@ test('cargo: Cargo.json gives the exact list when it belongs to the latest Cargo
   }
 });
 
+test('cargo: limpets synthesised go in the hold', async () => {
+  const fixture = await createFixture();
+  try {
+    // As played: the last limpet launched, four synthesised, then launched again before the game's
+    // next Cargo (so the tally is what's shown, not Cargo.json).
+    fixture.writeJournal([
+      ...sessionStart(),
+      event('Cargo', { Vessel: 'Ship', Count: 1, Inventory: [{ Name: 'drones', Name_Localised: 'Limpet', Count: 1, Stolen: 0 }] }, T(1)),
+      event('LaunchDrone', { Type: 'Prospector' }, T(2)),
+      event('Cargo', { Vessel: 'Ship', Count: 0 }, T(2)),
+      event('Synthesis', { Name: 'Limpet Basic', Materials: [{ Name: 'iron', Count: 10 }, { Name: 'nickel', Count: 10 }] }, T(3)),
+      event('Cargo', { Vessel: 'Ship', Count: 4 }, T(3)),
+      // Other syntheses don't touch the hold.
+      event('Synthesis', { Name: 'Ammo Basic', Materials: [{ Name: 'sulphur', Count: 2 }] }, T(4)),
+      event('LaunchDrone', { Type: 'Collection' }, T(5)),
+      event('Shutdown', {}, T(6)),
+    ]);
+    await fixture.build();
+    const cargo = await getCargo(fixture);
+    assert.deepEqual(cargo.tonnes, { drones: 3 });
+    assert.equal(cargo.isExact, true, 'the tally added up to the Cargo total after the synthesis');
+  } finally {
+    await fixture.close();
+  }
+});
+
 test('cargo: the SRV has a hold of its own, emptied into the ship when it docks', async () => {
   const fixture = await createFixture();
   try {
