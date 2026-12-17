@@ -151,7 +151,13 @@ function MiningSessionPanel({ status, showCommander }) {
     metrics.push(
       { label: 'Prospected', value: formatNumber(session.prospects), detail: `${formatNumber(session.prospectors)} prospectors launched`, title: 'Prospector reports this session' },
       { label: 'Top material', value: topCommodity ? `${formatNumber(topCommodity.tonnes)} t` : '—', detail: topCommodity?.name ?? 'nothing refined yet' },
-      { label: 'Collectors', value: formatNumber(session.collectors), detail: hasRate ? `${formatNumber(Math.round(session.collectors / hours))} an hour` : 'launched' },
+      {
+        label: 'Collectors launched',
+        value: formatNumber(session.collectors),
+        detail: hasRate ? `${formatNumber(Math.round(session.collectors / hours))} an hour` : 'this session',
+        // How many are still out can't be shown: the journal doesn't say when a limpet expires or is lost.
+        title: 'Collector limpets launched this session (the journal doesn’t record when they expire)',
+      },
     );
   } else {
     metrics.push(
