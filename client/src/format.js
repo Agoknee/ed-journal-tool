@@ -4,6 +4,7 @@
 const integerFormatter = new Intl.NumberFormat();
 const decimalFormatter = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 const dateTimeFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+const dateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 
 export function formatNumber(value) {
   if (value === null || value === undefined || Number.isNaN(Number(value))) return '—';
@@ -33,6 +34,12 @@ export function formatDateTime(timestamp) {
   if (!timestamp) return '—';
   const parsedDate = new Date(timestamp);
   return Number.isNaN(parsedDate.getTime()) ? String(timestamp) : dateTimeFormatter.format(parsedDate);
+}
+
+export function formatDate(timestamp) {
+  if (!timestamp) return '—';
+  const parsedDate = new Date(timestamp);
+  return Number.isNaN(parsedDate.getTime()) ? String(timestamp) : dateFormatter.format(parsedDate);
 }
 
 /**
