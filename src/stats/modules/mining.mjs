@@ -36,10 +36,12 @@ import { getShownCargoByCommander } from './inventory.mjs';
  *   Launching it again on the same body within RESUME_WINDOW_S of docking it carries the session on
  *   (unloading into the ship).
  * - Sessions without mining activity aren't kept: rings are visited for other reasons.
- * - Going quiet for IDLE_GAP_S or more (no mining activity) counts as away: that time is left out
- *   of the session's active time (its rates) and of any core cycle it falls in, but what the session
- *   did before and after counts. A session cut short by the game closing without a Shutdown ends at
- *   its last activity.
+ * - A quiet gap (no mining activity) counts as session time up to IDLE_GAP_S; only the rest of it
+ *   is away, left out of the session's active time (its rates). The journal can't tell searching,
+ *   placing rigs or driving with a full hold from being away from the keyboard, so a long gap keeps
+ *   what real play rarely goes past, and there's no cliff (a slightly longer gap never counts less).
+ *   A core cycle with a gap past IDLE_GAP_S isn't counted, but what the session did before and after
+ *   counts. A session cut short by the game closing without a Shutdown ends at its last activity.
  *
  * The core cycle of a rock: from the end of the previous rock (its last core tonne) or dropping into
  * the ring, until the crack. "Finding" is up to the prospector report that found the motherlode,
@@ -56,7 +58,11 @@ import { getShownCargoByCommander } from './inventory.mjs';
  * sales don't say whether cargo was mined. For a period, it's the rise between the last snapshot
  * before the period and the last one in it.
  */
+// Searching for a core by eye can go 20 minutes or more without a prospector, and placing the
+// Rhino's rigs took 13-29; of the user's quiet gaps past 30 minutes, most ran to an hour or more.
 export const IDLE_GAP_S = 30 * 60;
+/** The part of a quiet gap that counts as away. */
+const awaySeconds = (gapSeconds) => Math.max(0, Math.round(gapSeconds - IDLE_GAP_S));
 export const RESUME_WINDOW_S = 10 * 60;
 export const ROCK_PAUSE_S = 5 * 60;
 // A rock's fragments refine about every 10 seconds while they're coming in (95% within 34 s).
@@ -84,7 +90,7 @@ export default defineStatModule({
   name: 'mining',
   title: 'Mining',
   description: 'Mining sessions, cracked cores, tonnes by method and commodity, lost cargo and mining profits.',
-  version: 2,
+  version: 4,
   dependsOn: ['inventory'],
   events: [
     'LoadGame', 'Loadout', 'Location', 'FSDJump', 'CarrierJump', 'SupercruiseEntry', 'SupercruiseExit', 'Docked', 'Died',
@@ -108,7 +114,7 @@ export default defineStatModule({
       ended_at          TEXT,               -- NULL while under way (or the journal ends mid-session)
       last_activity_at  TEXT NOT NULL,
       end_reason        TEXT,               -- supercruise | jump | docked | died | quit | crash | srv_docked | srv_lost
-      idle_seconds      INTEGER NOT NULL DEFAULT 0,  -- gaps of IDLE_GAP_S or more without mining activity
+      idle_seconds      INTEGER NOT NULL DEFAULT 0,  -- away: each quiet gap's time past IDLE_GAP_S
       star_system       TEXT,
       body              TEXT,               -- the ring, or the body the Rhino drove on
       ship_type         TEXT,               -- mev_rhino for a surface session
@@ -306,8 +312,8 @@ export default defineStatModule({
           session.id = Number(lastInsertRowid);
         }
         const gap = secondsBetween(session.lastActivityAt, timestamp);
-        if (gap >= IDLE_GAP_S) {
-          session.idleSeconds += Math.round(gap);
+        if (gap > IDLE_GAP_S) {
+          session.idleSeconds += awaySeconds(gap);
           session.isSearchIdle = true;
         }
         if (gap > 0) session.lastActivityAt = timestamp;
@@ -335,7 +341,7 @@ export default defineStatModule({
         // The game closed without saying so: the session ended at its last activity.
         const endTime = reason === 'crash' ? session.lastActivityAt : endedAt;
         const trailingGap = secondsBetween(session.lastActivityAt, endTime);
-        const idleSeconds = session.idleSeconds + (trailingGap >= IDLE_GAP_S ? Math.round(trailingGap) : 0);
+        const idleSeconds = session.idleSeconds + awaySeconds(trailingGap);
         closeSessionRow.run(endTime, reason, idleSeconds, session.id);
         if (session.tonnes > 0) moduleState.set(LAST_SESSION_STATE_KEY, session.id);
       };
@@ -884,6 +890,8 @@ export default defineStatModule({
           limpets: isSurface ? null : limpets,
           // The live fuel comes from Status.json (GET /api/ship-status); this is the tank it's out of.
           srvFuelCapacity: isSurface ? RHINO_FUEL_CAPACITY : null,
+          // How much of the quiet gap under way counts, so the live clock stops there.
+          idleGapSeconds: IDLE_GAP_S,
           lastProspect: isProspectOfLastRock ? null : lastProspect,
         };
       });

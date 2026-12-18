@@ -159,7 +159,10 @@ test('mining: time away is left out of a session’s time and of the core cycle 
     leave(T(2, 30)),
   ], async (get) => {
     const [session] = (await get('/sessions')).rows;
-    assert.ok(session.active_seconds < 30 * 60, `the hour away isn’t counted (${session.active_seconds}s)`);
+    // 90 minutes in all; the gap from the last tonne (1:03:10) to 2:10 counts 30 of its minutes.
+    const gap = 66 * 60 + 50;
+    assert.equal(session.idle_seconds, gap - 30 * 60, 'only the part of the gap past 30 minutes is away');
+    assert.equal(session.active_seconds, 90 * 60 - (gap - 30 * 60));
     const cores = (await get('/cores?sort=cracked_at&order=asc')).rows;
     assert.equal(cores[1].cycle_seconds, null, 'the hour away was in its cycle');
     assert.equal(cores[2].cycle_seconds, 22 * 60 - (13 * 60 + 10), 'what came after still counts');

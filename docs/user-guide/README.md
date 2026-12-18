@@ -1135,7 +1135,7 @@ A **session** starts when you drop into a ring (or log in at one, or start minin
 - **Moving within a ring:** drop back into the same ring within 10 minutes and it's the same session.
 - **Unloading the Rhino:** launch it again on the same body within 10 minutes of docking it and it's the same session.
 - **Only mining is kept:** a ring visit without prospecting, cracking, or refining isn't listed, and isn't shown as the current session while you're there.
-- **Time away:** 30 minutes or more without mining activity (prospecting, cracking, refining, or launching a prospector or collector) counts as away. It's left out of the session's time and rates, and the core cycle it falls in isn't counted. What you mined before and after still counts.
+- **Time away:** a quiet stretch without mining activity (prospecting, cracking, refining, or launching a prospector or collector) counts as session time for up to 30 minutes. Anything beyond that counts as away: it's left out of the session's time and rates, and the core cycle it falls in isn't counted. So a 2-hour break adds 30 minutes, not 2 hours, and the panel's clock stops after 30 quiet minutes. What you mined before and after still counts. The journal can't tell searching for a core by eye, placing rigs, or driving with a full hold from being away from the keyboard, so 30 minutes covers real play without counting long breaks.
 
 Only what you refine yourself counts. Cargo bought (from a carrier, say) and handed in for a mining mission isn't mining; the missions themselves are under [Missions → Mining & Cargo](#mining--cargo).
 

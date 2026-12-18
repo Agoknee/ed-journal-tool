@@ -24,7 +24,7 @@ const END_REASONS = {
   supercruise: 'Supercruise', jump: 'Jumped', docked: 'Docked', died: 'Died', quit: 'Quit', crash: 'Game closed',
   srv_docked: 'SRV docked', srv_lost: 'SRV lost',
 };
-const CYCLE_NOTE = 'From the last rock’s last fragment (or dropping into the ring) until the next crack, leaving out time away (30 minutes or more without mining). Cores without a known start (cracked first after logging in inside the ring) aren’t counted.';
+const CYCLE_NOTE = 'From the last rock’s last fragment (or dropping into the ring) until the next crack, and not counted when it had more than 30 minutes without mining (time away). Cores without a known start (cracked first after logging in inside the ring) aren’t counted.';
 const LOST_NOTE = 'Mined cargo that was never sold: destroyed with the ship or SRV, or ejected (meeting a pirate’s demand included). Ejected cargo only counts up to the mined tonnes of it aboard.';
 // Fewer limpets than this left warns.
 const LOW_LIMPETS = 5;
@@ -98,10 +98,12 @@ function CurrentSessionSection({ statuses, shipStatusByCommander, showCommander 
  */
 function MiningSessionPanel({ status, shipStatus, showCommander }) {
   const now = useNow(1000);
-  const { session, rock, cores, hold, limpets, lastProspect, topCommodity, usualCycleSeconds, srvFuelCapacity } = status;
+  const { session, rock, cores, hold, limpets, lastProspect, topCommodity, usualCycleSeconds, srvFuelCapacity, idleGapSeconds } = status;
   const isActive = session.isActive;
   const endMs = isActive ? now : Date.parse(session.ended_at);
-  const sessionSeconds = Math.max(0, (endMs - Date.parse(session.started_at)) / 1000 - session.idle_seconds);
+  // While mining, the quiet gap under way counts only up to the server's limit, as it will once it ends.
+  const currentAwaySeconds = isActive && idleGapSeconds ? Math.max(0, (now - Date.parse(session.last_activity_at)) / 1000 - idleGapSeconds) : 0;
+  const sessionSeconds = Math.max(0, (endMs - Date.parse(session.started_at)) / 1000 - session.idle_seconds - currentAwaySeconds);
   const hours = sessionSeconds / 3600;
   const hasRate = sessionSeconds >= 60;
   const tonnesPerHour = hasRate ? session.tonnes / hours : null;
