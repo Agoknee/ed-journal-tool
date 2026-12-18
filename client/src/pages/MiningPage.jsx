@@ -130,8 +130,9 @@ function MiningSessionPanel({ status, shipStatus, showCommander }) {
 
   const alerts = [];
   if (isActive && isHoldFull) alerts.push({ tone: 'danger', text: isSurface ? 'The Rhino’s hold is full, so nothing more will refine.' : 'Your cargo hold is full, so fragments won’t refine.' });
-  // Only an alert: the game logs the Rhino's hull at some levels, not as it changes.
-  if (isActive && srvHull && srvHull.health < LOW_SRV_HULL) alerts.push({ tone: 'danger', text: `The Rhino’s hull is down to ${Math.round(srvHull.health * 100)}%: losing it loses its cargo.` });
+  // Only an alert, and without the logged figure: the game logs the Rhino's hull at some levels, not
+  // as it changes, so it may well be lower by now.
+  if (isActive && srvHull && srvHull.health < LOW_SRV_HULL) alerts.push({ tone: 'danger', text: `The Rhino’s hull is below ${Math.round(LOW_SRV_HULL * 100)}%.` });
   if (srvFuelTone) alerts.push({ tone: srvFuelTone, text: `The Rhino is down to ${Math.round(srvFuelShare * 100)}% fuel.` });
   if (isActive && limpets === 0) alerts.push({ tone: 'danger', text: 'You’re out of limpets.' });
   else if (isActive && limpetTone === 'warning') alerts.push({ tone: 'warning', text: `Only ${limpets} ${limpets === 1 ? 'limpet' : 'limpets'} left.` });
