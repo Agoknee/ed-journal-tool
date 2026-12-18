@@ -210,6 +210,50 @@ test('mining: surface mining in the Rhino, and its cargo lost with the SRV after
   });
 });
 
+test('mining: the Rhino’s hull as last logged on this drive, not the ship’s or fighter’s', async () => {
+  const launchRhino = (at) => event('LaunchSRV', { SRVType: 'mev_rhino', SRVType_Localised: 'SRV Rhino', ID: 1, PlayerControlled: true }, at);
+  await withMining([
+    event('HullDamage', { Health: 0.5, PlayerPilot: true, Fighter: false }, T(0, 50)),
+    event('Touchdown', { Body: 'Col 285 7 a', StarSystem: 'Col 285' }, T(1)),
+    launchRhino(T(1, 1)),
+    refine(T(1, 5), 'Alexandrite'),
+    event('HullDamage', { Health: 0.21, PlayerPilot: true }, T(1, 6)),
+    event('HullDamage', { Health: 0.4, PlayerPilot: false }, T(1, 7)),
+  ], async (get, fixture) => {
+    let [status] = (await get('/status')).commanders;
+    assert.equal(status.srvHull.health, 0.21);
+
+    // Docked and out again: a new drive, nothing logged yet.
+    fixture.writeJournal([
+      ...sessionStart({ ship: 'mev_rhino', shipId: 1, at: T(2) }),
+      event('DockSRV', { SRVType: 'mev_rhino', ID: 1 }, T(2, 1)),
+      launchRhino(T(2, 3)),
+    ]);
+    await fixture.build();
+    [status] = (await get('/status')).commanders;
+    assert.equal(status.srvHull, null);
+  });
+});
+
+test('mining: the Rhino’s session shows from its launch, and a drive without mining isn’t kept', async () => {
+  const launchRhino = (at) => event('LaunchSRV', { SRVType: 'mev_rhino', SRVType_Localised: 'SRV Rhino', ID: 1, PlayerControlled: true }, at);
+  await withMining([
+    event('Touchdown', { Body: 'Col 285 7 a', StarSystem: 'Col 285' }, T(1)),
+    launchRhino(T(1, 1)),
+  ], async (get, fixture) => {
+    fixture.database.exec('UPDATE journal_files SET is_active = 1');
+    const [status] = (await get('/status')).commanders;
+    assert.deepEqual([status.session.kind, status.session.is_open, status.session.started_at], ['surface', true, T(1, 1)], 'placing rigs, nothing refined yet');
+
+    fixture.writeJournal([
+      ...sessionStart({ ship: 'mev_rhino', shipId: 1, at: T(2) }),
+      event('DockSRV', { SRVType: 'mev_rhino', ID: 1 }, T(2, 30)),
+    ]);
+    await fixture.build();
+    assert.equal((await get('/sessions')).total, 0, 'docked without refining anything');
+  });
+});
+
 test('mining: launching the Rhino again soon after docking it carries the session on', async () => {
   const launchRhino = (at) => event('LaunchSRV', { SRVType: 'mev_rhino', SRVType_Localised: 'SRV Rhino', ID: 1, PlayerControlled: true }, at);
   const dockRhino = (at) => event('DockSRV', { SRVType: 'mev_rhino', ID: 1 }, at);
@@ -233,6 +277,44 @@ test('mining: launching the Rhino again soon after docking it carries the sessio
       [T(1, 1), 2, 'srv_docked'],
       [T(2, 0), 1, null],
     ]);
+  });
+});
+
+test('mining: logging back in soon after quitting carries the session on, with time away as usual', async () => {
+  const quit = (at) => event('Music', { MusicTrack: 'MainMenu' }, at);
+  await withMining([
+    event('Touchdown', { Body: 'Col 285 7 a', StarSystem: 'Col 285' }, T(1)),
+    event('LaunchSRV', { SRVType: 'mev_rhino', SRVType_Localised: 'SRV Rhino', ID: 1, PlayerControlled: true }, T(1, 1)),
+    refine(T(1, 5), 'Alexandrite'),
+    // 35 quiet minutes, then a relog.
+    quit(T(1, 40)),
+  ], async (get, fixture) => {
+    fixture.writeJournal([...sessionStart({ ship: 'mev_rhino', shipId: 1, at: T(1, 45) }), refine(T(1, 50), 'Alexandrite'), quit(T(1, 55))]);
+    // Too long away: a new session.
+    fixture.writeJournal([...sessionStart({ ship: 'mev_rhino', shipId: 1, at: T(2, 10) }), refine(T(2, 12), 'Alexandrite')]);
+    // Logged back in at a ring, within ten minutes of quitting there.
+    fixture.writeJournal([
+      ...sessionStart({ at: T(3) }),
+      dropIntoRing(T(3, 1)),
+      refine(T(3, 2), 'Painite'),
+      quit(T(3, 5)),
+    ]);
+    fixture.writeJournal([
+      ...sessionStart({ at: T(3, 8) }),
+      event('Location', { StarSystem: 'Peng', Body: RING, BodyType: 'PlanetaryRing' }, T(3, 8)),
+      refine(T(3, 10), 'Painite'),
+    ]);
+    await fixture.build();
+    const { rows } = await get('/sessions');
+    const byStart = [...rows].sort((first, second) => first.started_at.localeCompare(second.started_at));
+    assert.deepEqual(byStart.map((session) => [session.kind, session.started_at, session.tonnes, session.end_reason]), [
+      ['surface', T(1, 1), 2, 'quit'],
+      // The game closed without a quit to the menu.
+      ['surface', T(2, 10), 1, 'crash'],
+      ['ring', T(3, 1), 2, null],
+    ]);
+    // The 45-minute quiet gap across the relog counts 30 minutes; the rest is away.
+    assert.equal(byStart[0].idle_seconds, 15 * 60);
   });
 });
 

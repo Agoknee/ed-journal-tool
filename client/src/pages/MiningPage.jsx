@@ -30,6 +30,9 @@ const LOST_NOTE = 'Mined cargo that was never sold: destroyed with the ship or S
 const LOW_LIMPETS = 5;
 // Less of the Rhino's tank than this left warns, and under half of it is an alarm.
 const LOW_SRV_FUEL_SHARE = 0.25;
+// The Rhino's hull below this warns. The game logs it in steps of about a fifth (79%, 59%, 39%
+// seen), so this catches the last step before it's lost, not a figure somewhere between.
+const LOW_SRV_HULL = 0.2;
 
 export default function MiningPage({ commanderFilter }) {
   const { filters, updateFilter, queryParams } = useListFilters();
@@ -98,7 +101,7 @@ function CurrentSessionSection({ statuses, shipStatusByCommander, showCommander 
  */
 function MiningSessionPanel({ status, shipStatus, showCommander }) {
   const now = useNow(1000);
-  const { session, rock, cores, hold, limpets, lastProspect, topCommodity, usualCycleSeconds, srvFuelCapacity, idleGapSeconds } = status;
+  const { session, rock, cores, hold, limpets, lastProspect, topCommodity, usualCycleSeconds, srvFuelCapacity, idleGapSeconds, srvHull } = status;
   const isActive = session.isActive;
   const endMs = isActive ? now : Date.parse(session.ended_at);
   // While mining, the quiet gap under way counts only up to the server's limit, as it will once it ends.
@@ -127,6 +130,8 @@ function MiningSessionPanel({ status, shipStatus, showCommander }) {
 
   const alerts = [];
   if (isActive && isHoldFull) alerts.push({ tone: 'danger', text: isSurface ? 'The Rhino’s hold is full, so nothing more will refine.' : 'Your cargo hold is full, so fragments won’t refine.' });
+  // Only an alert: the game logs the Rhino's hull at some levels, not as it changes.
+  if (isActive && srvHull && srvHull.health < LOW_SRV_HULL) alerts.push({ tone: 'danger', text: `The Rhino’s hull is down to ${Math.round(srvHull.health * 100)}%: losing it loses its cargo.` });
   if (srvFuelTone) alerts.push({ tone: srvFuelTone, text: `The Rhino is down to ${Math.round(srvFuelShare * 100)}% fuel.` });
   if (isActive && limpets === 0) alerts.push({ tone: 'danger', text: 'You’re out of limpets.' });
   else if (isActive && limpetTone === 'warning') alerts.push({ tone: 'warning', text: `Only ${limpets} ${limpets === 1 ? 'limpet' : 'limpets'} left.` });

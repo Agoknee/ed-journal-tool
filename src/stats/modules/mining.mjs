@@ -34,8 +34,12 @@ import { getShownCargoByCommander } from './inventory.mjs';
  *   another spot in the ring).
  * - A surface session runs from launching the Rhino (or logging in in it) until it docks or is lost.
  *   Launching it again on the same body within RESUME_WINDOW_S of docking it carries the session on
- *   (unloading into the ship).
- * - Sessions without mining activity aren't kept: rings are visited for other reasons.
+ *   (unloading into the ship). Either carries on after a relog too: logging back in, in the same
+ *   ring or the Rhino on the same body, within RESUME_WINDOW_S of quitting (or of the last activity
+ *   before the game closed without saying so).
+ * - Sessions without mining activity aren't kept: rings are visited for other reasons. A ring
+ *   session only shows (live or listed) from its first mining activity; a Rhino drive from its
+ *   launch, as only the Rhino mines, but it's still dropped at its end if nothing was refined.
  * - A quiet gap (no mining activity) counts as session time up to IDLE_GAP_S; only the rest of it
  *   is away, left out of the session's active time (its rates). The journal can't tell searching,
  *   placing rigs or driving with a full hold from being away from the keyboard, so a long gap keeps
@@ -64,6 +68,8 @@ export const IDLE_GAP_S = 30 * 60;
 /** The part of a quiet gap that counts as away. */
 const awaySeconds = (gapSeconds) => Math.max(0, Math.round(gapSeconds - IDLE_GAP_S));
 export const RESUME_WINDOW_S = 10 * 60;
+// Session ends that can carry on within RESUME_WINDOW_S (a relog is a quit or a crash, then a login).
+const RESUMABLE_END_REASONS = new Set(['supercruise', 'srv_docked', 'quit', 'crash']);
 export const ROCK_PAUSE_S = 5 * 60;
 // A rock's fragments refine about every 10 seconds while they're coming in (95% within 34 s).
 export const PROSPECT_PAUSE_S = 2 * 60;
@@ -90,12 +96,12 @@ export default defineStatModule({
   name: 'mining',
   title: 'Mining',
   description: 'Mining sessions, cracked cores, tonnes by method and commodity, lost cargo and mining profits.',
-  version: 4,
+  version: 7,
   dependsOn: ['inventory'],
   events: [
     'LoadGame', 'Loadout', 'Location', 'FSDJump', 'CarrierJump', 'SupercruiseEntry', 'SupercruiseExit', 'Docked', 'Died',
     'Shutdown', 'Music', 'Touchdown', 'ApproachBody', 'ProspectedAsteroid', 'AsteroidCracked', 'MiningRefined', 'LaunchDrone',
-    'LaunchSRV', 'DockSRV', 'SRVDestroyed', 'Cargo', 'MarketSell', 'EjectCargo', 'CargoTransfer', 'MissionCompleted', 'Statistics',
+    'LaunchSRV', 'DockSRV', 'SRVDestroyed', 'HullDamage', 'Cargo', 'MarketSell', 'EjectCargo', 'CargoTransfer', 'MissionCompleted', 'Statistics',
   ],
   ownedObjects: [
     { type: 'table', name: 'mining_sessions' },
@@ -198,7 +204,10 @@ export default defineStatModule({
       last_prospect   TEXT,                 -- JSON: the latest prospector report
       -- A session that can still carry on (left its ring, or the Rhino docked), and until when.
       paused_session_id INTEGER,
-      paused_until    TEXT
+      paused_until    TEXT,
+      -- The Rhino's hull as last logged on this drive (HullDamage, only at some levels), and when.
+      srv_hull        REAL,
+      srv_hull_at     TEXT
     );
   `,
 
@@ -245,6 +254,10 @@ export default defineStatModule({
       INSERT INTO mining_status (commander_id, last_prospect) VALUES (?, ?)
       ON CONFLICT (commander_id) DO UPDATE SET last_prospect = excluded.last_prospect
     `);
+    const upsertSrvHull = database.prepare(`
+      INSERT INTO mining_status (commander_id, srv_hull, srv_hull_at) VALUES (?, ?, ?)
+      ON CONFLICT (commander_id) DO UPDATE SET srv_hull = excluded.srv_hull, srv_hull_at = excluded.srv_hull_at
+    `);
     const upsertPaused = database.prepare(`
       INSERT INTO mining_status (commander_id, paused_session_id, paused_until) VALUES (?, ?, ?)
       ON CONFLICT (commander_id) DO UPDATE SET paused_session_id = excluded.paused_session_id, paused_until = excluded.paused_until
@@ -265,6 +278,20 @@ export default defineStatModule({
         if (sessionId === null && !previous?.session) return;
         const until = sessionId === null ? null : new Date(Date.parse(lastPlace.leftAt) + RESUME_WINDOW_S * 1000).toISOString().replace('.000Z', 'Z');
         upsertPaused.run(commanderId, sessionId, until);
+      };
+      /**
+       * Carries on the session left at this place within RESUME_WINDOW_S, if there is one (its row
+       * reopened). The time between counts as a quiet gap, like any other, at the next activity.
+       */
+      const resumeSession = ({ kind, system, body }) => {
+        const lastPlace = moduleState.get(LAST_PLACE_STATE_KEY);
+        setLastPlace(null);
+        const session = lastPlace?.session;
+        if (!session || session.kind !== kind || lastPlace.system !== system || lastPlace.body !== body
+          || secondsBetween(lastPlace.leftAt, timestamp) > RESUME_WINDOW_S || !sessionExists.get(session.id)) return false;
+        reopenSessionRow.run(session.id);
+        moduleState.set(SESSION_STATE_KEY, session);
+        return true;
       };
       const saveSession = (session) => {
         moduleState.set(SESSION_STATE_KEY, session);
@@ -310,6 +337,9 @@ export default defineStatModule({
           const { lastInsertRowid } = insertSession.run(commanderId, session.kind, session.startedAt, session.lastActivityAt,
             session.system, session.body, session.shipType ?? null, session.shipName ?? null);
           session.id = Number(lastInsertRowid);
+          // The state holds a copy: without this, a session begun and marked straight away (a Rhino
+          // launch) would lose its row id, and its row would never be closed or dropped.
+          moduleState.set(SESSION_STATE_KEY, session);
         }
         const gap = secondsBetween(session.lastActivityAt, timestamp);
         if (gap > IDLE_GAP_S) {
@@ -320,16 +350,21 @@ export default defineStatModule({
       };
 
       const endSession = (endedAt, reason) => {
-        if (reason !== 'supercruise' && reason !== 'srv_docked') setLastPlace(null);
+        // Ends that can carry on keep the last place (a login with no session open mustn't clear a quit's).
+        if (!RESUMABLE_END_REASONS.has(reason)) setLastPlace(null);
         const session = getSession();
         if (!session) return;
         if (session.rock) saveRock(session.rock);
         moduleState.set(SESSION_STATE_KEY, null);
         const hasActivity = session.tonnes > 0 || session.cores > 0 || session.prospects > 0;
-        // Somewhere it can carry on from: leaving a ring, or docking the Rhino (to unload, say).
-        if ((reason === 'supercruise' && session.kind === 'ring') || (reason === 'srv_docked' && session.kind === 'surface')) {
+        // The game closed without saying so: the session ended at its last activity.
+        const endTime = reason === 'crash' ? session.lastActivityAt : endedAt;
+        // Somewhere it can carry on from: leaving a ring, docking the Rhino (to unload, say), or
+        // quitting (a relog).
+        if ((reason === 'supercruise' && session.kind === 'ring') || (reason === 'srv_docked' && session.kind === 'surface')
+          || reason === 'quit' || reason === 'crash') {
           setLastPlace({
-            system: session.system, body: session.body, leftAt: endedAt,
+            system: session.system, body: session.body, leftAt: endTime,
             session: hasActivity ? { ...session, rock: null, motherlode: null } : null,
           });
         }
@@ -338,8 +373,6 @@ export default defineStatModule({
           if (session.id !== null) deleteSession.run(session.id);
           return;
         }
-        // The game closed without saying so: the session ended at its last activity.
-        const endTime = reason === 'crash' ? session.lastActivityAt : endedAt;
         const trailingGap = secondsBetween(session.lastActivityAt, endTime);
         const idleSeconds = session.idleSeconds + awaySeconds(trailingGap);
         closeSessionRow.run(endTime, reason, idleSeconds, session.id);
@@ -380,7 +413,14 @@ export default defineStatModule({
           const shipType = normalizeItem(data.Ship);
           moduleState.set(IN_RHINO_STATE_KEY, shipType === RHINO);
           if (isOwnShip(data.Ship, data.ShipID)) moduleState.set(SHIP_STATE_KEY, { type: shipType, name: data.ShipName ?? null });
-          if (shipType === RHINO) beginSession({ kind: 'surface', isStartKnown: false, body: place().body ?? null });
+          // In the Rhino: a relog carries the drive on; otherwise listed (and on the live panel)
+          // straight away, as a launch is. In a ring, Location (next) carries it on.
+          if (shipType === RHINO) {
+            const body = place().body ?? null;
+            if (!resumeSession({ kind: 'surface', system: place().system ?? null, body })) {
+              markActivity(beginSession({ kind: 'surface', isStartKnown: false, body }));
+            }
+          }
           return;
         }
 
@@ -393,7 +433,13 @@ export default defineStatModule({
 
         case 'Location':
           setPlace({ system: data.StarSystem ?? place().system ?? null, body: data.Body ?? null });
-          if (data.BodyType === 'PlanetaryRing' && !getSession() && !isInRhino()) beginSession({ kind: 'ring', isStartKnown: false, body: data.Body ?? null });
+          if (getSession() || isInRhino()) return;
+          if (data.BodyType !== 'PlanetaryRing') {
+            // Logged in somewhere else: nothing to carry on (nor to show as paused).
+            setLastPlace(null);
+          } else if (!resumeSession({ kind: 'ring', system: place().system ?? null, body: data.Body ?? null })) {
+            beginSession({ kind: 'ring', isStartKnown: false, body: data.Body ?? null });
+          }
           return;
 
         case 'Touchdown':
@@ -405,15 +451,8 @@ export default defineStatModule({
           setPlace({ system: data.StarSystem ?? place().system ?? null, body: data.Body ?? null });
           endSession(timestamp, 'supercruise');
           if (data.BodyType !== 'PlanetaryRing') return;
-          const lastPlace = moduleState.get(LAST_PLACE_STATE_KEY);
-          setLastPlace(null);
-          const isBack = lastPlace?.session && lastPlace.body === data.Body && lastPlace.system === data.StarSystem
-            && secondsBetween(lastPlace.leftAt, timestamp) <= RESUME_WINDOW_S && sessionExists.get(lastPlace.session.id);
-          if (isBack) {
-            // Moving to another spot in the same ring: the session carries on.
-            reopenSessionRow.run(lastPlace.session.id);
-            moduleState.set(SESSION_STATE_KEY, lastPlace.session);
-          } else {
+          // Moving to another spot in the same ring: the session carries on.
+          if (!resumeSession({ kind: 'ring', system: place().system ?? null, body: data.Body ?? null })) {
             beginSession({ kind: 'ring', isStartKnown: true, body: data.Body ?? null });
           }
           return;
@@ -427,17 +466,15 @@ export default defineStatModule({
           if (normalizeItem(data.SRVType) !== RHINO) return;
           endSession(timestamp, 'supercruise');
           moduleState.set(IN_RHINO_STATE_KEY, true);
-          const lastPlace = moduleState.get(LAST_PLACE_STATE_KEY);
-          setLastPlace(null);
+          // A new drive: docking the Rhino repairs it (checked in game; no event says so).
+          upsertSrvHull.run(commanderId, null, null);
           const body = place().body ?? null;
-          const isBack = lastPlace?.session?.kind === 'surface' && lastPlace.body === body && lastPlace.system === (place().system ?? null)
-            && secondsBetween(lastPlace.leftAt, timestamp) <= RESUME_WINDOW_S && sessionExists.get(lastPlace.session.id);
-          if (isBack) {
-            // Back out after docking the Rhino on the same body (to unload, say): the session carries on.
-            reopenSessionRow.run(lastPlace.session.id);
-            moduleState.set(SESSION_STATE_KEY, lastPlace.session);
-          } else {
-            beginSession({ kind: 'surface', isStartKnown: true, body });
+          // Back out after docking the Rhino on the same body (to unload, say): the session carries on.
+          if (!resumeSession({ kind: 'surface', system: place().system ?? null, body })) {
+            // Only the Rhino mines, so launching it is mining: on the live panel from now (its fuel
+            // and hull matter while placing rigs, before the first tonne). Dropped at its end if
+            // nothing was refined.
+            markActivity(beginSession({ kind: 'surface', isStartKnown: true, body }));
           }
           return;
         }
@@ -452,6 +489,11 @@ export default defineStatModule({
           moduleState.set(MINED_STATE_KEY, holds);
           return;
         }
+
+        case 'HullDamage':
+          // The Rhino's own hull: logged while driving it, by the player (not a fighter or the ship).
+          if (isInRhino() && data.PlayerPilot !== false && !data.Fighter && Number.isFinite(data.Health)) upsertSrvHull.run(commanderId, data.Health, timestamp);
+          return;
 
         case 'SRVDestroyed':
           loseAll(['srv']);
@@ -839,13 +881,16 @@ export default defineStatModule({
     // GET /api/stats/mining/status?commander=
     // Each commander's current or latest mining session, for the live panel: its figures, the rock
     // being collected, the hold and limpets, and the latest prospector report. session.pausedUntil
-    // is set while a session that left its ring or docked the Rhino can still carry on.
+    // is set while a session that left its ring, docked the Rhino or quit to the menu can still carry
+    // on, and the game is running (after a Shutdown the journal isn't active, so a relog that restarts
+    // the game shows nothing until the login, though it still carries the session on).
     router.get('/status', async (request, response) => {
       const commanderId = getCommanderIdFilter(request.query);
       const latestSessions = database.prepare(`
         SELECT ${sessionColumns},
           EXISTS (SELECT 1 FROM journal_files WHERE journal_files.commander_id = mining_sessions.commander_id AND journal_files.is_active = 1) AS is_journal_active,
-          mining_status.cargo_capacity, mining_status.last_prospect, mining_status.paused_session_id, mining_status.paused_until
+          mining_status.cargo_capacity, mining_status.last_prospect, mining_status.paused_session_id, mining_status.paused_until,
+          mining_status.srv_hull, mining_status.srv_hull_at
         FROM mining_sessions JOIN commanders ON commanders.id = mining_sessions.commander_id
         LEFT JOIN mining_status ON mining_status.commander_id = mining_sessions.commander_id
         WHERE mining_sessions.id IN (SELECT MAX(id) FROM mining_sessions GROUP BY commander_id) AND (? IS NULL OR mining_sessions.commander_id = ?)
@@ -892,6 +937,9 @@ export default defineStatModule({
           srvFuelCapacity: isSurface ? RHINO_FUEL_CAPACITY : null,
           // How much of the quiet gap under way counts, so the live clock stops there.
           idleGapSeconds: IDLE_GAP_S,
+          // The Rhino's hull as last logged on this drive: the game logs it only at some levels, so
+          // the panel only warns when it's low rather than showing it.
+          srvHull: isSurface && row.srv_hull_at ? { health: row.srv_hull, at: row.srv_hull_at } : null,
           lastProspect: isProspectOfLastRock ? null : lastProspect,
         };
       });
