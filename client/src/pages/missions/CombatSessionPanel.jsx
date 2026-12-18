@@ -37,8 +37,9 @@ export function CombatSessionPanel({ combat, shipStatus, targetFaction, killsRem
   const now = useNow(1000);
   const { session, fighter } = combat;
   const liveFlags = session.isActive && shipStatus?.flags?.inMainShip ? shipStatus.flags : null;
-  const fuel = combat.fuel && shipStatus?.fuel
-    ? { ...combat.fuel, main: shipStatus.fuel.main, at: shipStatus.updatedAt, isLive: true }
+  // Only the ship's: in the SRV or a fighter, Status.json's main tank reads 0.
+  const fuel = combat.fuel && shipStatus?.fuel?.vessel === 'ship'
+    ?{ ...combat.fuel, main: shipStatus.fuel.main, at: shipStatus.updatedAt, isLive: true }
     : combat.fuel;
   const endMs = session.isActive ? now : Date.parse(session.endedAt);
   const sessionSeconds = Math.max(0, (endMs - Date.parse(session.startedAt)) / 1000);

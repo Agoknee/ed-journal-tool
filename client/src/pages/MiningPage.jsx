@@ -28,6 +28,8 @@ const CYCLE_NOTE = 'From the last rock’s last fragment (or dropping into the r
 const LOST_NOTE = 'Mined cargo that was never sold: destroyed with the ship or SRV, or ejected (meeting a pirate’s demand included). Ejected cargo only counts up to the mined tonnes of it aboard.';
 // Fewer limpets than this left warns.
 const LOW_LIMPETS = 5;
+// Less of the Rhino's tank than this left warns, and under half of it is an alarm.
+const LOW_SRV_FUEL_SHARE = 0.25;
 
 export default function MiningPage({ commanderFilter }) {
   const { filters, updateFilter, queryParams } = useListFilters();
@@ -48,17 +50,16 @@ export default function MiningPage({ commanderFilter }) {
   };
 
   const statusRequest = useApi('/api/stats/mining/status', { commander: commanderFilter });
-  const activeStatuses = (statusRequest.data?.commanders ?? []).filter((status) => status.session.isActive);
+  // Mining now, or paused (left the ring or docked the Rhino) while it can still carry on.
+  const liveStatuses = (statusRequest.data?.commanders ?? []).filter((status) => status.session.isActive || status.session.pausedUntil);
+  // Status.json's live state, for the Rhino's fuel (the journal doesn't record it).
+  const isSurfaceMining = liveStatuses.some((status) => status.session.kind === 'surface' && status.session.isActive);
+  const shipStatusRequest = useApi(isSurfaceMining ? '/api/ship-status' : null, {}, ['shipStatus', 'journals']);
+  const shipStatusByCommander = new Map((shipStatusRequest.data?.commanders ?? []).map((shipStatus) => [shipStatus.commanderId, shipStatus]));
 
   return (
     <>
-      {activeStatuses.length > 0 && (
-        // Only while mining: a finished session at the top of the page, above its heading, looked
-        // out of place, and the last one is the Sessions table's first row anyway.
-        <Section title="Current Session" description="The mining session under way.">
-          {activeStatuses.map((status) => <MiningSessionPanel key={status.commanderId} status={status} showCommander={commanderFilter === 'all'} />)}
-        </Section>
-      )}
+      <CurrentSessionSection statuses={liveStatuses} shipStatusByCommander={shipStatusByCommander} showCommander={commanderFilter === 'all'} />
       <Section
         id="mining-overview"
         title="Mining"
@@ -75,10 +76,29 @@ export default function MiningPage({ commanderFilter }) {
   );
 }
 
-/** Like the massacre stack's combat panel: the current (or last) mining session at a glance. */
-function MiningSessionPanel({ status, showCommander }) {
+/**
+ * Only while mining, or paused until it can no longer carry on: a finished session at the top of
+ * the page, above its heading, looked out of place, and the last one is the Sessions table's first
+ * row anyway. Its own clock, so a pause running out hides it without re-rendering the page.
+ */
+function CurrentSessionSection({ statuses, shipStatusByCommander, showCommander }) {
   const now = useNow(1000);
-  const { session, rock, cores, hold, limpets, lastProspect, topCommodity, usualCycleSeconds } = status;
+  const shown = statuses.filter((status) => status.session.isActive || Date.parse(status.session.pausedUntil) > now);
+  if (shown.length === 0) return null;
+  return (
+    <Section title="Current Session" description="The mining session under way.">
+      {shown.map((status) => <MiningSessionPanel key={status.commanderId} status={status} shipStatus={shipStatusByCommander.get(status.commanderId) ?? null} showCommander={showCommander} />)}
+    </Section>
+  );
+}
+
+/**
+ * Like the massacre stack's combat panel: the current (or last) mining session at a glance.
+ * shipStatus is Status.json's live state, which gives the Rhino's fuel while driving it.
+ */
+function MiningSessionPanel({ status, shipStatus, showCommander }) {
+  const now = useNow(1000);
+  const { session, rock, cores, hold, limpets, lastProspect, topCommodity, usualCycleSeconds, srvFuelCapacity } = status;
   const isActive = session.isActive;
   const endMs = isActive ? now : Date.parse(session.ended_at);
   const sessionSeconds = Math.max(0, (endMs - Date.parse(session.started_at)) / 1000 - session.idle_seconds);
@@ -87,6 +107,8 @@ function MiningSessionPanel({ status, showCommander }) {
   const tonnesPerHour = hasRate ? session.tonnes / hours : null;
   const isSurface = session.kind === 'surface';
   const hasCores = session.cores > 0;
+  // Left the ring or docked the Rhino: how long is left to carry on.
+  const pausedSeconds = !isActive && session.pausedUntil ? Math.max(0, (Date.parse(session.pausedUntil) - now) / 1000) : null;
 
   const freeTonnes = hold?.capacity ? Math.max(0, hold.capacity - hold.count) : null;
   const isHoldFull = freeTonnes === 0;
@@ -94,9 +116,16 @@ function MiningSessionPanel({ status, showCommander }) {
   const limpetsPerHour = hasRate ? (session.prospectors + session.collectors) / hours : null;
   const limpetSeconds = limpets > 0 && limpetsPerHour > 0 ? (limpets / limpetsPerHour) * 3600 : null;
   const limpetTone = limpets === null ? undefined : limpets === 0 ? 'danger' : limpets < LOW_LIMPETS ? 'warning' : undefined;
+  // Only from a Status.json write made in the SRV: the ship's own writes put its reservoir there.
+  const srvFuel = isActive && isSurface && srvFuelCapacity && shipStatus?.fuel?.vessel === 'srv' && Number.isFinite(shipStatus.fuel.reservoir)
+    ? shipStatus.fuel.reservoir
+    : null;
+  const srvFuelShare = srvFuel === null ? null : Math.min(1, srvFuel / srvFuelCapacity);
+  const srvFuelTone = srvFuelShare === null ? undefined : srvFuelShare < LOW_SRV_FUEL_SHARE / 2 ? 'danger' : srvFuelShare < LOW_SRV_FUEL_SHARE ? 'warning' : undefined;
 
   const alerts = [];
-  if (isActive && isHoldFull) alerts.push({ tone: 'danger', text: 'Your cargo hold is full, so fragments won’t refine.' });
+  if (isActive && isHoldFull) alerts.push({ tone: 'danger', text: isSurface ? 'The Rhino’s hold is full, so nothing more will refine.' : 'Your cargo hold is full, so fragments won’t refine.' });
+  if (srvFuelTone) alerts.push({ tone: srvFuelTone, text: `The Rhino is down to ${Math.round(srvFuelShare * 100)}% fuel.` });
   if (isActive && limpets === 0) alerts.push({ tone: 'danger', text: 'You’re out of limpets.' });
   else if (isActive && limpetTone === 'warning') alerts.push({ tone: 'warning', text: `Only ${limpets} ${limpets === 1 ? 'limpet' : 'limpets'} left.` });
   const alertTone = alerts.some((alert) => alert.tone === 'danger') ? 'danger' : alerts.length ? 'warning' : null;
@@ -165,17 +194,29 @@ function MiningSessionPanel({ status, showCommander }) {
       { label: 'Driving', value: formatLength(sessionSeconds), detail: 'in the Rhino', title: 'Time this session, leaving out time away' },
     );
   }
+  metrics.push({
+    label: isSurface ? 'Rhino cargo' : 'Cargo hold',
+    value: hold?.capacity ? `${Math.round((hold.count / hold.capacity) * 100)}%` : '—',
+    tone: isHoldFull ? 'danger' : undefined,
+    detail: hold?.capacity
+      ? `${formatNumber(hold.count)} of ${formatNumber(hold.capacity)} t${isActive && fullSeconds !== null ? ` · full in ~${formatLength(fullSeconds)}` : ''}`
+      : 'capacity unknown',
+    title: isSurface
+      ? 'The Rhino’s own hold (it moves to the ship when the Rhino docks), and how long until it’s full at this session’s rate'
+      : 'The hold, and how long until it’s full at this session’s rate',
+  });
+  if (isSurface && isActive) {
+    metrics.push({
+      label: 'Rhino fuel',
+      value: srvFuelShare === null ? '—' : `${Math.round(srvFuelShare * 100)}%`,
+      tone: srvFuelTone,
+      detail: srvFuel === null ? 'not known yet' : `${srvFuel.toFixed(2)} of ${srvFuelCapacity} t`,
+      // Status.json only has the current reading, so EDJT must be running to show it.
+      title: 'The Rhino’s fuel, live from the game’s Status.json (the journal doesn’t record it)',
+    });
+  }
   if (!isSurface) {
     metrics.push(
-      {
-        label: 'Cargo hold',
-        value: hold?.capacity ? `${Math.round((hold.count / hold.capacity) * 100)}%` : '—',
-        tone: isHoldFull ? 'danger' : undefined,
-        detail: hold?.capacity
-          ? `${formatNumber(hold.count)} of ${formatNumber(hold.capacity)} t${isActive && fullSeconds !== null ? ` · full in ~${formatLength(fullSeconds)}` : ''}`
-          : 'capacity unknown',
-        title: 'The hold, and how long until it’s full at this session’s rate',
-      },
       {
         label: 'Limpets',
         value: limpets === null ? '—' : formatNumber(limpets),
@@ -191,14 +232,17 @@ function MiningSessionPanel({ status, showCommander }) {
       <div className="combat-panel-header">
         <span className="combat-panel-status">
           <span className={`combat-status-dot ${isActive ? 'combat-status-dot-live' : ''}`} aria-hidden="true" />
-          <strong>{isActive ? (isSurface ? 'Surface mining' : 'Mining') : 'Last session'}</strong>
+          <strong>{isActive ? (isSurface ? 'Surface mining' : 'Mining') : pausedSeconds !== null ? 'Paused' : 'Last session'}</strong>
           <span className="muted">
             {showCommander && <>{status.commanderName} · </>}
             <SessionPlace session={session} />
             {' · '}
             {[
               session.ship_type_name,
-              isActive ? `${formatLength(sessionSeconds)} so far` : `${formatLength(sessionSeconds)}, ended ${formatRelativeTime(session.ended_at)}`,
+              isActive || pausedSeconds !== null ? `${formatLength(sessionSeconds)} so far` : `${formatLength(sessionSeconds)}, ended ${formatRelativeTime(session.ended_at)}`,
+              pausedSeconds !== null && (isSurface
+                ? `Rhino docked: launch it again here within ${formatLength(pausedSeconds)} to carry on`
+                : `Left the ring: drop back in within ${formatLength(pausedSeconds)} to carry on`),
             ].filter(Boolean).join(' · ')}
           </span>
         </span>

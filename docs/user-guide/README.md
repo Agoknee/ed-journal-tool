@@ -1133,6 +1133,7 @@ Everything you've refined from asteroids and planet surfaces, from every journal
 A **session** starts when you drop into a ring (or log in at one, or start mining elsewhere) and ends when you leave: by entering supercruise, jumping, docking, dying, quitting, or the game closing. Driving the Rhino is a session of its own, from launching it until it docks or is lost.
 
 - **Moving within a ring:** drop back into the same ring within 10 minutes and it's the same session.
+- **Unloading the Rhino:** launch it again on the same body within 10 minutes of docking it and it's the same session.
 - **Only mining is kept:** a ring visit without prospecting, cracking, or refining isn't listed, and isn't shown as the current session while you're there.
 - **Time away:** 30 minutes or more without mining activity (prospecting, cracking, refining, or launching a prospector or collector) counts as away. It's left out of the session's time and rates, and the core cycle it falls in isn't counted. What you mined before and after still counts.
 
@@ -1140,7 +1141,7 @@ Only what you refine yourself counts. Cargo bought (from a carrier, say) and han
 
 ### Current Session
 
-While you're mining, the page starts with the session under way, in the same style as the [live combat panel](#the-live-combat-panel). Once it's over, the panel goes and the session is the first row of [Sessions](#sessions). The panel shows:
+While you're mining, the page starts with the session under way, in the same style as the [live combat panel](#the-live-combat-panel). When you leave the ring or dock the Rhino, the panel shows the session as **Paused** for the 10 minutes in which it can still carry on, with how long is left. Once it's over, the panel goes and the session is the first row of [Sessions](#sessions). The panel shows:
 
 - **Tonnes / hour,** with the session's tonnes split into core and laser
 - **Cores:** how many you've cracked, their average yield, and how often you crack one
@@ -1149,9 +1150,9 @@ While you're mining, the page starts with the session under way, in the same sty
 - **Cargo hold:** how full it is, and how long until it's full at this session's rate
 - **Limpets:** how many are left, and how long they last at this session's use
 
-Without a cracked core, the core figures are replaced by how many rocks you've prospected, your top material, and collectors launched. In the Rhino, the panel shows your top material and how long you've been driving. The badges show the core you're collecting, from the crack until its fragments stop counting, and your last prospector report (hover over it to see every material and its share). While you collect a core, the report that found it moves into the core badge (hover over it for its content and materials), and the next report shows as you look for another rock.
+Without a cracked core, the core figures are replaced by how many rocks you've prospected, your top material, and collectors launched. In the Rhino, the panel shows your top material, how long you've been driving, the Rhino's own cargo (out of its 72 t), and its fuel (out of 0.8 t). The fuel comes live from the game's Status.json, so it only shows while EDJT is running; the journal doesn't record it. The badges show the core you're collecting, from the crack until its fragments stop counting, and your last prospector report (hover over it to see every material and its share). While you collect a core, the report that found it moves into the core badge (hover over it for its content and materials), and the next report shows as you look for another rock.
 
-The panel warns you, in orange or red, when your cargo hold is full (fragments won't refine) or you're running out of limpets.
+The panel warns you, in orange or red, when your cargo hold or the Rhino's is full (nothing more will refine), you're running out of limpets, or the Rhino is low on fuel.
 
 ### Overview
 

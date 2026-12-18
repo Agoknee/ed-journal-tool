@@ -34,6 +34,9 @@ export const CARGO_EVENTS = [
 
 export const CARGO_FILE_NAME = 'Cargo.json';
 
+/** The SRVs, as LoadGame names them when logging in while driving one (Scarab, Scorpion, Rhino). */
+const SRV_TYPES = new Set(['testbuggy', 'combat_multicrew_srv_01', 'mev_rhino']);
+
 /** Limpets made by one "Limpet Basic" synthesis (the journal's Cargo totals rise by four). */
 const LIMPETS_PER_SYNTHESIS = 4;
 
@@ -80,7 +83,8 @@ export function applyCargoEvent(cargo, { event, timestamp, data }, { isDocked, d
   const collecting = cargo.isInSrv ? createHold(cargo, 'srv') : ship;
   switch (event) {
     case 'LoadGame':
-      cargo.isInSrv = false;
+      // Logging in while driving names the SRV as the ship.
+      cargo.isInSrv = SRV_TYPES.has(String(data.Ship ?? '').toLowerCase());
       return true;
 
     case 'Cargo':
@@ -94,7 +98,8 @@ export function applyCargoEvent(cargo, { event, timestamp, data }, { isDocked, d
       ship.remove({ type: data.Type, count: data.Count, isStolen: Boolean(data.StolenGoods) });
       return true;
     case 'MiningRefined':
-      ship.add({ type: data.Type, name: data.Type_Localised, count: 1 });
+      // The Rhino refines into its own hold.
+      collecting.add({ type: data.Type, name: data.Type_Localised, count: 1 });
       return true;
     case 'CollectCargo':
       collecting.add({ type: data.Type, name: data.Type_Localised, count: 1, isStolen: Boolean(data.Stolen), missionId: data.MissionID });
@@ -301,13 +306,15 @@ function sumCounts(items) {
 
 /**
  * The cargo as shown: Cargo.json's list when it belongs to the latest Cargo event, else the
- * tracked one. Cargo.json is only ever read.
+ * tracked one. Cargo.json is only ever read. The SRV's hold (srv) is always the tracked one:
+ * Cargo.json is the ship's.
  * @param {Cargo | null} cargo
- * @returns {Promise<{ count: number, inventory: CargoItem[], isExact: boolean } | null>}
+ * @returns {Promise<{ count: number, inventory: CargoItem[], isExact: boolean, srv: Cargo['srv'] } | null>}
  */
 export async function getShownCargo(cargo) {
   if (!cargo) return null;
-  const shown = { count: cargo.count, inventory: cargo.inventory, isExact: cargo.isExact };
+  const srv = cargo.srv ?? createEmptyCargo().srv;
+  const shown = { count: cargo.count, inventory: cargo.inventory, isExact: cargo.isExact, srv };
   const lastShipCargo = cargo.lastShipCargo;
   if (cargo.isExact || cargo.hasChangedSinceCargoEvent || !lastShipCargo?.directory) return shown;
   let cargoFile;
@@ -319,5 +326,5 @@ export async function getShownCargo(cargo) {
   const isSameEvent = cargoFile?.timestamp === lastShipCargo.timestamp && cargoFile.Vessel === 'Ship'
     && cargoFile.Count === lastShipCargo.count && Array.isArray(cargoFile.Inventory);
   if (!isSameEvent) return shown;
-  return { count: cargoFile.Count, inventory: cargoFile.Inventory.filter((item) => item.Name && item.Count > 0).map(toCargoItem), isExact: true };
+  return { count: cargoFile.Count, inventory: cargoFile.Inventory.filter((item) => item.Name && item.Count > 0).map(toCargoItem), isExact: true, srv };
 }

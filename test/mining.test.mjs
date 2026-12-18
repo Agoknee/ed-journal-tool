@@ -207,6 +207,56 @@ test('mining: surface mining in the Rhino, and its cargo lost with the SRV after
   });
 });
 
+test('mining: launching the Rhino again soon after docking it carries the session on', async () => {
+  const launchRhino = (at) => event('LaunchSRV', { SRVType: 'mev_rhino', SRVType_Localised: 'SRV Rhino', ID: 1, PlayerControlled: true }, at);
+  const dockRhino = (at) => event('DockSRV', { SRVType: 'mev_rhino', ID: 1 }, at);
+  await withMining([
+    event('Touchdown', { Body: 'Col 285 7 a', StarSystem: 'Col 285' }, T(1)),
+    launchRhino(T(1, 1)),
+    refine(T(1, 5), 'Alexandrite'),
+    dockRhino(T(1, 10)),
+    // Unloaded and back out within ten minutes: the same session.
+    launchRhino(T(1, 15)),
+    refine(T(1, 20), 'Alexandrite'),
+    dockRhino(T(1, 30)),
+    // Back out much later: a new session.
+    launchRhino(T(2, 0)),
+    refine(T(2, 5), 'Alexandrite'),
+  ], async (get) => {
+    const { total, rows } = await get('/sessions?sort=started&direction=asc');
+    assert.equal(total, 2);
+    const byStart = [...rows].sort((first, second) => first.started_at.localeCompare(second.started_at));
+    assert.deepEqual(byStart.map((session) => [session.started_at, session.surface_tonnes, session.end_reason]), [
+      [T(1, 1), 2, 'srv_docked'],
+      [T(2, 0), 1, null],
+    ]);
+  });
+});
+
+test('mining: the live status shows a session paused while it can still carry on', async () => {
+  // Paused is against the clock, so these happened just now.
+  const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString().replace(/\.\d+Z$/, 'Z');
+  const launchRhino = (at) => event('LaunchSRV', { SRVType: 'mev_rhino', SRVType_Localised: 'SRV Rhino', ID: 1, PlayerControlled: true }, at);
+  await withMining([
+    event('Touchdown', { Body: 'Col 285 7 a', StarSystem: 'Col 285' }, ago(30)),
+    launchRhino(ago(29)),
+    refine(ago(25), 'Alexandrite'),
+    event('DockSRV', { SRVType: 'mev_rhino', ID: 1 }, ago(4)),
+  ], async (get, fixture) => {
+    fixture.database.exec('UPDATE journal_files SET is_active = 1');
+    let [status] = (await get('/status')).commanders;
+    assert.equal(status.session.isActive, false);
+    assert.ok(Date.parse(status.session.pausedUntil) - Date.now() > 5 * 60_000, 'about six minutes left to carry on');
+
+    // Going elsewhere ends it for good.
+    fixture.writeJournal([...sessionStart({ ship: 'corsair', at: ago(3) }), event('FSDJump', { StarSystem: 'Somewhere', StarPos: [0, 0, 0] }, ago(1))]);
+    await fixture.build();
+    fixture.database.exec('UPDATE journal_files SET is_active = 1');
+    [status] = (await get('/status')).commanders;
+    assert.equal(status.session.pausedUntil, null);
+  });
+});
+
 test('mining: ejected cargo counts as lost only up to the mined tonnes aboard', async () => {
   await withMining([
     event('MarketBuy', { Type: 'painite', Count: 10, BuyPrice: 1, TotalCost: 10 }, T(0, 30)),
@@ -255,6 +305,24 @@ test('mining: the live status has the session, the rock being collected, the hol
     assert.equal(status.limpets, 3);
     assert.equal(status.lastProspect, null, 'the report that found the rock being collected…');
     assert.deepEqual([status.rock.prospect.motherlode, status.rock.prospect.content], ['Platinum', 'High'], '…goes with the rock');
+  });
+});
+
+test('mining: the live status in the Rhino has its own hold and tank, and no limpets', async () => {
+  await withMining([
+    event('Cargo', { Vessel: 'Ship', Count: 30, Inventory: [{ Name: 'drones', Name_Localised: 'Limpet', Count: 30, Stolen: 0 }] }, T(0, 59)),
+    event('Touchdown', { Body: 'Col 285 7 a', StarSystem: 'Col 285' }, T(1)),
+    event('LaunchSRV', { SRVType: 'mev_rhino', SRVType_Localised: 'Rhino', ID: 1 }, T(1, 1)),
+    event('Cargo', { Vessel: 'SRV', Count: 0 }, T(1, 1, 5)),
+    refine(T(1, 5), 'Tritium'),
+    refine(T(1, 6), 'Tritium'),
+    event('Cargo', { Vessel: 'SRV', Count: 2 }, T(1, 6, 3)),
+  ], async (get) => {
+    const [status] = (await get('/status')).commanders;
+    assert.equal(status.session.kind, 'surface');
+    assert.deepEqual(status.hold, { count: 2, capacity: 72, isExact: true }, 'the Rhino’s hold, not the ship’s');
+    assert.equal(status.limpets, null);
+    assert.equal(status.srvFuelCapacity, 0.8);
   });
 });
 

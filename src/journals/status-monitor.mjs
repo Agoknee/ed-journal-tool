@@ -207,7 +207,9 @@ export class StatusMonitor {
         else score += isBalanceNear(commander.id) ? SCORE.balanceNear : SCORE.balanceMismatch;
       }
       const fuelMain = raw.Fuel?.FuelMain;
-      if (Number.isFinite(fuelMain) && known.fuel) {
+      // In the SRV, FuelMain reads 0 rather than the ship's tank.
+      const isShipFuel = fuelVessel(Number(raw.Flags) || 0) === 'ship';
+      if (isShipFuel && Number.isFinite(fuelMain) && known.fuel) {
         score += isFuelPlausible(fuelMain, known.fuel, statusModifiedMs) ? SCORE.fuelMatch : SCORE.fuelMismatch;
       }
       if (Number.isFinite(raw.Cargo) && known.cargo !== null) {
@@ -263,7 +265,7 @@ export class StatusMonitor {
     let balance = Number.isFinite(entry?.raw.Balance) ? entry.raw.Balance : null;
     if (journalRow?.balance !== null && journalRow?.balance !== undefined && (balance === null || isNewer(journalRow.balance_at))) balance = journalRow.balance;
 
-    let fuel = Number.isFinite(entry?.raw.Fuel?.FuelMain) ? { main: entry.raw.Fuel.FuelMain, atMs: statusMs } : null;
+    let fuel = Number.isFinite(entry?.raw.Fuel?.FuelMain) && entry.status.fuel?.vessel === 'ship' ? { main: entry.raw.Fuel.FuelMain, atMs: statusMs } : null;
     if (Number.isFinite(journalRow?.fuel_main) && (!fuel || isNewer(journalRow.fuel_at))) fuel = { main: journalRow.fuel_main, atMs: Date.parse(journalRow.fuel_at) };
 
     const cargo = Number.isFinite(entry?.raw.Cargo) ? entry.raw.Cargo : null;
@@ -314,7 +316,17 @@ function decodeStatus(status) {
     updatedAt: status.timestamp ?? null,
     flags,
     fuel: status.Fuel && Number.isFinite(status.Fuel.FuelMain)
-      ? { main: status.Fuel.FuelMain, reservoir: status.Fuel.FuelReservoir ?? null }
+      ? { main: status.Fuel.FuelMain, reservoir: status.Fuel.FuelReservoir ?? null, vessel: fuelVessel(flagBits) }
       : null,
   };
+}
+
+/**
+ * Whose fuel a write's Fuel is, from that write's own flags (the settled ones lag a few seconds
+ * behind a change of vessel): in the SRV, FuelMain is 0 and FuelReservoir is the SRV's tank.
+ */
+function fuelVessel(flagBits) {
+  if (flagBits & FLAG_BITS.inSrv) return 'srv';
+  if (flagBits & FLAG_BITS.inFighter) return 'fighter';
+  return 'ship';
 }

@@ -33,6 +33,8 @@ import { getShownCargoByCommander } from './inventory.mjs';
  *   Dropping back into the same ring within RESUME_WINDOW_S carries the session on (moving to
  *   another spot in the ring).
  * - A surface session runs from launching the Rhino (or logging in in it) until it docks or is lost.
+ *   Launching it again on the same body within RESUME_WINDOW_S of docking it carries the session on
+ *   (unloading into the ship).
  * - Sessions without mining activity aren't kept: rings are visited for other reasons.
  * - Going quiet for IDLE_GAP_S or more (no mining activity) counts as away: that time is left out
  *   of the session's active time (its rates) and of any core cycle it falls in, but what the session
@@ -60,6 +62,10 @@ export const ROCK_PAUSE_S = 5 * 60;
 // A rock's fragments refine about every 10 seconds while they're coming in (95% within 34 s).
 export const PROSPECT_PAUSE_S = 2 * 60;
 const RHINO = 'mev_rhino';
+// The Rhino's hold (tonnes) and fuel tank (tonnes), as the game shows them: no journal event or
+// Status.json gives either, and every Rhino is the same.
+const RHINO_CARGO_CAPACITY = 72;
+const RHINO_FUEL_CAPACITY = 0.8;
 const SESSION_STATE_KEY = 'session';
 const LAST_PLACE_STATE_KEY = 'lastPlace';
 const SHIP_STATE_KEY = 'ship';
@@ -78,7 +84,7 @@ export default defineStatModule({
   name: 'mining',
   title: 'Mining',
   description: 'Mining sessions, cracked cores, tonnes by method and commodity, lost cargo and mining profits.',
-  version: 1,
+  version: 2,
   dependsOn: ['inventory'],
   events: [
     'LoadGame', 'Loadout', 'Location', 'FSDJump', 'CarrierJump', 'SupercruiseEntry', 'SupercruiseExit', 'Docked', 'Died',
@@ -183,7 +189,10 @@ export default defineStatModule({
     CREATE TABLE IF NOT EXISTS mining_status (
       commander_id    INTEGER PRIMARY KEY REFERENCES commanders(id),
       cargo_capacity  INTEGER,              -- the ship's, from Loadout
-      last_prospect   TEXT                  -- JSON: the latest prospector report
+      last_prospect   TEXT,                 -- JSON: the latest prospector report
+      -- A session that can still carry on (left its ring, or the Rhino docked), and until when.
+      paused_session_id INTEGER,
+      paused_until    TEXT
     );
   `,
 
@@ -230,6 +239,10 @@ export default defineStatModule({
       INSERT INTO mining_status (commander_id, last_prospect) VALUES (?, ?)
       ON CONFLICT (commander_id) DO UPDATE SET last_prospect = excluded.last_prospect
     `);
+    const upsertPaused = database.prepare(`
+      INSERT INTO mining_status (commander_id, paused_session_id, paused_until) VALUES (?, ?, ?)
+      ON CONFLICT (commander_id) DO UPDATE SET paused_session_id = excluded.paused_session_id, paused_until = excluded.paused_until
+    `);
 
     return ({ commanderId, event, timestamp, data }, moduleState) => {
       const ship = () => moduleState.get(SHIP_STATE_KEY) ?? {};
@@ -237,6 +250,16 @@ export default defineStatModule({
       const setPlace = (changes) => moduleState.set(PLACE_STATE_KEY, { ...place(), ...changes });
       const isInRhino = () => Boolean(moduleState.get(IN_RHINO_STATE_KEY));
       const getSession = () => moduleState.get(SESSION_STATE_KEY) ?? null;
+      // Where a session can carry on from (see RESUME_WINDOW_S), also kept for the live panel,
+      // which shows the session paused until then.
+      const setLastPlace = (lastPlace) => {
+        const previous = moduleState.get(LAST_PLACE_STATE_KEY);
+        moduleState.set(LAST_PLACE_STATE_KEY, lastPlace);
+        const sessionId = lastPlace?.session?.id ?? null;
+        if (sessionId === null && !previous?.session) return;
+        const until = sessionId === null ? null : new Date(Date.parse(lastPlace.leftAt) + RESUME_WINDOW_S * 1000).toISOString().replace('.000Z', 'Z');
+        upsertPaused.run(commanderId, sessionId, until);
+      };
       const saveSession = (session) => {
         moduleState.set(SESSION_STATE_KEY, session);
         if (!session || session.id === null) return;
@@ -291,14 +314,15 @@ export default defineStatModule({
       };
 
       const endSession = (endedAt, reason) => {
-        if (reason !== 'supercruise') moduleState.set(LAST_PLACE_STATE_KEY, null);
+        if (reason !== 'supercruise' && reason !== 'srv_docked') setLastPlace(null);
         const session = getSession();
         if (!session) return;
         if (session.rock) saveRock(session.rock);
         moduleState.set(SESSION_STATE_KEY, null);
         const hasActivity = session.tonnes > 0 || session.cores > 0 || session.prospects > 0;
-        if (reason === 'supercruise' && session.kind === 'ring') {
-          moduleState.set(LAST_PLACE_STATE_KEY, {
+        // Somewhere it can carry on from: leaving a ring, or docking the Rhino (to unload, say).
+        if ((reason === 'supercruise' && session.kind === 'ring') || (reason === 'srv_docked' && session.kind === 'surface')) {
+          setLastPlace({
             system: session.system, body: session.body, leftAt: endedAt,
             session: hasActivity ? { ...session, rock: null, motherlode: null } : null,
           });
@@ -376,7 +400,7 @@ export default defineStatModule({
           endSession(timestamp, 'supercruise');
           if (data.BodyType !== 'PlanetaryRing') return;
           const lastPlace = moduleState.get(LAST_PLACE_STATE_KEY);
-          moduleState.set(LAST_PLACE_STATE_KEY, null);
+          setLastPlace(null);
           const isBack = lastPlace?.session && lastPlace.body === data.Body && lastPlace.system === data.StarSystem
             && secondsBetween(lastPlace.leftAt, timestamp) <= RESUME_WINDOW_S && sessionExists.get(lastPlace.session.id);
           if (isBack) {
@@ -393,12 +417,24 @@ export default defineStatModule({
           if (data.MusicTrack === 'MainMenu') endSession(timestamp, 'quit');
           return;
 
-        case 'LaunchSRV':
+        case 'LaunchSRV': {
           if (normalizeItem(data.SRVType) !== RHINO) return;
           endSession(timestamp, 'supercruise');
           moduleState.set(IN_RHINO_STATE_KEY, true);
-          beginSession({ kind: 'surface', isStartKnown: true, body: place().body ?? null });
+          const lastPlace = moduleState.get(LAST_PLACE_STATE_KEY);
+          setLastPlace(null);
+          const body = place().body ?? null;
+          const isBack = lastPlace?.session?.kind === 'surface' && lastPlace.body === body && lastPlace.system === (place().system ?? null)
+            && secondsBetween(lastPlace.leftAt, timestamp) <= RESUME_WINDOW_S && sessionExists.get(lastPlace.session.id);
+          if (isBack) {
+            // Back out after docking the Rhino on the same body (to unload, say): the session carries on.
+            reopenSessionRow.run(lastPlace.session.id);
+            moduleState.set(SESSION_STATE_KEY, lastPlace.session);
+          } else {
+            beginSession({ kind: 'surface', isStartKnown: true, body });
+          }
           return;
+        }
 
         case 'DockSRV': {
           if (isInRhino()) endSession(timestamp, 'srv_docked');
@@ -796,13 +832,14 @@ export default defineStatModule({
 
     // GET /api/stats/mining/status?commander=
     // Each commander's current or latest mining session, for the live panel: its figures, the rock
-    // being collected, the hold and limpets, and the latest prospector report.
+    // being collected, the hold and limpets, and the latest prospector report. session.pausedUntil
+    // is set while a session that left its ring or docked the Rhino can still carry on.
     router.get('/status', async (request, response) => {
       const commanderId = getCommanderIdFilter(request.query);
       const latestSessions = database.prepare(`
         SELECT ${sessionColumns},
           EXISTS (SELECT 1 FROM journal_files WHERE journal_files.commander_id = mining_sessions.commander_id AND journal_files.is_active = 1) AS is_journal_active,
-          mining_status.cargo_capacity, mining_status.last_prospect
+          mining_status.cargo_capacity, mining_status.last_prospect, mining_status.paused_session_id, mining_status.paused_until
         FROM mining_sessions JOIN commanders ON commanders.id = mining_sessions.commander_id
         LEFT JOIN mining_status ON mining_status.commander_id = mining_sessions.commander_id
         WHERE mining_sessions.id IN (SELECT MAX(id) FROM mining_sessions GROUP BY commander_id) AND (? IS NULL OR mining_sessions.commander_id = ?)
@@ -823,10 +860,18 @@ export default defineStatModule({
         const isProspectOfLastRock = lastProspect && lastRock && lastProspect.at <= lastRock.cracked_at;
         const cargo = cargoByCommander.get(row.commander_id) ?? null;
         const limpets = cargo ? (cargo.inventory.find((item) => item.key === 'drones')?.count ?? 0) : null;
+        const isSurface = session.kind === 'surface';
+        // In the Rhino, its own hold: what's refined goes there until it docks with the ship.
+        const hold = !cargo ? null
+          : isSurface ? { count: cargo.srv.count, capacity: RHINO_CARGO_CAPACITY, isExact: cargo.srv.isExact }
+          : { count: cargo.count, capacity: row.cargo_capacity ?? null, isExact: cargo.isExact };
+        // Left its ring or docked the Rhino, and can still carry on: shown paused until then.
+        const isPaused = !session.is_open && Boolean(row.is_journal_active) && row.paused_session_id === row.id
+          && Date.parse(row.paused_until) > Date.now();
         return {
           commanderId: row.commander_id,
           commanderName: row.commander_name,
-          session: { ...session, isActive: session.is_open && Boolean(row.is_journal_active) },
+          session: { ...session, isActive: session.is_open && Boolean(row.is_journal_active), pausedUntil: isPaused ? row.paused_until : null },
           rock: openRock && {
             material: openRock.material_name, tonnes: openRock.tonnes, otherTonnes: openRock.other_tonnes, crackedAt: openRock.cracked_at, lastCoreAt: openRock.last_core_at,
             // The report that found it, shown with the rock in place of lastProspect.
@@ -835,8 +880,10 @@ export default defineStatModule({
           cores: describeRocks(rocks),
           usualCycleSeconds: median(selectCycles.all(row.commander_id).map((rock) => rock.cycle_seconds)),
           topCommodity: selectTop.get(row.id) ?? null,
-          hold: cargo && session.kind === 'ring' ? { count: cargo.count, capacity: row.cargo_capacity ?? null, isExact: cargo.isExact } : null,
-          limpets: session.kind === 'ring' ? limpets : null,
+          hold,
+          limpets: isSurface ? null : limpets,
+          // The live fuel comes from Status.json (GET /api/ship-status); this is the tank it's out of.
+          srvFuelCapacity: isSurface ? RHINO_FUEL_CAPACITY : null,
           lastProspect: isProspectOfLastRock ? null : lastProspect,
         };
       });
