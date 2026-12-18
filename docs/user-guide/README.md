@@ -1154,6 +1154,8 @@ Without a cracked core, the core figures are replaced by how many rocks you've p
 
 The panel warns you, in orange or red, when your cargo hold or the Rhino's is full (nothing more will refine), you're running out of limpets, or the Rhino is low on fuel.
 
+![The live mining panel while collecting a core](images/mining-panel.png)
+
 ### Overview
 
 The filter bar searches sessions and cores, and chooses the period for the whole page. The tiles sum up:
@@ -1169,6 +1171,8 @@ The filter bar searches sessions and cores, and chooses the period for the whole
 
 **Tonnes Over Time** charts the tonnes refined, by method. Each bar is a day, a week, or a month, depending on how long the chosen period is. Click a bar to see only its time on the whole page; the filter bar shows it in place of the period, and its **×** goes back to the period you chose.
 
+![Mining overview and tonnes over time](images/mining.png)
+
 ### Sessions
 
 Filter the sessions by system, ring, ship, method, and material. The table lists each session with:
@@ -1183,6 +1187,8 @@ Filter the sessions by system, ring, ship, method, and material. The table lists
 - how it ended (**Under way** for the session in progress)
 
 Click a core mining session's start time to see its details in [Cores](#cores). Its **×** goes back to every core.
+
+![Mining sessions](images/mining-sessions.png)
 
 ### Cores
 
@@ -1200,9 +1206,13 @@ The **Core Yield** cards show the average and best yield, how long the fragments
 
 The table lists each core with when you cracked it, its ring, its material and content level, its yield and other materials, its core cycle (hover over it to see finding and cracking), how long collecting took, and the collectors launched.
 
+![Cores](images/mining-cores.png)
+
 ### Commodities
 
 Tonnes of each commodity, by method: a chart of the twelve you mined most, and a table of them all with the sessions you mined each in and when you last did. Choose a method to see only that.
+
+![Commodities](images/mining-commodities.png)
 
 ## Chat
 
