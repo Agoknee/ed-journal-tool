@@ -32,9 +32,9 @@
     "dist:package": "node scripts/package-executables.mjs"
   },
   "dependencies": {
-    "chokidar": "^6.0.0",
+    "chokidar": "^6.0.1",
     "express": "^5.3.0",
-    "yargs": "^18.2.0"
+    "yargs": "^18.2.1"
   },
   "devDependencies": {
     "@yao-pkg/pkg": "^6.26.3",
@@ -43,7 +43,7 @@
     "ajv-draft-04": "^1.0.0",
     "ajv-formats": "^3.0.1",
     "esbuild": "^0.28.2",
-    "playwright-core": "^1.65.2",
+    "playwright-core": "^1.66.0",
     "resedit": "^3.1.1"
   },
   "pkg": {
