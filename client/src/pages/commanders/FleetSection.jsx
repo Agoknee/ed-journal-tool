@@ -422,7 +422,7 @@ function ShipLoadout({ ship, commanderId, isShown, onToggle }) {
             tone={ship.hullHealth < 0.5 ? 'danger' : ship.hullHealth < 1 ? 'warning' : undefined}
             detail="at the last loadout"
           />
-          <StatCard label="Jump range" value={ship.maxJumpRange ? `${ship.maxJumpRange.toFixed(2)} ly` : '—'} detail="unladen, full tank" />
+          <StatCard label="Jump range" value={ship.maxJumpRange ? `${ship.maxJumpRange.toFixed(2)} ly` : '—'} detail="unladen, min fuel" />
           <StatCard label="Cargo capacity" value={`${formatNumber(ship.cargoCapacity ?? 0)} t`} detail={ship.fuelCapacity ? `${formatNumber(ship.fuelCapacity)} t fuel tank` : undefined} />
           <OwnedSinceCard ship={ship} />
           <StatCard label="Jumps" value={formatNumber(ship.jumpCount)} detail={formatLightYears(ship.jumpDistance)} title={JOURNALS_ONLY_NOTE} />

@@ -343,7 +343,7 @@ Under the ship's name are tiles for its figures, shown even while the loadout is
 - **Hull + modules:** the ship's total value, and the hull's value on its own
 - **Rebuy:** the insurance cost
 - **Hull health,** as of the last loadout (amber when damaged, or red below 50%)
-- **Jump range:** unladen, with a full tank
+- **Jump range:** the game's own figure, unladen and with just enough fuel for one jump
 - **Cargo capacity,** and the fuel tank's size
 - **Owned since:** when it was bought, or the range the Purchased column shows
 - **Jumps** made in it, and how far they took you
