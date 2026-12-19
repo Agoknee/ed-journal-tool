@@ -407,7 +407,7 @@ test('mining: the live status in the Rhino has its own hold and tank, and no lim
     assert.equal(status.session.kind, 'surface');
     assert.deepEqual(status.hold, { count: 2, capacity: 72, isExact: true }, 'the Rhino’s hold, not the ship’s');
     assert.equal(status.limpets, null);
-    assert.equal(status.srvFuelCapacity, 0.8);
+    assert.equal(status.srvFuelCapacity, 0.6);
   });
 });
 

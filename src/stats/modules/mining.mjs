@@ -74,10 +74,11 @@ export const ROCK_PAUSE_S = 5 * 60;
 // A rock's fragments refine about every 10 seconds while they're coming in (95% within 34 s).
 export const PROSPECT_PAUSE_S = 2 * 60;
 const RHINO = 'mev_rhino';
-// The Rhino's hold (tonnes) and fuel tank (tonnes), as the game shows them: no journal event or
-// Status.json gives either, and every Rhino is the same.
+// The Rhino's hold (tonnes) and fuel tank (tonnes): no journal event or Status.json gives either,
+// and every Rhino is the same. The game lists the tank as 0.8 t, but a full one reads about 0.6 t
+// in Status.json (0.597 t just after a synthesis refuel, shown as 98% aboard the ship).
 const RHINO_CARGO_CAPACITY = 72;
-const RHINO_FUEL_CAPACITY = 0.8;
+const RHINO_FUEL_CAPACITY = 0.6;
 const SESSION_STATE_KEY = 'session';
 const LAST_PLACE_STATE_KEY = 'lastPlace';
 const SHIP_STATE_KEY = 'ship';
