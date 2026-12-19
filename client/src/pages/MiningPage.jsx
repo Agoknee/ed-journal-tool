@@ -36,6 +36,10 @@ const LOW_SRV_HULL = 0.2;
 // The Rhino's fuel time left goes by its burn over this long (what the status monitor keeps), once
 // there are at least SRV_FUEL_MIN_SPAN_MS of readings: it follows driving and parking without
 // jumping about with each one. Past SRV_FUEL_MAX_SHOWN_S it's "over 2h" (parked, say).
+// How long without mining activity before the panel says so, and how close to the time-away limit
+// it turns orange.
+const QUIET_SHOWN_S = 10 * 60;
+const QUIET_WARNING_S = 5 * 60;
 const SRV_FUEL_WINDOW_MS = 5 * 60_000;
 const SRV_FUEL_MIN_SPAN_MS = 2 * 60_000;
 const SRV_FUEL_MAX_SHOWN_S = 2 * 3600;
@@ -160,6 +164,24 @@ function MiningSessionPanel({ status, shipStatus, showCommander }) {
       : `Last prospect: ${lastProspect.materials.slice(0, 2).map((material) => material.name).join(', ') || 'nothing'}`;
     badges.push({ tone: 'neutral', label, title: [formatDateTime(lastProspect.at), describeProspectMaterials(lastProspect)].filter(Boolean).join('\n') });
   }
+  // How long since the last mining activity, once it's long enough to matter: a quiet gap counts as
+  // session time only up to the server's limit (idleGapSeconds), and the rest is away.
+  const quietSeconds = isActive && idleGapSeconds ? (now - Date.parse(session.last_activity_at)) / 1000 : 0;
+  if (quietSeconds >= QUIET_SHOWN_S) {
+    const limit = formatLength(idleGapSeconds);
+    const isAway = quietSeconds >= idleGapSeconds;
+    const label = isAway
+      ? `Away ${formatLength(quietSeconds - idleGapSeconds)} (not counted)`
+      : quietSeconds >= idleGapSeconds - QUIET_WARNING_S
+        ? `Quiet ${formatLength(quietSeconds)} · away in ${formatLength(Math.max(60, idleGapSeconds - quietSeconds))}`
+        : `Quiet ${formatLength(quietSeconds)}`;
+    badges.push({
+      key: 'quiet',
+      tone: isAway || quietSeconds >= idleGapSeconds - QUIET_WARNING_S ? 'warning' : 'neutral',
+      label,
+      title: `Last mining activity ${formatDateTime(session.last_activity_at)} (prospecting, cracking, refining, or launching a limpet). A quiet stretch counts as session time for up to ${limit}; past that it’s time away, left out of the session’s time and rates.`,
+    });
+  }
 
   const metrics = [
     {
@@ -264,7 +286,7 @@ function MiningSessionPanel({ status, shipStatus, showCommander }) {
           </span>
         </span>
         <span className="combat-panel-badges">
-          {badges.map((badge) => <Badge key={badge.label} tone={badge.tone} title={badge.title}>{badge.label}</Badge>)}
+          {badges.map((badge) => <Badge key={badge.key ?? badge.label} tone={badge.tone} title={badge.title}>{badge.label}</Badge>)}
         </span>
       </div>
       {alerts.map((alert) => (
