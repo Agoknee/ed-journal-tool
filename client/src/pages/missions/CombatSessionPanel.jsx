@@ -206,17 +206,22 @@ function formatClockTime(timeMs) {
   return timeMs - Date.now() < 24 * 3600 * 1000 ? time : `${date.toLocaleDateString([], { weekday: 'short' })} ${time}`;
 }
 
-/** An estimated duration, to the minute: "~45m", "~3h 04m". */
-function formatEstimate(totalSeconds) {
-  const minutes = Math.max(1, Math.round(totalSeconds / 60));
-  return minutes < 60 ? `~${minutes}m` : `~${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, '0')}m`;
+/** Two units, the smaller left out when it's 0: "3h 4m", "1h", "12m 5s". */
+function joinUnits(large, largeUnit, small, smallUnit) {
+  return small === 0 ? `${large}${largeUnit}` : `${large}${largeUnit} ${small}${smallUnit}`;
 }
 
-/** Elapsed time as "45s", "12m 05s" or "3h 04m". */
+/** An estimated duration, to the minute: "~45m", "~3h 4m", "~1h". */
+function formatEstimate(totalSeconds) {
+  const minutes = Math.max(1, Math.round(totalSeconds / 60));
+  return minutes < 60 ? `~${minutes}m` : `~${joinUnits(Math.floor(minutes / 60), 'h', minutes % 60, 'm')}`;
+}
+
+/** Elapsed time as "45s", "12m 5s", "12m", "3h 4m" or "3h". */
 function formatElapsed(totalSeconds) {
   const seconds = Math.floor(totalSeconds);
   if (seconds < 60) return `${seconds}s`;
   const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m ${String(seconds % 60).padStart(2, '0')}s`;
-  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, '0')}m`;
+  if (minutes < 60) return joinUnits(minutes, 'm', seconds % 60, 's');
+  return joinUnits(Math.floor(minutes / 60), 'h', minutes % 60, 'm');
 }

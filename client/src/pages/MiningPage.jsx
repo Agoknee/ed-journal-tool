@@ -33,6 +33,12 @@ const LOW_SRV_FUEL_SHARE = 0.25;
 // The Rhino's hull below this warns. The game logs it in steps of about a fifth (79%, 59%, 39%
 // seen), so this catches the last step before it's lost, not a figure somewhere between.
 const LOW_SRV_HULL = 0.2;
+// The Rhino's fuel time left goes by its burn over this long (what the status monitor keeps), once
+// there are at least SRV_FUEL_MIN_SPAN_MS of readings: it follows driving and parking without
+// jumping about with each one. Past SRV_FUEL_MAX_SHOWN_S it's "over 2h" (parked, say).
+const SRV_FUEL_WINDOW_MS = 5 * 60_000;
+const SRV_FUEL_MIN_SPAN_MS = 2 * 60_000;
+const SRV_FUEL_MAX_SHOWN_S = 2 * 3600;
 
 export default function MiningPage({ commanderFilter }) {
   const { filters, updateFilter, queryParams } = useListFilters();
@@ -126,6 +132,7 @@ function MiningSessionPanel({ status, shipStatus, showCommander }) {
     ? shipStatus.fuel.reservoir
     : null;
   const srvFuelShare = srvFuel === null ? null : Math.min(1, srvFuel / srvFuelCapacity);
+  const srvFuelSeconds = srvFuel === null ? null : srvFuelSecondsLeft(shipStatus.srvFuelReadings ?? [], srvFuel, now);
   const srvFuelTone = srvFuelShare === null ? undefined : srvFuelShare < LOW_SRV_FUEL_SHARE / 2 ? 'danger' : srvFuelShare < LOW_SRV_FUEL_SHARE ? 'warning' : undefined;
 
   const alerts = [];
@@ -218,9 +225,11 @@ function MiningSessionPanel({ status, shipStatus, showCommander }) {
       label: 'Rhino fuel',
       value: srvFuelShare === null ? '—' : `${Math.round(srvFuelShare * 100)}%`,
       tone: srvFuelTone,
-      detail: srvFuel === null ? 'not known yet' : `${srvFuel.toFixed(2)} of ${srvFuelCapacity} t`,
+      detail: srvFuel === null
+        ? 'not known yet'
+        : `${srvFuel.toFixed(2)} of ${srvFuelCapacity} t${srvFuelSeconds === null ? '' : ` · ${formatFuelLeft(srvFuelSeconds)}`}`,
       // Status.json only has the current reading, so EDJT must be running to show it.
-      title: 'The Rhino’s fuel, live from the game’s Status.json (the journal doesn’t record it)',
+      title: 'The Rhino’s fuel, live from the game’s Status.json (the journal doesn’t record it), and how long it lasts at its burn over the last 5 minutes',
     });
   }
   if (!isSurface) {
@@ -685,11 +694,34 @@ function describeLoss(loss) {
   return loss.vessel === 'srv' ? 'SRV destroyed' : 'ship destroyed';
 }
 
-/** A duration: "45s", "12m" or "3h 04m". */
+/**
+ * Seconds of the Rhino's fuel left at its burn over the last SRV_FUEL_WINDOW_MS, up to now (the
+ * level unchanged since the last reading, so it climbs while parked), or null with too little to go by.
+ * readings: the status monitor's { atMs, reservoir }, oldest first.
+ */
+function srvFuelSecondsLeft(readings, reservoir, now) {
+  if (readings.length === 0 || now - readings[0].atMs < SRV_FUEL_MIN_SPAN_MS) return null;
+  const startMs = Math.max(readings[0].atMs, now - SRV_FUEL_WINDOW_MS);
+  // The level at the window's start: the last reading at or before it.
+  const startLevel = readings.findLast((reading) => reading.atMs <= startMs)?.reservoir ?? readings[0].reservoir;
+  const burnPerSecond = (startLevel - reservoir) / ((now - startMs) / 1000);
+  return burnPerSecond > 0 ? reservoir / burnPerSecond : Infinity;
+}
+
+/** Rounded so it doesn't flicker: to the minute under 10 minutes, to 5 minutes above. */
+function formatFuelLeft(seconds) {
+  if (seconds > SRV_FUEL_MAX_SHOWN_S) return 'over 2h left';
+  const step = seconds < 600 ? 60 : 300;
+  return `~${formatLength(Math.max(60, Math.round(seconds / step) * step))} left`;
+}
+
+/** A duration: "45s", "12m", "3h 4m" or "1h" (no "0m"). */
 function formatLength(totalSeconds) {
   if (totalSeconds === null || totalSeconds === undefined || !Number.isFinite(totalSeconds)) return '—';
   const seconds = Math.max(0, Math.round(totalSeconds));
   if (seconds < 60) return `${seconds}s`;
   const minutes = Math.round(seconds / 60);
-  return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, '0')}m`;
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  return minutes % 60 === 0 ? `${hours}h` : `${hours}h ${minutes % 60}m`;
 }
