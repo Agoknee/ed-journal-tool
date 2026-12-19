@@ -34,7 +34,12 @@ import { getShownCargoByCommander } from './inventory.mjs';
  *   another spot in the ring).
  * - A surface session runs from launching the Rhino (or logging in in it) until it docks or is lost.
  *   Launching it again on the same body within RESUME_WINDOW_S of docking it carries the session on
- *   (unloading into the ship). Either carries on after a relog too: logging back in, in the same
+ *   (unloading into the ship). Two Rhinos can be out at once, the commander walking between them:
+ *   it's one session for the body, kept open until the last of them docks. Getting into one on foot
+ *   (Embark) is driving it, but Embark doesn't say what kind of SRV it is, so each launch's ID and
+ *   type are kept until it docks; an SRV of unknown kind (out before a relog on foot, say) becomes
+ *   a Rhino when something's refined in it, as only the Rhino mines. Either kind of session carries
+ *   on after a relog too: logging back in, in the same
  *   ring or the Rhino on the same body, within RESUME_WINDOW_S of quitting (or of the last activity
  *   before the game closed without saying so).
  * - Sessions without mining activity aren't kept: rings are visited for other reasons. A ring
@@ -84,6 +89,13 @@ const LAST_PLACE_STATE_KEY = 'lastPlace';
 const SHIP_STATE_KEY = 'ship';
 const PLACE_STATE_KEY = 'place';
 const IN_RHINO_STATE_KEY = 'inRhino';
+// The SRVs out now, by ID ({ type, body, hull }), and the one being driven (its ID, or null).
+const SRVS_STATE_KEY = 'srvs';
+const DRIVEN_SRV_STATE_KEY = 'drivenSrv';
+const LAST_SRV_STATE_KEY = 'lastSrv';
+// When the Rhino being driven was destroyed; a Died this soon after is the same death.
+const SRV_LOST_AT_STATE_KEY = 'srvLostAt';
+const SRV_DEATH_WINDOW_S = 5;
 const MINED_STATE_KEY = 'mined';
 const LAST_SESSION_STATE_KEY = 'lastSessionId';
 const SESSION_END_REASONS = {
@@ -97,12 +109,12 @@ export default defineStatModule({
   name: 'mining',
   title: 'Mining',
   description: 'Mining sessions, cracked cores, tonnes by method and commodity, lost cargo and mining profits.',
-  version: 7,
+  version: 10,
   dependsOn: ['inventory'],
   events: [
     'LoadGame', 'Loadout', 'Location', 'FSDJump', 'CarrierJump', 'SupercruiseEntry', 'SupercruiseExit', 'Docked', 'Died',
     'Shutdown', 'Music', 'Touchdown', 'ApproachBody', 'ProspectedAsteroid', 'AsteroidCracked', 'MiningRefined', 'LaunchDrone',
-    'LaunchSRV', 'DockSRV', 'SRVDestroyed', 'HullDamage', 'Cargo', 'MarketSell', 'EjectCargo', 'CargoTransfer', 'MissionCompleted', 'Statistics',
+    'LaunchSRV', 'DockSRV', 'Embark', 'Disembark', 'SRVDestroyed', 'HullDamage', 'Cargo', 'MarketSell', 'EjectCargo', 'CargoTransfer', 'MissionCompleted', 'Statistics',
   ],
   ownedObjects: [
     { type: 'table', name: 'mining_sessions' },
@@ -206,7 +218,8 @@ export default defineStatModule({
       -- A session that can still carry on (left its ring, or the Rhino docked), and until when.
       paused_session_id INTEGER,
       paused_until    TEXT,
-      -- The Rhino's hull as last logged on this drive (HullDamage, only at some levels), and when.
+      -- The hull of the Rhino being driven as last logged since its launch (HullDamage, only at
+      -- some levels), and when.
       srv_hull        REAL,
       srv_hull_at     TEXT
     );
@@ -380,12 +393,23 @@ export default defineStatModule({
         if (session.tonnes > 0) moduleState.set(LAST_SESSION_STATE_KEY, session.id);
       };
 
-      // Mined cargo aboard, by vessel and commodity key, for telling losses from bought cargo.
-      const mined = () => moduleState.get(MINED_STATE_KEY) ?? { ship: {}, srv: {} };
-      const takeMined = (holds, vessel, key, count) => {
-        const taken = Math.max(0, Math.min(count, holds[vessel][key] ?? 0));
-        if (taken > 0) holds[vessel][key] -= taken;
-        if (!(holds[vessel][key] > 0)) delete holds[vessel][key];
+      // Mined cargo aboard, for telling losses from bought cargo: by commodity key, in the ship and in
+      // each SRV (by ID: two Rhinos can be out at once).
+      const mined = () => moduleState.get(MINED_STATE_KEY) ?? { ship: {}, srvs: {} };
+      /**
+       * A hold in the tally: the ship's, or an SRV's. Without an ID, the SRV driven, or else the last
+       * one driven (transfers to and from it don't say which).
+       */
+      const holdOf = (holds, vessel, srvId = moduleState.get(LAST_SRV_STATE_KEY) ?? null) => {
+        if (vessel === 'ship') return holds.ship;
+        holds.srvs ??= {};
+        holds.srvs[srvId] ??= {};
+        return holds.srvs[srvId];
+      };
+      const takeMined = (hold, key, count) => {
+        const taken = Math.max(0, Math.min(count, hold[key] ?? 0));
+        if (taken > 0) hold[key] -= taken;
+        if (!(hold[key] > 0)) delete hold[key];
         return taken;
       };
       const recordLoss = (kind, vessel, key, name, tonnes) => {
@@ -398,13 +422,44 @@ export default defineStatModule({
         insertLoss.run(commanderId, knownSessionId, timestamp, kind, vessel, key, name, tonnes);
         if (knownSessionId) addSessionLoss.run(tonnes, knownSessionId);
       };
-      const loseAll = (vessels) => {
-        const holds = mined();
-        for (const vessel of vessels) {
-          for (const [key, tonnes] of Object.entries(holds[vessel])) recordLoss('destroyed', vessel, key, holds.names?.[key] ?? key, tonnes);
-          holds[vessel] = {};
+      /** Everything mined in these holds, destroyed. */
+      const loseHolds = (holds, vessel, lostHolds) => {
+        for (const hold of lostHolds) {
+          for (const [key, tonnes] of Object.entries(hold)) recordLoss('destroyed', vessel, key, holds.names?.[key] ?? key, tonnes);
         }
-        moduleState.set(MINED_STATE_KEY, holds);
+      };
+
+      const srvs = () => moduleState.get(SRVS_STATE_KEY) ?? {};
+      const setSrv = (id, changes) => moduleState.set(SRVS_STATE_KEY, { ...srvs(), [id]: { ...srvs()[id], ...changes } });
+      const forgetSrv = (id) => {
+        const { [id]: forgotten, ...others } = srvs();
+        moduleState.set(SRVS_STATE_KEY, others);
+      };
+      /** Out of any SRV: in the ship, on foot or in a taxi (or in this other SRV, which isn't a Rhino). */
+      const leaveRhino = (drivenId = null) => {
+        moduleState.set(IN_RHINO_STATE_KEY, false);
+        moduleState.set(DRIVEN_SRV_STATE_KEY, drivenId);
+        if (drivenId !== null) moduleState.set(LAST_SRV_STATE_KEY, drivenId);
+      };
+      /**
+       * Driving this Rhino now: the surface session on this body carries on (another Rhino's, or
+       * this one's before it docked), or one begins. Its own hull shows.
+       */
+      const enterRhino = (id) => {
+        moduleState.set(IN_RHINO_STATE_KEY, true);
+        moduleState.set(DRIVEN_SRV_STATE_KEY, id);
+        moduleState.set(LAST_SRV_STATE_KEY, id);
+        const hull = srvs()[id]?.hull ?? null;
+        upsertSrvHull.run(commanderId, hull?.health ?? null, hull?.at ?? null);
+        const system = place().system ?? null;
+        const body = place().body ?? null;
+        const session = getSession();
+        if (session?.kind === 'surface' && session.system === system && session.body === body) return;
+        endSession(timestamp, 'supercruise');
+        // Only the Rhino mines, so driving it is mining: on the live panel from now (its fuel and
+        // hull matter while placing rigs, before the first tonne). Dropped at its end if nothing was
+        // refined.
+        if (!resumeSession({ kind: 'surface', system, body })) markActivity(beginSession({ kind: 'surface', isStartKnown: true, body }));
       };
 
       switch (event) {
@@ -412,15 +467,17 @@ export default defineStatModule({
           // A session still open at login was cut short by the game closing without a Shutdown.
           endSession(timestamp, 'crash');
           const shipType = normalizeItem(data.Ship);
-          moduleState.set(IN_RHINO_STATE_KEY, shipType === RHINO);
           if (isOwnShip(data.Ship, data.ShipID)) moduleState.set(SHIP_STATE_KEY, { type: shipType, name: data.ShipName ?? null });
+          // Logging in in an SRV gives its ID (as ShipID). Any other SRV still out is of unknown
+          // kind until it docks (see MiningRefined).
+          const loggedInSrv = shipType === RHINO ? srvs()[data.ShipID] : null;
+          moduleState.set(SRVS_STATE_KEY, {});
+          leaveRhino();
           // In the Rhino: a relog carries the drive on; otherwise listed (and on the live panel)
           // straight away, as a launch is. In a ring, Location (next) carries it on.
           if (shipType === RHINO) {
-            const body = place().body ?? null;
-            if (!resumeSession({ kind: 'surface', system: place().system ?? null, body })) {
-              markActivity(beginSession({ kind: 'surface', isStartKnown: false, body }));
-            }
+            setSrv(data.ShipID, { type: RHINO, hull: loggedInSrv?.hull ?? null });
+            enterRhino(data.ShipID);
           }
           return;
         }
@@ -436,8 +493,11 @@ export default defineStatModule({
           setPlace({ system: data.StarSystem ?? place().system ?? null, body: data.Body ?? null });
           if (getSession() || isInRhino()) return;
           if (data.BodyType !== 'PlanetaryRing') {
-            // Logged in somewhere else: nothing to carry on (nor to show as paused).
-            setLastPlace(null);
+            // Logged in somewhere else: nothing to carry on (nor to show as paused). On foot (or in
+            // the ship) by the Rhino's body, getting back into it carries the drive on.
+            const lastPlace = moduleState.get(LAST_PLACE_STATE_KEY);
+            const isByRhinoDrive = lastPlace?.session?.kind === 'surface' && lastPlace.system === place().system && lastPlace.body === (data.Body ?? null);
+            if (!isByRhinoDrive) setLastPlace(null);
           } else if (!resumeSession({ kind: 'ring', system: place().system ?? null, body: data.Body ?? null })) {
             beginSession({ kind: 'ring', isStartKnown: false, body: data.Body ?? null });
           }
@@ -464,49 +524,87 @@ export default defineStatModule({
           return;
 
         case 'LaunchSRV': {
-          if (normalizeItem(data.SRVType) !== RHINO) return;
-          endSession(timestamp, 'supercruise');
-          moduleState.set(IN_RHINO_STATE_KEY, true);
-          // A new drive: docking the Rhino repairs it (checked in game; no event says so).
-          upsertSrvHull.run(commanderId, null, null);
-          const body = place().body ?? null;
-          // Back out after docking the Rhino on the same body (to unload, say): the session carries on.
-          if (!resumeSession({ kind: 'surface', system: place().system ?? null, body })) {
-            // Only the Rhino mines, so launching it is mining: on the live panel from now (its fuel
-            // and hull matter while placing rigs, before the first tonne). Dropped at its end if
-            // nothing was refined.
-            markActivity(beginSession({ kind: 'surface', isStartKnown: true, body }));
+          const type = normalizeItem(data.SRVType);
+          // A new drive, its hull not logged yet: docking the Rhino repairs it (checked in game; no
+          // event says so).
+          setSrv(data.ID, { type, body: place().body ?? null, hull: null });
+          if (type !== RHINO) {
+            leaveRhino(data.ID);
+            return;
+          }
+          // Back out after docking the Rhino on the same body (to unload, say), or a second Rhino
+          // out: the session carries on.
+          enterRhino(data.ID);
+          return;
+        }
+
+        case 'Embark':
+        case 'Disembark': {
+          // Getting into an SRV on foot: Embark says which, by ID, not what kind it is.
+          if (event === 'Disembark' || !data.SRV) {
+            leaveRhino();
+          } else if (srvs()[data.ID]?.type === RHINO) {
+            enterRhino(data.ID);
+          } else {
+            leaveRhino(data.ID ?? null);
           }
           return;
         }
 
         case 'DockSRV': {
-          if (isInRhino()) endSession(timestamp, 'srv_docked');
-          moduleState.set(IN_RHINO_STATE_KEY, false);
-          // The SRV's cargo goes into the ship's hold.
+          forgetSrv(data.ID);
+          // The last Rhino out on this body: the drive is over (another still out is the same one).
+          const isAnotherRhinoOut = Object.values(srvs()).some((srv) => srv.type === RHINO && srv.body === (place().body ?? null));
+          if (isInRhino() && !isAnotherRhinoOut) endSession(timestamp, 'srv_docked');
+          // Its cargo goes into the ship's hold.
           const holds = mined();
-          for (const [key, tonnes] of Object.entries(holds.srv)) holds.ship[key] = (holds.ship[key] ?? 0) + tonnes;
-          holds.srv = {};
+          const srvId = data.ID ?? moduleState.get(LAST_SRV_STATE_KEY) ?? null;
+          for (const [key, tonnes] of Object.entries(holdOf(holds, 'srv', srvId))) holds.ship[key] = (holds.ship[key] ?? 0) + tonnes;
+          delete holds.srvs[srvId];
           moduleState.set(MINED_STATE_KEY, holds);
+          leaveRhino();
           return;
         }
 
         case 'HullDamage':
           // The Rhino's own hull: logged while driving it, by the player (not a fighter or the ship).
-          if (isInRhino() && data.PlayerPilot !== false && !data.Fighter && Number.isFinite(data.Health)) upsertSrvHull.run(commanderId, data.Health, timestamp);
+          if (isInRhino() && data.PlayerPilot !== false && !data.Fighter && Number.isFinite(data.Health)) {
+            const drivenId = moduleState.get(DRIVEN_SRV_STATE_KEY);
+            if (drivenId !== null && drivenId !== undefined) setSrv(drivenId, { hull: { health: data.Health, at: timestamp } });
+            upsertSrvHull.run(commanderId, data.Health, timestamp);
+          }
           return;
 
-        case 'SRVDestroyed':
-          loseAll(['srv']);
-          if (isInRhino()) endSession(timestamp, 'srv_lost');
-          moduleState.set(IN_RHINO_STATE_KEY, false);
+        case 'SRVDestroyed': {
+          // Only its own hold: another Rhino out keeps what's in it.
+          const holds = mined();
+          const srvId = data.ID ?? moduleState.get(LAST_SRV_STATE_KEY) ?? null;
+          loseHolds(holds, 'srv', [holdOf(holds, 'srv', srvId)]);
+          delete holds.srvs[srvId];
+          moduleState.set(MINED_STATE_KEY, holds);
+          forgetSrv(data.ID);
+          if (isInRhino()) {
+            endSession(timestamp, 'srv_lost');
+            moduleState.set(SRV_LOST_AT_STATE_KEY, timestamp);
+          }
+          leaveRhino();
           return;
+        }
 
-        case 'Died':
-          loseAll(['ship', 'srv']);
+        case 'Died': {
+          // Killed in the Rhino (SRVDestroyed, then Died): the commander rejoins at the ship, cargo
+          // and all (checked in game), so only the Rhino's hold, already counted, is lost.
+          const srvLostAt = moduleState.get(SRV_LOST_AT_STATE_KEY);
+          if (srvLostAt && secondsBetween(srvLostAt, timestamp) <= SRV_DEATH_WINDOW_S) return;
+          const holds = mined();
+          loseHolds(holds, 'ship', [holds.ship]);
+          loseHolds(holds, 'srv', Object.values(holds.srvs ?? {}));
+          moduleState.set(MINED_STATE_KEY, { ...holds, ship: {}, srvs: {} });
           endSession(timestamp, 'died');
-          moduleState.set(IN_RHINO_STATE_KEY, false);
+          moduleState.set(SRVS_STATE_KEY, {});
+          leaveRhino();
           return;
+        }
 
         case 'ProspectedAsteroid': {
           const session = ensureSession();
@@ -596,6 +694,12 @@ export default defineStatModule({
         case 'MiningRefined': {
           const key = getCommodityKey(data.Type);
           const name = getCommodityDisplayName(data.Type_Localised, key);
+          // Refining in an SRV of unknown kind (out before a relog, say): only the Rhino mines.
+          const drivenId = moduleState.get(DRIVEN_SRV_STATE_KEY);
+          if (!isInRhino() && drivenId !== null && drivenId !== undefined && !srvs()[drivenId]) {
+            setSrv(drivenId, { type: RHINO, body: place().body ?? null, hull: null });
+            enterRhino(drivenId);
+          }
           const session = ensureSession();
           markActivity(session);
           const wasRockDone = session.rock?.isDone;
@@ -615,8 +719,11 @@ export default defineStatModule({
           session[method] += 1;
           saveSession(session);
           const holds = mined();
-          const vessel = isInRhino() ? 'srv' : 'ship';
-          holds[vessel][key] = (holds[vessel][key] ?? 0) + 1;
+          const hold = holdOf(holds, isInRhino() ? 'srv' : 'ship');
+          // A Rhino holds 72 t whatever's refined: 15 tonnes refined after a list of 59 t, and its
+          // hold then read 72.
+          const srvTonnes = isInRhino() ? Object.values(hold).reduce((sum, tonnes) => sum + tonnes, 0) : 0;
+          if (!isInRhino() || srvTonnes < RHINO_CARGO_CAPACITY) hold[key] = (hold[key] ?? 0) + 1;
           holds.names = { ...holds.names, [key]: name };
           moduleState.set(MINED_STATE_KEY, holds);
           return;
@@ -628,18 +735,19 @@ export default defineStatModule({
           const key = getCommodityKey(event === 'MarketSell' ? data.Type : data.Commodity);
           if (!key || !(data.Count > 0)) return;
           const holds = mined();
-          takeMined(holds, 'ship', key, data.Count);
+          takeMined(holds.ship, key, data.Count);
           moduleState.set(MINED_STATE_KEY, holds);
           return;
         }
 
         case 'CargoTransfer': {
           const holds = mined();
+          const srvHold = holdOf(holds, 'srv');
           for (const transfer of data.Transfers ?? []) {
             const key = getCommodityKey(transfer.Type);
-            if (transfer.Direction === 'tocarrier') takeMined(holds, 'ship', key, transfer.Count);
-            else if (transfer.Direction === 'tosrv') holds.srv[key] = (holds.srv[key] ?? 0) + takeMined(holds, 'ship', key, transfer.Count);
-            else if (transfer.Direction === 'toship') holds.ship[key] = (holds.ship[key] ?? 0) + takeMined(holds, 'srv', key, transfer.Count);
+            if (transfer.Direction === 'tocarrier') takeMined(holds.ship, key, transfer.Count);
+            else if (transfer.Direction === 'tosrv') srvHold[key] = (srvHold[key] ?? 0) + takeMined(holds.ship, key, transfer.Count);
+            else if (transfer.Direction === 'toship') holds.ship[key] = (holds.ship[key] ?? 0) + takeMined(srvHold, key, transfer.Count);
           }
           moduleState.set(MINED_STATE_KEY, holds);
           return;
@@ -650,7 +758,7 @@ export default defineStatModule({
           if (key === 'drones') return;
           const holds = mined();
           const vessel = isInRhino() ? 'srv' : 'ship';
-          const lost = takeMined(holds, vessel, key, data.Count ?? 1);
+          const lost = takeMined(holdOf(holds, vessel), key, data.Count ?? 1);
           moduleState.set(MINED_STATE_KEY, holds);
           recordLoss('ejected', vessel, key, getCommodityDisplayName(data.Type_Localised, key), lost);
           return;
@@ -659,13 +767,14 @@ export default defineStatModule({
         case 'Cargo': {
           // A full list: mined cargo can't be more than what's there (some leaves without an event).
           if (!Array.isArray(data.Inventory)) return;
-          const vessel = data.Vessel === 'SRV' ? 'srv' : 'ship';
           const holds = mined();
+          // An SRV's list is the one being driven (or just left).
+          const hold = holdOf(holds, data.Vessel === 'SRV' ? 'srv' : 'ship');
           const aboard = {};
           for (const item of data.Inventory) aboard[getCommodityKey(item.Name)] = (aboard[getCommodityKey(item.Name)] ?? 0) + (item.Count ?? 0);
-          for (const key of Object.keys(holds[vessel])) {
-            holds[vessel][key] = Math.min(holds[vessel][key], aboard[key] ?? 0);
-            if (!(holds[vessel][key] > 0)) delete holds[vessel][key];
+          for (const key of Object.keys(hold)) {
+            hold[key] = Math.min(hold[key], aboard[key] ?? 0);
+            if (!(hold[key] > 0)) delete hold[key];
           }
           moduleState.set(MINED_STATE_KEY, holds);
           return;
@@ -687,6 +796,8 @@ export default defineStatModule({
       if (SESSION_END_REASONS[event]) {
         if (data.StarSystem) setPlace({ system: data.StarSystem, body: null });
         endSession(timestamp, SESSION_END_REASONS[event]);
+        // Any SRV left out isn't coming back.
+        if (SESSION_END_REASONS[event] === 'jump') moduleState.set(SRVS_STATE_KEY, {});
       }
     };
   },

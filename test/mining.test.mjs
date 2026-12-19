@@ -280,6 +280,136 @@ test('mining: launching the Rhino again soon after docking it carries the sessio
   });
 });
 
+test('mining: two Rhinos out at once, walked between, are one surface session until the last docks', async () => {
+  const launchRhino = (at, id) => event('LaunchSRV', { SRVType: 'mev_rhino', SRVType_Localised: 'SRV Rhino', ID: id, PlayerControlled: true }, at);
+  const dockRhino = (at, id) => event('DockSRV', { SRVType: 'mev_rhino', ID: id }, at);
+  const getInto = (at, id, isSrv = true) => event('Embark', { SRV: isSrv, Taxi: false, Multicrew: false, ID: id, OnPlanet: true }, at);
+  const getOut = (at, id, isSrv = true) => event('Disembark', { SRV: isSrv, Taxi: false, Multicrew: false, ID: id, OnPlanet: true }, at);
+  await withMining([
+    event('Touchdown', { Body: 'Col 285 7 a', StarSystem: 'Peng' }, T(1)),
+    launchRhino(T(1, 1), 46),
+    refine(T(1, 5), 'Tritium'),
+    event('HullDamage', { Health: 0.39, PlayerPilot: true }, T(1, 6)),
+    // Out of A, back to the ship, and B launched.
+    getOut(T(1, 10), 46),
+    getInto(T(1, 12), 1, false),
+    launchRhino(T(1, 20), 47),
+    refine(T(1, 25), 'Tritium'),
+    // Walked over to A.
+    getOut(T(1, 30), 47),
+    getInto(T(1, 31), 46),
+    refine(T(1, 35), 'Tritium'),
+    dockRhino(T(1, 40), 46),
+    // Out of the ship and into B: still the same drive.
+    getOut(T(1, 45), 1, false),
+    getInto(T(1, 50), 47),
+    refine(T(1, 55), 'Tritium'),
+    dockRhino(T(2), 47),
+  ], async (get) => {
+    const { rows } = await get('/sessions');
+    assert.deepEqual(rows.map((session) => [session.kind, session.started_at, session.surface_tonnes, session.laser_tonnes, session.end_reason]), [
+      ['surface', T(1, 1), 4, 0, 'srv_docked'],
+    ]);
+  });
+
+  // A Scarab is no Rhino; a Rhino still out after a relog on foot becomes one when it refines.
+  await withMining([
+    event('Touchdown', { Body: 'Col 285 7 a', StarSystem: 'Peng' }, T(1)),
+    event('LaunchSRV', { SRVType: 'testbuggy', SRVType_Localised: 'SRV Scarab', ID: 5 }, T(1, 1)),
+    getOut(T(1, 5), 5),
+    getInto(T(1, 6), 5),
+    event('Music', { MusicTrack: 'MainMenu' }, T(1, 10)),
+  ], async (get, fixture) => {
+    fixture.database.exec('UPDATE journal_files SET is_active = 1');
+    assert.equal((await get('/status')).commanders.length, 0, 'no session in the Scarab');
+    fixture.writeJournal([
+      ...sessionStart({ ship: 'flightsuit', at: T(2) }),
+      getInto(T(2, 1), 46),
+      refine(T(2, 2), 'Tritium'),
+      refine(T(2, 3), 'Tritium'),
+    ]);
+    await fixture.build();
+    const { rows } = await get('/sessions');
+    assert.deepEqual(rows.map((session) => [session.kind, session.surface_tonnes, session.laser_tonnes]), [['surface', 2, 0]]);
+  });
+
+  // Out of the Rhino, quit on foot, and back in it soon after logging in: the same drive.
+  await withMining([
+    event('Touchdown', { Body: 'Col 285 7 a', StarSystem: 'Peng' }, T(1)),
+    launchRhino(T(1, 1), 46),
+    refine(T(1, 5), 'Tritium'),
+    getOut(T(1, 6), 46),
+    event('Music', { MusicTrack: 'MainMenu' }, T(1, 8)),
+  ], async (get, fixture) => {
+    fixture.writeJournal([
+      ...sessionStart({ ship: 'flightsuit', at: T(1, 12) }),
+      event('Location', { StarSystem: 'Peng', Body: 'Col 285 7 a', BodyType: 'Planet' }, T(1, 12)),
+      getInto(T(1, 13), 46),
+      refine(T(1, 15), 'Tritium'),
+    ]);
+    await fixture.build();
+    const { rows } = await get('/sessions');
+    assert.deepEqual(rows.map((session) => [session.kind, session.started_at, session.surface_tonnes]), [['surface', T(1, 1), 2]]);
+  });
+});
+
+test('mining: each Rhino’s mined cargo is its own: lost with it, or into the ship when it docks', async () => {
+  const launchRhino = (at, id) => event('LaunchSRV', { SRVType: 'mev_rhino', SRVType_Localised: 'SRV Rhino', ID: id, PlayerControlled: true }, at);
+  const getOut = (at, id) => event('Disembark', { SRV: true, ID: id, OnPlanet: true }, at);
+  const getInto = (at, id) => event('Embark', { SRV: true, ID: id, OnPlanet: true }, at);
+  await withMining([
+    event('Touchdown', { Body: 'Col 285 7 a', StarSystem: 'Peng' }, T(1)),
+    launchRhino(T(1, 1), 46),
+    ...refineMany(1, 2, 'Tritium', 3),
+    getOut(T(1, 10), 46),
+    launchRhino(T(1, 20), 47),
+    ...refineMany(1, 21, 'Tritium', 2),
+    event('SRVDestroyed', { SRVType: 'mev_rhino', ID: 47 }, T(1, 25)),
+    getInto(T(1, 30), 46),
+    event('DockSRV', { SRVType: 'mev_rhino', ID: 46 }, T(1, 35)),
+    // Then the ship is lost: only A's tonnes, now in it, are there to lose.
+    event('Died', {}, T(1, 40)),
+  ], async (get) => {
+    const summary = await get('/summary');
+    assert.deepEqual(summary.losses.recent.map((loss) => [loss.vessel, loss.tonnes]).sort(), [['ship', 3], ['srv', 2]]);
+  });
+
+  // Killed in a full Rhino: the commander rejoins at the ship with its cargo; the Rhino held 72 t.
+  await withMining([
+    dropIntoRing(T(0, 30)),
+    ...refineMany(0, 31, 'Painite', 4),
+    leave(T(0, 50)),
+    event('Touchdown', { Body: 'Col 285 7 a', StarSystem: 'Peng' }, T(1)),
+    launchRhino(T(1, 1), 46),
+    ...Array.from({ length: 75 }, (unused, index) => refine(T(1, 2, index), 'Tritium')),
+    event('SRVDestroyed', { SRVType: 'mev_rhino', ID: 46 }, T(1, 30)),
+    event('Died', {}, T(1, 30)),
+    event('Resurrect', { Option: 'rejoin', Cost: 0 }, T(1, 31)),
+  ], async (get) => {
+    const summary = await get('/summary');
+    assert.deepEqual(summary.losses.recent.map((loss) => [loss.vessel, loss.tonnes]), [['srv', 72]]);
+  });
+});
+
+test('mining: the hull shown is the driven Rhino’s own', async () => {
+  const launchRhino = (at, id) => event('LaunchSRV', { SRVType: 'mev_rhino', SRVType_Localised: 'SRV Rhino', ID: id, PlayerControlled: true }, at);
+  const getOut = (at, id) => event('Disembark', { SRV: true, ID: id, OnPlanet: true }, at);
+  const getInto = (at, id) => event('Embark', { SRV: true, ID: id, OnPlanet: true }, at);
+  await withMining([
+    event('Touchdown', { Body: 'Col 285 7 a', StarSystem: 'Peng' }, T(1)),
+    launchRhino(T(1, 1), 46),
+    event('HullDamage', { Health: 0.19, PlayerPilot: true }, T(1, 6)),
+    getOut(T(1, 10), 46),
+    launchRhino(T(1, 20), 47),
+    event('HullDamage', { Health: 0.78, PlayerPilot: true }, T(1, 21)),
+    getOut(T(1, 22), 47),
+    getInto(T(1, 25), 46),
+  ], async (get) => {
+    const [status] = (await get('/status')).commanders;
+    assert.equal(status.srvHull.health, 0.19, 'back in A, not B’s');
+  });
+});
+
 test('mining: logging back in soon after quitting carries the session on, with time away as usual', async () => {
   const quit = (at) => event('Music', { MusicTrack: 'MainMenu' }, at);
   await withMining([
