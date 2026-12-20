@@ -37,8 +37,9 @@ import { getShownCargoByCommander } from './inventory.mjs';
  *   (unloading into the ship). Two Rhinos can be out at once, the commander walking between them:
  *   it's one session for the body, kept open until the last of them docks. Getting into one on foot
  *   (Embark) is driving it, but Embark doesn't say what kind of SRV it is, so each launch's ID and
- *   type are kept until it docks; an SRV of unknown kind (out before a relog on foot, say) becomes
- *   a Rhino when something's refined in it, as only the Rhino mines. Either kind of session carries
+ *   type are kept until it docks (or a relog removes it); an SRV of unknown kind (launched in a
+ *   journal EDJT doesn't have, say) becomes a Rhino when something's refined in it, as only the
+ *   Rhino mines. Either kind of session carries
  *   on after a relog too: logging back in, in the same
  *   ring or the Rhino on the same body, within RESUME_WINDOW_S of quitting (or of the last activity
  *   before the game closed without saying so).
@@ -57,11 +58,14 @@ import { getShownCargoByCommander } from './inventory.mjs';
  * "cracking" from there to the crack. A rock without a known start (the session began on logging
  * in, or at the first activity) or with an idle gap in its cycle has no cycle.
  *
- * Lost cargo: mined cargo destroyed with the ship (Died) or the SRV (SRVDestroyed), or ejected
- * (EjectCargo, which is also how a pirate's demand is met). The mined tonnes aboard are tallied
- * (refined, less what's sold, delivered, moved to a carrier or ejected, and never more than a full
- * cargo list says is there), and only those count, so bought cargo of the same kind doesn't. A loss
- * belongs to the session it happened in, or the last one with tonnes.
+ * Lost cargo: mined cargo destroyed with the ship (Died) or the SRV (SRVDestroyed), ejected
+ * (EjectCargo, which is also how a pirate's demand is met), or left behind in a Rhino the game
+ * removed (sent back to the ship at a relog, or left out on leaving the body): seen when its bay
+ * next launches, as a launch always starts empty.
+ * The mined tonnes aboard are tallied (refined, less what's sold, delivered, moved to a carrier or
+ * ejected, and never more than a full cargo list says is there), and only those count, so bought
+ * cargo of the same kind doesn't. A loss belongs to the session it happened in, or the last one
+ * with tonnes.
  *
  * Profits: the game's Mining_Profits statistic, from the Statistics event at each login. Individual
  * sales don't say whether cargo was mined. For a period, it's the rise between the last snapshot
@@ -93,6 +97,8 @@ const IN_RHINO_STATE_KEY = 'inRhino';
 const SRVS_STATE_KEY = 'srvs';
 const DRIVEN_SRV_STATE_KEY = 'drivenSrv';
 const LAST_SRV_STATE_KEY = 'lastSrv';
+// The Rhinos out as last written to mining_status (JSON), to skip writes that change nothing.
+const PUBLISHED_SRVS_STATE_KEY = 'publishedSrvs';
 // When the Rhino being driven was destroyed; a Died this soon after is the same death.
 const SRV_LOST_AT_STATE_KEY = 'srvLostAt';
 const SRV_DEATH_WINDOW_S = 5;
@@ -109,7 +115,7 @@ export default defineStatModule({
   name: 'mining',
   title: 'Mining',
   description: 'Mining sessions, cracked cores, tonnes by method and commodity, lost cargo and mining profits.',
-  version: 10,
+  version: 15,
   dependsOn: ['inventory'],
   events: [
     'LoadGame', 'Loadout', 'Location', 'FSDJump', 'CarrierJump', 'SupercruiseEntry', 'SupercruiseExit', 'Docked', 'Died',
@@ -194,7 +200,7 @@ export default defineStatModule({
       commander_id  INTEGER NOT NULL REFERENCES commanders(id),
       session_id    INTEGER,
       timestamp     TEXT NOT NULL,
-      kind          TEXT NOT NULL,          -- destroyed | ejected
+      kind          TEXT NOT NULL,          -- destroyed | ejected | left_behind (a Rhino the game removed)
       vessel        TEXT NOT NULL,          -- ship | srv
       commodity     TEXT NOT NULL,
       name          TEXT NOT NULL,
@@ -221,7 +227,9 @@ export default defineStatModule({
       -- The hull of the Rhino being driven as last logged since its launch (HullDamage, only at
       -- some levels), and when.
       srv_hull        REAL,
-      srv_hull_at     TEXT
+      srv_hull_at     TEXT,
+      -- JSON: the Rhinos out, [{ number, cargo, isCurrent }] (see publishSrvs).
+      srvs            TEXT
     );
   `,
 
@@ -271,6 +279,10 @@ export default defineStatModule({
     const upsertSrvHull = database.prepare(`
       INSERT INTO mining_status (commander_id, srv_hull, srv_hull_at) VALUES (?, ?, ?)
       ON CONFLICT (commander_id) DO UPDATE SET srv_hull = excluded.srv_hull, srv_hull_at = excluded.srv_hull_at
+    `);
+    const upsertSrvs = database.prepare(`
+      INSERT INTO mining_status (commander_id, srvs) VALUES (?, ?)
+      ON CONFLICT (commander_id) DO UPDATE SET srvs = excluded.srvs
     `);
     const upsertPaused = database.prepare(`
       INSERT INTO mining_status (commander_id, paused_session_id, paused_until) VALUES (?, ?, ?)
@@ -430,16 +442,52 @@ export default defineStatModule({
       };
 
       const srvs = () => moduleState.get(SRVS_STATE_KEY) ?? {};
-      const setSrv = (id, changes) => moduleState.set(SRVS_STATE_KEY, { ...srvs(), [id]: { ...srvs()[id], ...changes } });
+      /**
+       * The Rhinos out, for the live panel: numbered in launch order (the game names them only by bay
+       * ID), with the cargo the game last listed for each, and which one is driven or was last.
+       * Written only when it changes: Cargo comes with every refined tonne.
+       */
+      const publishSrvs = () => {
+        const lastSrvId = moduleState.get(LAST_SRV_STATE_KEY) ?? null;
+        const rhinos = Object.entries(srvs())
+          .filter(([, srv]) => srv.type === RHINO && srv.number)
+          .map(([id, srv]) => ({ number: srv.number, cargo: srv.cargo ?? null, isCurrent: String(lastSrvId) === id, isUnconfirmed: Boolean(srv.isUnconfirmed) }))
+          .sort((first, second) => first.number - second.number);
+        const published = JSON.stringify(rhinos);
+        if (published === moduleState.get(PUBLISHED_SRVS_STATE_KEY)) return;
+        moduleState.set(PUBLISHED_SRVS_STATE_KEY, published);
+        upsertSrvs.run(commanderId, published);
+      };
+      const saveSrvs = (value) => {
+        moduleState.set(SRVS_STATE_KEY, value);
+        publishSrvs();
+      };
+      const setSrv = (id, changes) => saveSrvs({ ...srvs(), [id]: { ...srvs()[id], ...changes } });
       const forgetSrv = (id) => {
         const { [id]: forgotten, ...others } = srvs();
-        moduleState.set(SRVS_STATE_KEY, others);
+        saveSrvs(others);
+      };
+      // A Rhino's number keeps while it's out, so labels don't swap when another docks; a launch takes
+      // the lowest number free (launch order, until one docks and its number comes free).
+      const nextRhinoNumber = () => {
+        const taken = new Set(Object.values(srvs()).filter((srv) => srv.type === RHINO).map((srv) => srv.number));
+        let number = 1;
+        while (taken.has(number)) number += 1;
+        return number;
+      };
+      /** Mined cargo in this SRV's tally that the game took away with it (it isn't out any more). */
+      const loseLeftBehind = (holds, srvId) => {
+        const hold = holds.srvs?.[srvId];
+        if (!hold) return;
+        for (const [key, tonnes] of Object.entries(hold)) recordLoss('left_behind', 'srv', key, holds.names?.[key] ?? key, tonnes);
+        delete holds.srvs[srvId];
       };
       /** Out of any SRV: in the ship, on foot or in a taxi (or in this other SRV, which isn't a Rhino). */
       const leaveRhino = (drivenId = null) => {
         moduleState.set(IN_RHINO_STATE_KEY, false);
         moduleState.set(DRIVEN_SRV_STATE_KEY, drivenId);
         if (drivenId !== null) moduleState.set(LAST_SRV_STATE_KEY, drivenId);
+        publishSrvs();
       };
       /**
        * Driving this Rhino now: the surface session on this body carries on (another Rhino's, or
@@ -449,6 +497,7 @@ export default defineStatModule({
         moduleState.set(IN_RHINO_STATE_KEY, true);
         moduleState.set(DRIVEN_SRV_STATE_KEY, id);
         moduleState.set(LAST_SRV_STATE_KEY, id);
+        publishSrvs();
         const hull = srvs()[id]?.hull ?? null;
         upsertSrvHull.run(commanderId, hull?.health ?? null, hull?.at ?? null);
         const system = place().system ?? null;
@@ -459,7 +508,11 @@ export default defineStatModule({
         // Only the Rhino mines, so driving it is mining: on the live panel from now (its fuel and
         // hull matter while placing rigs, before the first tonne). Dropped at its end if nothing was
         // refined.
-        if (!resumeSession({ kind: 'surface', system, body })) markActivity(beginSession({ kind: 'surface', isStartKnown: true, body }));
+        if (resumeSession({ kind: 'surface', system, body })) return;
+        // A new drive: Rhinos still listed from an earlier one (never seen to dock) aren't part of
+        // it, and this one is #1.
+        saveSrvs({ [id]: { ...srvs()[id], number: 1 } });
+        markActivity(beginSession({ kind: 'surface', isStartKnown: true, body }));
       };
 
       switch (event) {
@@ -468,17 +521,21 @@ export default defineStatModule({
           endSession(timestamp, 'crash');
           const shipType = normalizeItem(data.Ship);
           if (isOwnShip(data.Ship, data.ShipID)) moduleState.set(SHIP_STATE_KEY, { type: shipType, name: data.ShipName ?? null });
-          // Logging in in an SRV gives its ID (as ShipID). Any other SRV still out is of unknown
-          // kind until it docks (see MiningRefined).
-          const loggedInSrv = shipType === RHINO ? srvs()[data.ShipID] : null;
-          moduleState.set(SRVS_STATE_KEY, {});
+          // A relog with two Rhinos out sometimes sends one back to the ship, its cargo lost, and no
+          // event says so (in game, 2026-12-20: a relog in one Rhino lost the other six times out of
+          // six, a relog on foot kept both twice and lost one another time). So every Rhino but the
+          // one logged in to is unconfirmed until it's driven again; one that went counts as left
+          // behind when its bay next launches, as a launch always starts empty. Logging in in an SRV
+          // gives its ID (as ShipID).
+          const unconfirmed = Object.fromEntries(Object.entries(srvs()).map(([id, srv]) => [id, { ...srv, isUnconfirmed: true }]));
+          if (shipType === RHINO) {
+            unconfirmed[data.ShipID] = { ...unconfirmed[data.ShipID], type: RHINO, number: unconfirmed[data.ShipID]?.number ?? nextRhinoNumber(), isUnconfirmed: false };
+          }
+          saveSrvs(unconfirmed);
           leaveRhino();
           // In the Rhino: a relog carries the drive on; otherwise listed (and on the live panel)
           // straight away, as a launch is. In a ring, Location (next) carries it on.
-          if (shipType === RHINO) {
-            setSrv(data.ShipID, { type: RHINO, hull: loggedInSrv?.hull ?? null });
-            enterRhino(data.ShipID);
-          }
+          if (shipType === RHINO) enterRhino(data.ShipID);
           return;
         }
 
@@ -527,7 +584,13 @@ export default defineStatModule({
           const type = normalizeItem(data.SRVType);
           // A new drive, its hull not logged yet: docking the Rhino repairs it (checked in game; no
           // event says so).
-          setSrv(data.ID, { type, body: place().body ?? null, hull: null });
+          // Every launch starts empty (checked in game), even of a Rhino that never docked (left behind
+          // on leaving the body, say): what its tally still held went with it.
+          const holds = mined();
+          loseLeftBehind(holds, data.ID);
+          moduleState.set(MINED_STATE_KEY, holds);
+          forgetSrv(data.ID);
+          setSrv(data.ID, { type, number: type === RHINO ? nextRhinoNumber() : null, cargo: null, body: place().body ?? null, hull: null });
           if (type !== RHINO) {
             leaveRhino(data.ID);
             return;
@@ -540,7 +603,9 @@ export default defineStatModule({
 
         case 'Embark':
         case 'Disembark': {
-          // Getting into an SRV on foot: Embark says which, by ID, not what kind it is.
+          // Getting into an SRV on foot: Embark says which, by ID, not what kind it is. Getting into
+          // one confirms it's still out after a relog.
+          if (event === 'Embark' && data.SRV && srvs()[data.ID]?.isUnconfirmed) setSrv(data.ID, { isUnconfirmed: false });
           if (event === 'Disembark' || !data.SRV) {
             leaveRhino();
           } else if (srvs()[data.ID]?.type === RHINO) {
@@ -554,7 +619,9 @@ export default defineStatModule({
         case 'DockSRV': {
           forgetSrv(data.ID);
           // The last Rhino out on this body: the drive is over (another still out is the same one).
-          const isAnotherRhinoOut = Object.values(srvs()).some((srv) => srv.type === RHINO && srv.body === (place().body ?? null));
+          // One unconfirmed since a relog may be gone, so it doesn't keep the drive open: getting
+          // back into it soon after carries the drive on anyway.
+          const isAnotherRhinoOut = Object.values(srvs()).some((srv) => srv.type === RHINO && !srv.isUnconfirmed && srv.body === (place().body ?? null));
           if (isInRhino() && !isAnotherRhinoOut) endSession(timestamp, 'srv_docked');
           // Its cargo goes into the ship's hold.
           const holds = mined();
@@ -601,7 +668,7 @@ export default defineStatModule({
           loseHolds(holds, 'srv', Object.values(holds.srvs ?? {}));
           moduleState.set(MINED_STATE_KEY, { ...holds, ship: {}, srvs: {} });
           endSession(timestamp, 'died');
-          moduleState.set(SRVS_STATE_KEY, {});
+          saveSrvs({});
           leaveRhino();
           return;
         }
@@ -697,7 +764,7 @@ export default defineStatModule({
           // Refining in an SRV of unknown kind (out before a relog, say): only the Rhino mines.
           const drivenId = moduleState.get(DRIVEN_SRV_STATE_KEY);
           if (!isInRhino() && drivenId !== null && drivenId !== undefined && !srvs()[drivenId]) {
-            setSrv(drivenId, { type: RHINO, body: place().body ?? null, hull: null });
+            setSrv(drivenId, { type: RHINO, number: nextRhinoNumber(), body: place().body ?? null, hull: null });
             enterRhino(drivenId);
           }
           const session = ensureSession();
@@ -765,6 +832,9 @@ export default defineStatModule({
         }
 
         case 'Cargo': {
+          // An SRV's count is the one being driven (or just left): kept for the panel's list.
+          const lastSrvId = moduleState.get(LAST_SRV_STATE_KEY) ?? null;
+          if (data.Vessel === 'SRV' && Number.isFinite(data.Count) && srvs()[lastSrvId]) setSrv(lastSrvId, { cargo: data.Count });
           // A full list: mined cargo can't be more than what's there (some leaves without an event).
           if (!Array.isArray(data.Inventory)) return;
           const holds = mined();
@@ -796,8 +866,9 @@ export default defineStatModule({
       if (SESSION_END_REASONS[event]) {
         if (data.StarSystem) setPlace({ system: data.StarSystem, body: null });
         endSession(timestamp, SESSION_END_REASONS[event]);
-        // Any SRV left out isn't coming back.
-        if (SESSION_END_REASONS[event] === 'jump') moduleState.set(SRVS_STATE_KEY, {});
+        // Any SRV left out on leaving the body isn't coming back (its cargo counts as left behind at
+        // its bay's next launch).
+        if (SESSION_END_REASONS[event] === 'jump' || SESSION_END_REASONS[event] === 'supercruise') saveSrvs({});
       }
     };
   },
@@ -849,6 +920,7 @@ export default defineStatModule({
           tonnes: losses.reduce((total, loss) => total + loss.tonnes, 0),
           destroyed: losses.filter((loss) => loss.kind === 'destroyed').reduce((total, loss) => total + loss.tonnes, 0),
           ejected: losses.filter((loss) => loss.kind === 'ejected').reduce((total, loss) => total + loss.tonnes, 0),
+          leftBehind: losses.filter((loss) => loss.kind === 'left_behind').reduce((total, loss) => total + loss.tonnes, 0),
           count: losses.length,
           recent: losses.slice(0, 10),
         },
@@ -1002,7 +1074,7 @@ export default defineStatModule({
         SELECT ${sessionColumns},
           EXISTS (SELECT 1 FROM journal_files WHERE journal_files.commander_id = mining_sessions.commander_id AND journal_files.is_active = 1) AS is_journal_active,
           mining_status.cargo_capacity, mining_status.last_prospect, mining_status.paused_session_id, mining_status.paused_until,
-          mining_status.srv_hull, mining_status.srv_hull_at
+          mining_status.srv_hull, mining_status.srv_hull_at, mining_status.srvs
         FROM mining_sessions JOIN commanders ON commanders.id = mining_sessions.commander_id
         LEFT JOIN mining_status ON mining_status.commander_id = mining_sessions.commander_id
         WHERE mining_sessions.id IN (SELECT MAX(id) FROM mining_sessions GROUP BY commander_id) AND (? IS NULL OR mining_sessions.commander_id = ?)
@@ -1052,6 +1124,8 @@ export default defineStatModule({
           // The Rhino's hull as last logged on this drive: the game logs it only at some levels, so
           // the panel only warns when it's low rather than showing it.
           srvHull: isSurface && row.srv_hull_at ? { health: row.srv_hull, at: row.srv_hull_at } : null,
+          // The Rhinos out, numbered in launch order, each with its cargo as last listed.
+          rhinos: isSurface && row.srvs ? JSON.parse(row.srvs) : [],
           lastProspect: isProspectOfLastRock ? null : lastProspect,
         };
       });

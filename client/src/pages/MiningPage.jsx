@@ -25,7 +25,7 @@ const END_REASONS = {
   srv_docked: 'SRV docked', srv_lost: 'SRV lost',
 };
 const CYCLE_NOTE = 'From the last rock’s last fragment (or dropping into the ring) until the next crack, and not counted when it had more than 30 minutes without mining (time away). Cores without a known start (cracked first after logging in inside the ring) aren’t counted.';
-const LOST_NOTE = 'Mined cargo that was never sold: destroyed with the ship or SRV, or ejected (meeting a pirate’s demand included). Ejected cargo only counts up to the mined tonnes of it aboard.';
+const LOST_NOTE = 'Mined cargo that was never sold: destroyed with the ship or SRV, ejected (meeting a pirate’s demand included), or left behind in a Rhino the game sent back to the ship at a relog, or that you left out (counted when it next launches, as it comes out empty). Ejected cargo only counts up to the mined tonnes of it aboard.';
 // Fewer limpets than this left warns.
 const LOW_LIMPETS = 5;
 // Less of the Rhino's tank than this left warns, and under half of it is an alarm.
@@ -111,7 +111,12 @@ function CurrentSessionSection({ statuses, shipStatusByCommander, showCommander 
  */
 function MiningSessionPanel({ status, shipStatus, showCommander }) {
   const now = useNow(1000);
-  const { session, rock, cores, hold, limpets, lastProspect, topCommodity, usualCycleSeconds, srvFuelCapacity, idleGapSeconds, srvHull } = status;
+  const { session, rock, cores, hold, limpets, lastProspect, topCommodity, usualCycleSeconds, srvFuelCapacity, idleGapSeconds, srvHull, rhinos = [] } = status;
+  // With more than one Rhino out, each goes by its number (launch order): the one driven (or last
+  // driven) in the cargo tile and alerts, the others on a line of their own.
+  const currentRhino = rhinos.length > 1 ? rhinos.find((rhino) => rhino.isCurrent) ?? null : null;
+  const rhinoName = currentRhino ? `Rhino #${currentRhino.number}` : 'The Rhino';
+  const otherRhinos = currentRhino ? rhinos.filter((rhino) => rhino !== currentRhino) : [];
   const isActive = session.isActive;
   const endMs = isActive ? now : Date.parse(session.ended_at);
   // While mining, the quiet gap under way counts only up to the server's limit, as it will once it ends.
@@ -140,11 +145,11 @@ function MiningSessionPanel({ status, shipStatus, showCommander }) {
   const srvFuelTone = srvFuelShare === null ? undefined : srvFuelShare < LOW_SRV_FUEL_SHARE / 2 ? 'danger' : srvFuelShare < LOW_SRV_FUEL_SHARE ? 'warning' : undefined;
 
   const alerts = [];
-  if (isActive && isHoldFull) alerts.push({ tone: 'danger', text: isSurface ? 'The Rhino’s hold is full, so nothing more will refine.' : 'Your cargo hold is full, so fragments won’t refine.' });
+  if (isActive && isHoldFull) alerts.push({ tone: 'danger', text: isSurface ? `${rhinoName}’s hold is full, so nothing more will refine.` : 'Your cargo hold is full, so fragments won’t refine.' });
   // Only an alert, and without the logged figure: the game logs the Rhino's hull at some levels, not
   // as it changes, so it may well be lower by now.
-  if (isActive && srvHull && srvHull.health < LOW_SRV_HULL) alerts.push({ tone: 'danger', text: `The Rhino’s hull is below ${Math.round(LOW_SRV_HULL * 100)}%.` });
-  if (srvFuelTone) alerts.push({ tone: srvFuelTone, text: `The Rhino is down to ${Math.round(srvFuelShare * 100)}% fuel.` });
+  if (isActive && srvHull && srvHull.health < LOW_SRV_HULL) alerts.push({ tone: 'danger', text: `${rhinoName}’s hull is below ${Math.round(LOW_SRV_HULL * 100)}%.` });
+  if (srvFuelTone) alerts.push({ tone: srvFuelTone, text: `${rhinoName} is down to ${Math.round(srvFuelShare * 100)}% fuel.` });
   if (isActive && limpets === 0) alerts.push({ tone: 'danger', text: 'You’re out of limpets.' });
   else if (isActive && limpetTone === 'warning') alerts.push({ tone: 'warning', text: `Only ${limpets} ${limpets === 1 ? 'limpet' : 'limpets'} left.` });
   const alertTone = alerts.some((alert) => alert.tone === 'danger') ? 'danger' : alerts.length ? 'warning' : null;
@@ -232,14 +237,25 @@ function MiningSessionPanel({ status, shipStatus, showCommander }) {
     );
   }
   metrics.push({
-    label: isSurface ? 'Rhino cargo' : 'Cargo hold',
+    key: 'cargo',
+    label: isSurface ? (currentRhino ? `Rhino #${currentRhino.number} cargo` : 'Rhino cargo') : 'Cargo hold',
     value: hold?.capacity ? `${Math.round((hold.count / hold.capacity) * 100)}%` : '—',
     tone: isHoldFull ? 'danger' : undefined,
     detail: hold?.capacity
       ? `${formatNumber(hold.count)} of ${formatNumber(hold.capacity)} t${isActive && fullSeconds !== null ? ` · full in ~${formatLength(fullSeconds)}` : ''}`
       : 'capacity unknown',
+    // The other Rhinos out, each with its cargo as the game last listed it; "?" for one that may
+    // have gone back to the ship at a relog.
+    note: otherRhinos.length > 0
+      ? otherRhinos.map((rhino) => `Rhino #${rhino.number}: ${rhino.cargo === null ? '—' : formatNumber(rhino.cargo)} t${rhino.isUnconfirmed ? '?' : ''}`).join(' · ')
+      : null,
     title: isSurface
-      ? 'The Rhino’s own hold (it moves to the ship when the Rhino docks), and how long until it’s full at this session’s rate'
+      ? [
+        `${currentRhino ? `Rhino #${currentRhino.number}, the one you’re driving (or drove last): its` : 'The Rhino’s'} own hold (it moves to the ship when the Rhino docks), and how long until it’s full at this session’s rate.`,
+        otherRhinos.length > 0 && 'Other Rhinos out are numbered as they launched.',
+        otherRhinos.some((rhino) => rhino.isUnconfirmed)
+          && 'A “?” is one you haven’t driven since logging back in: a relog sometimes sends a second Rhino back to the ship, its cargo lost, and the journal doesn’t say. Getting into it confirms it’s still there.',
+      ].filter(Boolean).join(' ')
       : 'The hold, and how long until it’s full at this session’s rate',
   });
   if (isSurface && isActive) {
@@ -294,10 +310,11 @@ function MiningSessionPanel({ status, shipStatus, showCommander }) {
       ))}
       <div className="combat-metrics">
         {metrics.map((metric) => (
-          <div key={metric.label} className={`combat-metric ${metric.tone ? `combat-metric-${metric.tone}` : ''}`} title={metric.title}>
+          <div key={metric.key ?? metric.label} className={`combat-metric ${metric.tone ? `combat-metric-${metric.tone}` : ''}`} title={metric.title}>
             <span className="combat-metric-label">{metric.label}</span>
             <span className="combat-metric-value">{metric.value}</span>
             {metric.detail && <span className="combat-metric-detail">{metric.detail}</span>}
+            {metric.note && <span className="combat-metric-detail">{metric.note}</span>}
           </div>
         ))}
       </div>
@@ -345,7 +362,13 @@ function SummaryCards({ rangeParams }) {
             label="Lost"
             value={`${formatNumber(losses.tonnes)} t`}
             tone={losses.tonnes > 0 ? 'warning' : undefined}
-            detail={losses.tonnes > 0 ? `${formatNumber(losses.destroyed)} t destroyed · ${formatNumber(losses.ejected)} t ejected` : null}
+            detail={losses.tonnes > 0
+              ? [
+                `${formatNumber(losses.destroyed)} t destroyed`,
+                `${formatNumber(losses.ejected)} t ejected`,
+                losses.leftBehind > 0 && `${formatNumber(losses.leftBehind)} t left behind`,
+              ].filter(Boolean).join(' · ')
+              : null}
             title={[
               LOST_NOTE,
               ...losses.recent.map((loss) => `${formatDateTime(loss.timestamp)} · ${formatNumber(loss.tonnes)} t ${loss.name} · ${describeLoss(loss)}`),
@@ -713,6 +736,7 @@ function describeProspectMaterials(prospect) {
 
 function describeLoss(loss) {
   if (loss.kind === 'ejected') return 'ejected';
+  if (loss.kind === 'left_behind') return 'left behind in a Rhino';
   return loss.vessel === 'srv' ? 'SRV destroyed' : 'ship destroyed';
 }
 

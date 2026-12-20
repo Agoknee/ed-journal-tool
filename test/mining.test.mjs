@@ -410,6 +410,167 @@ test('mining: the hull shown is the driven Rhino’s own', async () => {
   });
 });
 
+test('mining: the live status numbers the Rhinos out in launch order, each with its cargo', async () => {
+  const launchRhino = (at, id) => event('LaunchSRV', { SRVType: 'mev_rhino', SRVType_Localised: 'SRV Rhino', ID: id, PlayerControlled: true }, at);
+  const dockRhino = (at, id) => event('DockSRV', { SRVType: 'mev_rhino', ID: id }, at);
+  const getOut = (at, id) => event('Disembark', { SRV: true, ID: id, OnPlanet: true }, at);
+  const getInto = (at, id) => event('Embark', { SRV: true, ID: id, OnPlanet: true }, at);
+  const srvCargo = (at, count) => event('Cargo', { Vessel: 'SRV', Count: count }, at);
+  const bothOut = [
+    event('Touchdown', { Body: 'Col 285 7 a', StarSystem: 'Peng' }, T(1)),
+    launchRhino(T(1, 1), 46),
+    srvCargo(T(1, 1, 5), 0),
+    ...refineMany(1, 2, 'Tritium', 3),
+    srvCargo(T(1, 3), 3),
+    getOut(T(1, 10), 46),
+    launchRhino(T(1, 20), 47),
+    srvCargo(T(1, 20, 5), 0),
+    ...refineMany(1, 21, 'Tritium', 2),
+    srvCargo(T(1, 22), 2),
+    getOut(T(1, 25), 47),
+    getInto(T(1, 26), 46),
+  ];
+  const rhinosOf = async (get) => (await get('/status')).commanders[0].rhinos;
+  await withMining(bothOut, async (get) => {
+    assert.deepEqual(await rhinosOf(get), [
+      { number: 1, cargo: 3, isCurrent: true, isUnconfirmed: false },
+      { number: 2, cargo: 2, isCurrent: false, isUnconfirmed: false },
+    ], 'back in #1, the first launched');
+  });
+
+  // #2 docks and goes out again: #1 keeps its number, and the relaunch takes the free #2.
+  const relaunched = [...bothOut, getOut(T(1, 27), 46), getInto(T(1, 28), 47), dockRhino(T(1, 30), 47), launchRhino(T(1, 32), 47), srvCargo(T(1, 32, 5), 0)];
+  await withMining(relaunched, async (get) => {
+    assert.deepEqual(await rhinosOf(get), [
+      { number: 1, cargo: 3, isCurrent: false, isUnconfirmed: false },
+      { number: 2, cargo: 0, isCurrent: true, isUnconfirmed: false },
+    ]);
+  });
+
+  // Both docked: numbering starts again.
+  await withMining([...relaunched, dockRhino(T(1, 40), 47), getInto(T(1, 41), 46), dockRhino(T(1, 45), 46), launchRhino(T(1, 50), 47)], async (get) => {
+    assert.deepEqual(await rhinosOf(get), [{ number: 1, cargo: null, isCurrent: true, isUnconfirmed: false }]);
+  });
+
+  // #2 never seen to dock, and a new drive hours later: it isn't listed, and the launch is #1.
+  await withMining([...bothOut, event('Shutdown', {}, T(1, 30))], async (get, fixture) => {
+    fixture.writeJournal([
+      ...sessionStart({ ship: 'corsair', shipId: 1, at: T(9) }),
+      launchRhino(T(9, 5), 46),
+    ]);
+    await fixture.build();
+    assert.deepEqual(await rhinosOf(get), [{ number: 1, cargo: null, isCurrent: true, isUnconfirmed: false }]);
+  });
+});
+
+test('mining: after a relog the other Rhinos are unconfirmed, and one that went is left behind at its next launch', async () => {
+  const launchRhino = (at, id) => event('LaunchSRV', { SRVType: 'mev_rhino', SRVType_Localised: 'SRV Rhino', ID: id, PlayerControlled: true }, at);
+  const dockRhino = (at, id) => event('DockSRV', { SRVType: 'mev_rhino', ID: id }, at);
+  const getOut = (at, id) => event('Disembark', { SRV: true, ID: id, OnPlanet: true }, at);
+  const getInto = (at, id) => event('Embark', { SRV: true, ID: id, OnPlanet: true }, at);
+  const twoRhinosOut = [
+    event('Touchdown', { Body: 'Col 285 7 a', StarSystem: 'Peng' }, T(1)),
+    launchRhino(T(1, 1), 46),
+    ...refineMany(1, 2, 'Tritium', 5),
+    getOut(T(1, 10), 46),
+    launchRhino(T(1, 20), 47),
+    ...refineMany(1, 21, 'Water', 2),
+    getOut(T(1, 25), 47),
+    getInto(T(1, 26), 46),
+    event('Music', { MusicTrack: 'MainMenu' }, T(1, 30)),
+  ];
+
+  // Logged back in in A: B is unconfirmed (it was gone, five times in game), so A docking ends the
+  // drive. B's bay launching (empty) then counts its 2 t as left behind, in the drive it carries on.
+  await withMining(twoRhinosOut, async (get, fixture) => {
+    fixture.writeJournal([
+      ...sessionStart({ ship: 'MEV_Rhino', shipId: 46, at: T(1, 32) }),
+      refine(T(1, 33), 'Tritium'),
+    ]);
+    await fixture.build();
+    assert.deepEqual((await get('/status')).commanders[0].rhinos.map((rhino) => [rhino.number, rhino.isCurrent, rhino.isUnconfirmed]), [
+      [1, true, false],
+      [2, false, true],
+    ]);
+    fixture.writeJournal([
+      ...sessionStart({ ship: 'MEV_Rhino', shipId: 46, at: T(1, 34) }),
+      dockRhino(T(1, 35), 46),
+      event('Shutdown', {}, T(1, 36)),
+    ]);
+    await fixture.build();
+    assert.equal((await get('/sessions')).rows[0].end_reason, 'srv_docked', 'unconfirmed B doesn’t keep it open');
+    fixture.writeJournal([
+      ...sessionStart({ ship: 'corsair', shipId: 1, at: T(1, 38) }),
+      launchRhino(T(1, 39), 47),
+    ]);
+    await fixture.build();
+    const summary = await get('/summary');
+    assert.deepEqual(summary.losses.recent.map((loss) => [loss.kind, loss.vessel, loss.name, loss.tonnes]), [['left_behind', 'srv', 'Water', 2]]);
+    const { rows } = await get('/sessions');
+    assert.deepEqual(rows.map((session) => [session.started_at, session.end_reason, session.lost_tonnes]), [[T(1, 1), null, 2]], 'carried on after the dock');
+    assert.deepEqual((await get('/status')).commanders[0].rhinos, [{ number: 1, cargo: null, isCurrent: true, isUnconfirmed: false }]);
+  });
+
+  // Logged back in in A, and B was still there after all: getting into it confirms it, and its
+  // cargo goes into the ship when it docks, nothing lost.
+  await withMining(twoRhinosOut, async (get, fixture) => {
+    fixture.writeJournal([
+      ...sessionStart({ ship: 'MEV_Rhino', shipId: 46, at: T(1, 32) }),
+      getOut(T(1, 33), 46),
+      getInto(T(1, 34), 47),
+    ]);
+    await fixture.build();
+    assert.deepEqual((await get('/status')).commanders[0].rhinos.map((rhino) => [rhino.number, rhino.isUnconfirmed]), [[1, false], [2, false]]);
+    fixture.writeJournal([
+      ...sessionStart({ ship: 'MEV_Rhino', shipId: 47, at: T(1, 35) }),
+      dockRhino(T(1, 36), 47),
+      event('Died', {}, T(1, 40)),
+    ]);
+    await fixture.build();
+    const summary = await get('/summary');
+    assert.equal(summary.losses.leftBehind, 0);
+  });
+
+  // Logged back in on foot: both are still listed, and B's 2 t go into the ship when it docks.
+  await withMining([...twoRhinosOut.slice(0, -1), getOut(T(1, 28), 46), event('Music', { MusicTrack: 'MainMenu' }, T(1, 30))], async (get, fixture) => {
+    fixture.writeJournal([
+      ...sessionStart({ ship: 'ExplorationSuit_Class5', shipId: 4293000002, at: T(1, 32) }),
+      event('Location', { StarSystem: 'Peng', Body: 'Col 285 7 a', BodyType: 'Planet' }, T(1, 32)),
+    ]);
+    await fixture.build();
+    fixture.writeJournal([
+      ...sessionStart({ ship: 'ExplorationSuit_Class5', shipId: 4293000002, at: T(1, 33) }),
+      event('Location', { StarSystem: 'Peng', Body: 'Col 285 7 a', BodyType: 'Planet' }, T(1, 33)),
+      getInto(T(1, 34), 47),
+      refine(T(1, 35), 'Water'),
+      dockRhino(T(1, 36), 47),
+      event('Died', {}, T(1, 40)),
+    ]);
+    await fixture.build();
+    const summary = await get('/summary');
+    assert.equal(summary.losses.leftBehind, 0);
+    assert.deepEqual(summary.losses.recent.map((loss) => [loss.kind, loss.vessel, loss.name, loss.tonnes]).sort(), [
+      ['destroyed', 'ship', 'Water', 3],
+      ['destroyed', 'srv', 'Tritium', 5],
+    ], 'A never docked, so its 5 t were still in it');
+  });
+
+  // Flown off with B still out: it's off the list, and its 2 t count as left behind when its bay
+  // next launches (empty, as every launch is).
+  const boardShip = (at) => event('Embark', { SRV: false, ID: 1, OnPlanet: true }, at);
+  await withMining([...twoRhinosOut.slice(0, -1), getOut(T(1, 28), 46), boardShip(T(1, 29)), leave(T(1, 30))], async (get, fixture) => {
+    fixture.writeJournal([
+      ...sessionStart({ ship: 'corsair', shipId: 1, at: T(2) }),
+      event('Touchdown', { Body: 'Col 285 7 b', StarSystem: 'Peng' }, T(2, 1)),
+      launchRhino(T(2, 2), 47),
+    ]);
+    await fixture.build();
+    const summary = await get('/summary');
+    assert.deepEqual(summary.losses.recent.map((loss) => [loss.kind, loss.name, loss.tonnes]), [['left_behind', 'Water', 2]]);
+    assert.deepEqual((await get('/status')).commanders[0].rhinos.map((rhino) => rhino.number), [1], 'A, left behind too, isn’t listed');
+  });
+});
+
 test('mining: logging back in soon after quitting carries the session on, with time away as usual', async () => {
   const quit = (at) => event('Music', { MusicTrack: 'MainMenu' }, at);
   await withMining([
