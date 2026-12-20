@@ -13,7 +13,7 @@ export class EventHub extends EventEmitter {
   }
 
   /**
-   * @param {'journals' | 'stats' | 'scan' | 'statsBuild' | 'compression' | 'chat' | 'clock' | 'update' | 'reporting' | 'notes' | 'ticks' | 'adjustments' | 'hauling' | 'shipStatus' | 'afkMonitor'} topic
+   * @param {'journals' | 'stats' | 'scan' | 'statsBuild' | 'compression' | 'chat' | 'clock' | 'update' | 'reporting' | 'notes' | 'ticks' | 'adjustments' | 'hauling' | 'shipStatus' | 'afkMonitor' | 'frontier'} topic
    * @param {object} payload
    */
   publish(topic, payload = {}) {

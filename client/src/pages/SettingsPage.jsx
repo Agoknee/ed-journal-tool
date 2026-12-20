@@ -5,7 +5,9 @@ import CopyableText from '../components/CopyableText.jsx';
 import { Badge, KeyValueList, Section, StatCard, StatGrid } from '../components/ui.jsx';
 import { formatBytes, formatDateTime, formatNumber } from '../format.js';
 import { useApi } from '../hooks/use-api.js';
+import { FRONTIER_SETTINGS_ELEMENT_ID, FRONTIER_SETTINGS_HREF } from '../hooks/use-frontier.js';
 import AfkMonitorSection, { AFK_MONITOR_SETTINGS_HREF } from './settings/AfkMonitorSection.jsx';
+import FrontierApiSection from './settings/FrontierApiSection.jsx';
 import ReportingSection from './settings/ReportingSection.jsx';
 import SqlQuerySection from './settings/SqlQuerySection.jsx';
 import StatModulesSection from './settings/StatModulesSection.jsx';
@@ -52,6 +54,8 @@ export default function SettingsPage() {
     if (!isLoaded) return;
     const elementIdsByHref = {
       [REPORTING_SETTINGS_HREF]: REPORTING_SETTINGS_ELEMENT_ID,
+      // From the Frontier login banner, and back from Frontier's login page (/frontier/callback).
+      [FRONTIER_SETTINGS_HREF]: FRONTIER_SETTINGS_ELEMENT_ID,
       [AFK_MONITOR_SETTINGS_HREF]: 'settings-afk-monitor',
       // From the Chat page, opened while chat recording is off.
       '#/settings/chat': 'settings-chat',
@@ -67,6 +71,7 @@ export default function SettingsPage() {
       <PasswordSection hasPassword={state.hasPassword} isLocal={state.isLocal} isSecure={state.isSecure} onChanged={() => setLoadCount((count) => count + 1)} />
       <UpdatesSection checkForUpdates={state.settings.checkForUpdates} onChanged={() => setLoadCount((count) => count + 1)} />
       <ReportingSection />
+      <FrontierApiSection />
       <AfkMonitorSection hasPassword={state.hasPassword} />
       <DatabaseSection
         needsPassword={state.hasPassword && !state.isLocal}

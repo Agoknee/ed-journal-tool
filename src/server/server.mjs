@@ -8,6 +8,7 @@ import { createAfkMonitorRoutes } from './routes/afk-monitor-routes.mjs';
 import { createBgsAdjustmentRoutes } from './routes/bgs-adjustment-routes.mjs';
 import { createDatabaseRoutes } from './routes/database-routes.mjs';
 import { createEventRoutes } from './routes/event-routes.mjs';
+import { createFrontierCallback, createFrontierRoutes } from './routes/frontier-routes.mjs';
 import { createHaulingProjectRoutes } from './routes/hauling-project-routes.mjs';
 import { createJournalRoutes } from './routes/journal-routes.mjs';
 import { createNoteRoutes } from './routes/note-routes.mjs';
@@ -35,8 +36,9 @@ import { createSqlRoutes } from './routes/sql-routes.mjs';
  * @param {{ busyReason: () => string | null, reset: (options: { keepCopy?: boolean }) => Promise<{ copy: object | null }>, shrink: () => Promise<{ beforeBytes: number, afterBytes: number }> }} options.databaseReset  (see app.mjs)
  * @param {string[]} [options.trustedProxies]  reverse proxies whose X-Forwarded-* headers are believed (--trust-proxy)
  * @param {import('../afk-monitor/afk-monitor-launcher.mjs').AfkMonitorLauncher} [options.afkMonitorLauncher]  starting ED AFK Monitor
+ * @param {import('../frontier/frontier-api.mjs').FrontierApi} [options.frontierApi]  Frontier's API
  */
-export function createServer({ database, databasePath, statsEngine, journalMonitor, clockMonitor, updateMonitor, reporter, statusMonitor, eventHub, journalDirectories, journalSearch, compression, chatRecording, inaraAssetDirectory, settings, databaseReset, trustedProxies, afkMonitorLauncher }) {
+export function createServer({ database, databasePath, statsEngine, journalMonitor, clockMonitor, updateMonitor, reporter, statusMonitor, eventHub, journalDirectories, journalSearch, compression, chatRecording, inaraAssetDirectory, settings, databaseReset, trustedProxies, afkMonitorLauncher, frontierApi }) {
   const app = express();
   app.disable('x-powered-by');
   // Only from these does request.secure follow X-Forwarded-Proto (HTTPS at the proxy), and
@@ -113,6 +115,7 @@ export function createServer({ database, databasePath, statsEngine, journalMonit
   apiRouter.use('/bgs-adjustments', createBgsAdjustmentRoutes(database, eventHub));
   apiRouter.use('/', createHaulingProjectRoutes(database, eventHub));
   if (reporter) apiRouter.use('/reporting', createReportingRoutes({ reporter }));
+  if (frontierApi) apiRouter.use('/frontier', createFrontierRoutes({ frontierApi }));
   if (afkMonitorLauncher) apiRouter.use('/afk-monitor', createAfkMonitorRoutes({ launcher: afkMonitorLauncher, checkCurrentPassword: auth.checkCurrentPassword }));
 
   // GET /api/stats -> registered stat modules
@@ -143,6 +146,10 @@ export function createServer({ database, databasePath, statsEngine, journalMonit
   });
 
   app.use('/api', apiRouter);
+
+  // Where Frontier sends the browser back after logging in (frontier-routes.mjs): outside /api, as
+  // it's a page the browser opens, not an API call; it only works from this computer.
+  if (frontierApi) app.get('/frontier/callback', createFrontierCallback({ frontierApi }));
 
   // The Inara artwork, downloaded into the data folder on first run (assets/inara-assets.mjs). A
   // file that isn't there (yet) is a plain 404, so the dashboard hides that picture; it never falls

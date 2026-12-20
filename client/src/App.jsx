@@ -5,6 +5,7 @@ import { useStoredState } from './hooks/use-stored-state.js';
 import { copyToClipboard } from './clipboard.js';
 import { formatDateTime, formatRelativeTime } from './format.js';
 import NavIcon from './components/NavIcon.jsx';
+import { FrontierLoginBanner } from './components/FrontierLoginBanner.jsx';
 import { ReportingBanner } from './components/ReportingControls.jsx';
 import BgsPage from './pages/BgsPage.jsx';
 import CarriersPage from './pages/CarriersPage.jsx';
@@ -145,6 +146,7 @@ const PAGES = [
     { label: 'Password' },
     { label: 'Updates', targetId: 'settings-updates' },
     { label: 'Reporting', targetId: 'settings-reporting' },
+    { label: 'Frontier API', targetId: 'settings-frontier' },
     { label: 'AFK Monitor', targetId: 'settings-afk-monitor' },
     { label: 'Database', targetId: 'settings-database' },
     { label: 'SQL Query', targetId: 'settings-sql' },
@@ -326,6 +328,7 @@ export default function App() {
         <ClockBanner />
         <UpdateBanner />
         <ReportingBanner commanders={commanders} commanderFilter={commanderFilter} />
+        <FrontierLoginBanner />
         <ActivePage commanderFilter={commanderFilter} commanders={commanders} />
       </main>
     </div>

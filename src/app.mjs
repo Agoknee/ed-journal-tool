@@ -21,6 +21,9 @@ import { startMockReportingServers } from './reporting/mock-servers.mjs';
 import { Reporter } from './reporting/reporter.mjs';
 import { ReportingSettings } from './reporting/reporting-settings.mjs';
 import { SecretStore } from './settings/secret-store.mjs';
+import { FrontierApi } from './frontier/frontier-api.mjs';
+import { frontierEndpoints, frontierRedirectUri } from './frontier/frontier-endpoints.mjs';
+import { FrontierSettings } from './frontier/frontier-settings.mjs';
 import { getChatRecording, reloadChatRecording, removeStoredChat, setChatRecording } from './journals/chat-recording.mjs';
 import { JournalIngester } from './journals/journal-ingester.mjs';
 import { SettingsStore } from './settings/settings-store.mjs';
@@ -163,14 +166,25 @@ export async function startApp() {
   // Reporting to EDDN, Inara and EDSM: off until turned on in Settings. --mock-reporting (the
   // development server, npm start) sends to local stand-ins instead (reporting/endpoints.mjs).
   const killSwitches = new KillSwitchMonitor();
+  const secrets = new SecretStore();
   const reporter = new Reporter({
     database,
     eventHub,
-    reportingSettings: new ReportingSettings({ settings, secrets: new SecretStore() }),
+    reportingSettings: new ReportingSettings({ settings, secrets }),
     killSwitches,
     endpoints: reportingEndpoints({ useMocks: options.mockReporting }),
   });
   const mockReportingServers = options.mockReporting ? await startMockReporting() : null;
+  // Frontier's API: off until a commander logs in from Settings. The development server uses a
+  // stand-in (on the reporting stand-ins' server), never the real Frontier (frontier-endpoints.mjs).
+  const frontierApi = new FrontierApi({
+    database,
+    frontierSettings: new FrontierSettings({ settings, secrets }),
+    endpoints: frontierEndpoints({ useMocks: options.mockReporting }),
+    redirectUri: frontierRedirectUri(options.port),
+    eventHub,
+    killSwitches,
+  });
   // Starting ED AFK Monitor from the combat panel. The development server has it write its Discord
   // messages to its console (-t) rather than send them, as with reporting.
   const afkMonitorLauncher = new AfkMonitorLauncher({ settings, database, eventHub, isTestMode: options.mockReporting });
@@ -201,6 +215,7 @@ export async function startApp() {
     databaseReset,
     trustedProxies: options.trustProxy,
     afkMonitorLauncher,
+    frontierApi,
   });
 
   const httpServer = http.createServer(app);
@@ -266,6 +281,8 @@ export async function startApp() {
   updateMonitor.start();
   killSwitches.start();
   tickMonitor.start();
+  // Checks the Frontier logins of commanders who have it on (in the background).
+  frontierApi.start().catch((error) => logger.warn(`Frontier API: ${error.message}`));
   // The rank, Powerplay and engineer images: downloaded the first time (and whenever some are
   // missing), in the background so it doesn't hold up reading the journals.
   if (options.downloadImages) {
