@@ -8,6 +8,7 @@ import { useApi } from '../hooks/use-api.js';
 import { useListFilters, useTableState } from '../hooks/use-list-filters.js';
 import { STORED_BOOLEAN, useStoredState } from '../hooks/use-stored-state.js';
 import { formatDateTime, formatLightYears, formatNumber } from '../format.js';
+import DocksSection from './travel/DocksSection.jsx';
 import { describeStarClass, getStarClassLabel } from './travel/star-classes.js';
 import './travel/travel.css';
 
@@ -59,111 +60,114 @@ export default function TravelPage({ commanderFilter }) {
   };
 
   return (
-    <Section title="Jumps" description="Supercharged jumps use a neutron star or white dwarf FSD boost. Synthesis-boosted jumps used FSD injection. A first visit is the commander’s first jump into a system in these journals.">
-      <FilterBar filters={filters} updateFilter={updateFilter} searchPlaceholder="Search system…">
-        <select value={jumpType} onChange={(changeEvent) => setJumpType(changeEvent.target.value)} aria-label="Jump type">
-          {JUMP_TYPE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-        </select>
-      </FilterBar>
-      <div className="travel-filters">
-        <ChoiceSelect label="All Ships" value={choiceFilters.ship} choices={choices?.ships} onChange={(value) => updateChoiceFilter('ship', value)} />
-        <ChoiceSelect label="All Stars" value={choiceFilters.starClass} choices={choices?.starClasses} onChange={(value) => updateChoiceFilter('starClass', value)} formatLabel={getStarClassLabel} />
-        <ChoiceSelect label="All Allegiances" value={choiceFilters.allegiance} choices={choices?.allegiances} onChange={(value) => updateChoiceFilter('allegiance', value)} />
-        <ChoiceSelect label="All Economies" value={choiceFilters.economy} choices={choices?.economies} onChange={(value) => updateChoiceFilter('economy', value)} />
-        <ChoiceSelect label="All Governments" value={choiceFilters.government} choices={choices?.governments} onChange={(value) => updateChoiceFilter('government', value)} />
-        <ChoiceSelect label="All Security" value={choiceFilters.security} choices={choices?.securities} onChange={(value) => updateChoiceFilter('security', value)} />
-        <label className="checkbox">
-          <input type="checkbox" checked={isFirstVisitOnly} onChange={(changeEvent) => setIsFirstVisitOnly(changeEvent.target.checked)} />
-          First visits only
-        </label>
-        {hasExtraFilters && <button type="button" onClick={clearExtraFilters}>Clear filters</button>}
-      </div>
+    <>
+      <Section title="Jumps" description="Supercharged jumps use a neutron star or white dwarf FSD boost. Synthesis-boosted jumps used FSD injection. A first visit is the commander’s first jump into a system in these journals.">
+        <FilterBar filters={filters} updateFilter={updateFilter} searchPlaceholder="Search system…">
+          <select value={jumpType} onChange={(changeEvent) => setJumpType(changeEvent.target.value)} aria-label="Jump type">
+            {JUMP_TYPE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+          </select>
+        </FilterBar>
+        <div className="travel-filters">
+          <ChoiceSelect label="All Ships" value={choiceFilters.ship} choices={choices?.ships} onChange={(value) => updateChoiceFilter('ship', value)} />
+          <ChoiceSelect label="All Stars" value={choiceFilters.starClass} choices={choices?.starClasses} onChange={(value) => updateChoiceFilter('starClass', value)} formatLabel={getStarClassLabel} />
+          <ChoiceSelect label="All Allegiances" value={choiceFilters.allegiance} choices={choices?.allegiances} onChange={(value) => updateChoiceFilter('allegiance', value)} />
+          <ChoiceSelect label="All Economies" value={choiceFilters.economy} choices={choices?.economies} onChange={(value) => updateChoiceFilter('economy', value)} />
+          <ChoiceSelect label="All Governments" value={choiceFilters.government} choices={choices?.governments} onChange={(value) => updateChoiceFilter('government', value)} />
+          <ChoiceSelect label="All Security" value={choiceFilters.security} choices={choices?.securities} onChange={(value) => updateChoiceFilter('security', value)} />
+          <label className="checkbox">
+            <input type="checkbox" checked={isFirstVisitOnly} onChange={(changeEvent) => setIsFirstVisitOnly(changeEvent.target.checked)} />
+            First visits only
+          </label>
+          {hasExtraFilters && <button type="button" onClick={clearExtraFilters}>Clear filters</button>}
+        </div>
 
-      <LoadingState requestState={summaryRequest}>
-        {({ combined, perCommander }) => (
-          <>
-            <StatGrid>
-              <StatCard label={jumpType ? selectedJumpTypeLabel : 'Total jumps'} value={formatNumber(combined.total_jumps)} detail={formatLightYears(combined.total_distance_ly)} />
-              <StatCard label="Normal jumps" value={formatNumber(combined.normal_jumps)} detail={combined.taxi_jumps ? `${formatNumber(combined.taxi_jumps)} by taxi` : null} />
-              <StatCard label="Supercharged" value={formatNumber(combined.supercharged_jumps)} tone="accent"
-                detail={combined.fsd_jumps ? `${Math.round((combined.supercharged_jumps / combined.fsd_jumps) * 100)}% of FSD jumps` : null} />
-              <StatCard label="Synthesis boosted" value={formatNumber(combined.synthesis_boosted_jumps)} />
-              <StatCard label="Carrier jumps" value={formatNumber(combined.carrier_jumps)} detail={formatLightYears(combined.carrier_distance_ly)} />
-              <StatCard label="Unique systems" value={formatNumber(combined.unique_systems)} detail={`Longest jump ${formatLightYears(combined.longest_fsd_jump_ly)}`} />
-              <StatCard label="First visits" value={formatNumber(combined.first_visits)} tone="live" detail="jumps into a system for the first time" />
-            </StatGrid>
-            {commanderFilter === 'all' && perCommander.length > 1 && (
-              <DataTable
-                tableId="travel.byCommander"
-                rowKey="commander_id"
-                rows={perCommander}
-                columns={[
-                  { key: 'commander_name', label: 'Commander', render: (row) => `CMDR ${row.commander_name}` },
-                  { key: 'total_jumps', label: 'Jumps', align: 'right' },
-                  { key: 'normal_jumps', label: 'Normal', align: 'right' },
-                  { key: 'supercharged_jumps', label: 'Supercharged', align: 'right' },
-                  { key: 'synthesis_boosted_jumps', label: 'Synthesis', align: 'right' },
-                  { key: 'carrier_jumps', label: 'Carrier', align: 'right' },
-                  { key: 'total_distance_ly', label: 'Distance', align: 'right', render: (row) => formatLightYears(row.total_distance_ly) },
-                  { key: 'unique_systems', label: 'Systems', align: 'right' },
-                  { key: 'first_visits', label: 'First visits', align: 'right' },
-                  { key: 'last_jump_at', label: 'Last jump', render: (row) => formatDateTime(row.last_jump_at) },
-                ]}
-              />
-            )}
-          </>
+        <LoadingState requestState={summaryRequest}>
+          {({ combined, perCommander }) => (
+            <>
+              <StatGrid>
+                <StatCard label={jumpType ? selectedJumpTypeLabel : 'Total jumps'} value={formatNumber(combined.total_jumps)} detail={formatLightYears(combined.total_distance_ly)} />
+                <StatCard label="Normal jumps" value={formatNumber(combined.normal_jumps)} detail={combined.taxi_jumps ? `${formatNumber(combined.taxi_jumps)} by taxi` : null} />
+                <StatCard label="Supercharged" value={formatNumber(combined.supercharged_jumps)} tone="accent"
+                  detail={combined.fsd_jumps ? `${Math.round((combined.supercharged_jumps / combined.fsd_jumps) * 100)}% of FSD jumps` : null} />
+                <StatCard label="Synthesis boosted" value={formatNumber(combined.synthesis_boosted_jumps)} />
+                <StatCard label="Carrier jumps" value={formatNumber(combined.carrier_jumps)} detail={formatLightYears(combined.carrier_distance_ly)} />
+                <StatCard label="Unique systems" value={formatNumber(combined.unique_systems)} detail={`Longest jump ${formatLightYears(combined.longest_fsd_jump_ly)}`} />
+                <StatCard label="First visits" value={formatNumber(combined.first_visits)} tone="live" detail="jumps into a system for the first time" />
+              </StatGrid>
+              {commanderFilter === 'all' && perCommander.length > 1 && (
+                <DataTable
+                  tableId="travel.byCommander"
+                  rowKey="commander_id"
+                  rows={perCommander}
+                  columns={[
+                    { key: 'commander_name', label: 'Commander', render: (row) => `CMDR ${row.commander_name}` },
+                    { key: 'total_jumps', label: 'Jumps', align: 'right' },
+                    { key: 'normal_jumps', label: 'Normal', align: 'right' },
+                    { key: 'supercharged_jumps', label: 'Supercharged', align: 'right' },
+                    { key: 'synthesis_boosted_jumps', label: 'Synthesis', align: 'right' },
+                    { key: 'carrier_jumps', label: 'Carrier', align: 'right' },
+                    { key: 'total_distance_ly', label: 'Distance', align: 'right', render: (row) => formatLightYears(row.total_distance_ly) },
+                    { key: 'unique_systems', label: 'Systems', align: 'right' },
+                    { key: 'first_visits', label: 'First visits', align: 'right' },
+                    { key: 'last_jump_at', label: 'Last jump', render: (row) => formatDateTime(row.last_jump_at) },
+                  ]}
+                />
+              )}
+            </>
+          )}
+        </LoadingState>
+
+        <div className="travel-history-header">
+          <h3 id="travel-history" className="subheading">Jump history</h3>
+          <button
+            type="button"
+            className={isMapShown ? 'travel-map-toggle travel-map-toggle-on' : 'travel-map-toggle'}
+            aria-pressed={isMapShown}
+            onClick={() => setIsMapShown(!isMapShown)}
+            title="A 3D map of the jumps these filters pick, with a time-lapse replay"
+          >
+            <GalaxyIcon />
+            {isMapShown ? 'Hide Galaxy Map' : 'Show Galaxy Map'}
+          </button>
+        </div>
+        {isMapShown && (
+          <Suspense fallback={<div className="galaxy-map"><div className="galaxy-message">Warming up the galaxy map…</div></div>}>
+            <GalaxyMap params={filterParams} commanderFilter={commanderFilter} />
+          </Suspense>
         )}
-      </LoadingState>
-
-      <div className="travel-history-header">
-        <h3 id="travel-history" className="subheading">Jump history</h3>
-        <button
-          type="button"
-          className={isMapShown ? 'travel-map-toggle travel-map-toggle-on' : 'travel-map-toggle'}
-          aria-pressed={isMapShown}
-          onClick={() => setIsMapShown(!isMapShown)}
-          title="A 3D map of the jumps these filters pick, with a time-lapse replay"
-        >
-          <GalaxyIcon />
-          {isMapShown ? 'Hide Galaxy Map' : 'Show Galaxy Map'}
-        </button>
-      </div>
-      {isMapShown && (
-        <Suspense fallback={<div className="galaxy-map"><div className="galaxy-message">Warming up the galaxy map…</div></div>}>
-          <GalaxyMap params={filterParams} commanderFilter={commanderFilter} />
-        </Suspense>
-      )}
-      <DataTable
-        tableId="travel.jumps"
-        isLoading={jumpsRequest.isLoading}
-        rows={jumpsRequest.data?.rows ?? []}
-        sorting={tableState.sorting}
-        pagination={jumpsRequest.data && { ...jumpsRequest.data, onOffsetChange: tableState.onOffsetChange }}
-        emptyMessage="No jumps match."
-        columns={[
-          { key: 'timestamp', label: 'Time', sortKey: 'timestamp', render: (row) => formatDateTime(row.timestamp) },
-          ...(commanderFilter === 'all' ? [{ key: 'commander_name', label: 'Commander', render: (row) => `CMDR ${row.commander_name}` }] : []),
-          { key: 'jump_type', label: 'Type', render: renderJumpType },
-          { key: 'from_system', label: 'From', render: (row) => <CopyableSystem starSystem={row.from_system} /> },
-          {
-            key: 'star_system',
-            label: 'To',
-            sortKey: 'system',
-            render: (row) => (
-              <>
-                <CopyableSystem starSystem={row.star_system} />
-                {Boolean(row.is_first_visit) && <span className="travel-first-visit" title="The commander’s first jump into this system">● new</span>}
-              </>
-            ),
-          },
-          { key: 'star_class', label: 'Star', sortKey: 'star', render: renderStar },
-          { key: 'ship', label: 'Ship', sortKey: 'ship', render: renderShip },
-          { key: 'security', label: 'Security', render: (row) => row.security ?? '—' },
-          { key: 'jump_distance', label: 'Distance', align: 'right', sortKey: 'distance', render: (row) => formatLightYears(row.jump_distance) },
-          { key: 'fuel_used', label: 'Fuel', align: 'right', sortKey: 'fuel', render: (row) => (row.fuel_used === null ? '—' : `${formatNumber(row.fuel_used)} t`) },
-        ]}
-      />
-    </Section>
+        <DataTable
+          tableId="travel.jumps"
+          isLoading={jumpsRequest.isLoading}
+          rows={jumpsRequest.data?.rows ?? []}
+          sorting={tableState.sorting}
+          pagination={jumpsRequest.data && { ...jumpsRequest.data, onOffsetChange: tableState.onOffsetChange }}
+          emptyMessage="No jumps match."
+          columns={[
+            { key: 'timestamp', label: 'Time', sortKey: 'timestamp', render: (row) => formatDateTime(row.timestamp) },
+            ...(commanderFilter === 'all' ? [{ key: 'commander_name', label: 'Commander', render: (row) => `CMDR ${row.commander_name}` }] : []),
+            { key: 'jump_type', label: 'Type', render: renderJumpType },
+            { key: 'from_system', label: 'From', render: (row) => <CopyableSystem starSystem={row.from_system} /> },
+            {
+              key: 'star_system',
+              label: 'To',
+              sortKey: 'system',
+              render: (row) => (
+                <>
+                  <CopyableSystem starSystem={row.star_system} />
+                  {Boolean(row.is_first_visit) && <span className="travel-first-visit" title="The commander’s first jump into this system">● new</span>}
+                </>
+              ),
+            },
+            { key: 'star_class', label: 'Star', sortKey: 'star', render: renderStar },
+            { key: 'ship', label: 'Ship', sortKey: 'ship', render: renderShip },
+            { key: 'security', label: 'Security', render: (row) => row.security ?? '—' },
+            { key: 'jump_distance', label: 'Distance', align: 'right', sortKey: 'distance', render: (row) => formatLightYears(row.jump_distance) },
+            { key: 'fuel_used', label: 'Fuel', align: 'right', sortKey: 'fuel', render: (row) => (row.fuel_used === null ? '—' : `${formatNumber(row.fuel_used)} t`) },
+          ]}
+        />
+      </Section>
+      <DocksSection commanderFilter={commanderFilter} rangeParams={rangeParams} />
+    </>
   );
 }
 

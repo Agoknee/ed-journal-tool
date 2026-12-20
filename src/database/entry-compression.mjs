@@ -583,20 +583,29 @@ export function isVacuumDue(database) {
  * Needs free disk space about the size of the compacted database; if that fails the database is
  * left exactly as it was and it's tried again next start.
  *
- * Nothing else runs while it does (a minute or two for a database of several gigabytes), so it's
- * done once the web server and tray icon are up (app.mjs), not before.
+ * Nothing else runs while it does (a minute or two for a database of several gigabytes), not even
+ * the web server: the tray icon (its own process) says so meanwhile (app.mjs).
  * @param {import('node:sqlite').DatabaseSync} database
  * @returns {boolean} whether the file was rewritten
  */
 export function vacuumIfDue(database, { minFreeBytes = 50 * 1024 * 1024, minFreeShare = 0.25 } = {}) {
+  if (!isStartupVacuumDue(database, { minFreeBytes, minFreeShare })) return false;
+  const { error } = shrinkDatabaseFile(database);
+  if (error) logger.warn(`Couldn't shrink the database file (${error}); it's unchanged and will be tried again next start.`);
+  return !error;
+}
+
+/**
+ * Whether vacuumIfDue would rewrite the file: so the tray icon can say so before it starts, as
+ * nothing can be said while it runs.
+ * @param {import('node:sqlite').DatabaseSync} database
+ */
+export function isStartupVacuumDue(database, { minFreeBytes = 50 * 1024 * 1024, minFreeShare = 0.25 } = {}) {
   const pageSize = database.prepare('PRAGMA page_size').get().page_size;
   const pageCount = database.prepare('PRAGMA page_count').get().page_count;
   const freePageCount = database.prepare('PRAGMA freelist_count').get().freelist_count;
   const hasMuchFreeSpace = freePageCount * pageSize >= minFreeBytes && freePageCount >= pageCount * minFreeShare;
-  if (readStorageState(database, VACUUM_DUE_KEY) !== '1' && !hasMuchFreeSpace) return false;
-  const { error } = shrinkDatabaseFile(database);
-  if (error) logger.warn(`Couldn't shrink the database file (${error}); it's unchanged and will be tried again next start.`);
-  return !error;
+  return readStorageState(database, VACUUM_DUE_KEY) === '1' || hasMuchFreeSpace;
 }
 
 /**

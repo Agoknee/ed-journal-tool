@@ -1,6 +1,6 @@
 # ED Journal Tool: User Guide
 
-ED Journal Tool (EDJT) reads the journal files that Elite Dangerous writes while you play. It keeps every entry in its own database and turns them into a dashboard that covers your commanders, ships, carriers, travels, trading, BGS work, missions, combat, and chat, for every commander in your journals. EDJT runs in the background on the computer you play on, and you open the dashboard in a web browser, either on that computer or on any phone or computer on the same network.
+ED Journal Tool (EDJT) reads the journal files that Elite Dangerous writes while you play. It keeps every entry in its own database and turns them into a dashboard that covers your commanders, ships, carriers, travels, trading, BGS work, missions, combat, mining, and chat, for every commander in your journals. EDJT runs in the background on the computer you play on, and you open the dashboard in a web browser, either on that computer or on any phone or computer on the same network.
 
 EDJT only ever *reads* your journal files. It never changes them.
 
@@ -10,13 +10,14 @@ EDJT only ever *reads* your journal files. It never changes them.
 - [Finding Your Way Around](#finding-your-way-around): the sidebar, the commander picker, banners, and tables
 - [Commanders](#commanders): overview, fleet and loadouts, route planning, inventory, ranks, credits, and engineers
 - [Carriers](#carriers): overview, carrier details, notes, and jump and bank history
-- [Travel](#travel), including the 3D galaxy map
+- [Travel](#travel): jump history, the 3D galaxy map, and docking
 - [Trade](#trade)
 - [Depots](#depots)
 - [BGS](#bgs): activity, Discord reports, manual adjustments, and tick history
 - [Missions](#missions): massacre stacks, the live combat panel, mining and cargo, and mission history
 - [Hauling](#hauling): colonisation builds, Booze Cruises, trade orders, and projects of your own
 - [Combat](#combat)
+- [Mining](#mining): the live mining panel, sessions, cores and the core cycle, and commodities
 - [Chat](#chat)
 - [Settings](#settings): password, updates, reporting to EDDN, Inara, and EDSM, AFK Monitor, database, SQL, and stat modules
 - [Journals](#journals)
@@ -38,7 +39,8 @@ Download EDJT from the [Releases page](https://github.com/Agoknee/ed-journal-too
 2. **Double-click it.** EDJT starts in the background with no window. An icon appears in the system tray (the notification area at the right of the taskbar), and a notification says "Running in the background. The dashboard is at http://localhost:4267." If you don't see the icon, look under the **^** arrow beside the tray.
    - **Left-click the icon** to open the dashboard in your browser.
    - **Right-click the icon** for a menu with **Open Dashboard**, **Show Log** (opens a PowerShell window that follows EDJT's log as it's written), and **Quit**.
-   - If EDJT is already running, starting the `.exe` again doesn't start a second copy. It opens the dashboard instead.
+   - **While EDJT is getting ready,** hover over the icon to see what it's doing: **Starting**, or **Shrinking the database file** (see [Database](#database)). On a large database, the first start after an update can take a minute. Opening the dashboard meanwhile opens it once EDJT is ready.
+   - If EDJT is already running, starting the `.exe` again doesn't start a second copy. It opens the dashboard instead. If the copy running is an older version, a window says so instead: quit that one from its tray icon, then start the new one again.
 3. **Open the dashboard** at **http://localhost:4267** (the tray icon does this for you).
 
 Windows may warn about the `.exe` the first time you run it, because it isn't code-signed yet. SmartScreen's "Windows protected your PC" message has a *More info* → *Run anyway* link. Smart App Control (on some Windows 11 PCs) and antivirus programs can also get in the way. The main [README](../../README.md#windows-smart-app-control-smartscreen-and-antivirus) explains each warning and what to do about it.
@@ -88,7 +90,7 @@ All of the installer's options:
 | `--uninstall` | Removes the program, icon, menu entry, and service. Your data (the database and settings) is kept in `~/.local/share/edjt`; delete that folder to remove it too. |
 | `-h`, `--help` | Shows these options. |
 
-**To update,** run the new version's installer. It replaces the program and keeps your options. If EDJT runs as a service, the installer restarts it on the new version. If you start EDJT from the menu, close its terminal window and start it again.
+**To update,** run the new version's installer. It replaces the program and keeps your options. If EDJT runs as a service, the installer restarts it on the new version. If you start EDJT from the menu, close its terminal window and start it again (the installer reminds you when it sees EDJT running).
 
 ### Steam Deck
 
@@ -176,7 +178,7 @@ If a page still shows the older date after you've opened a screen, open that ses
 
 ### The Sidebar
 
-The sidebar on the left lists the dashboard's pages: Commanders, Carriers, Travel, Trade, Depots, BGS, Missions, Hauling, Combat, Chat, and Settings. Under the page you're on, it lists that page's sections. Click a section to scroll to it. As you scroll, the section you're reading is highlighted.
+The sidebar on the left lists the dashboard's pages: Commanders, Carriers, Travel, Trade, Depots, BGS, Missions, Hauling, Combat, Mining, Chat, and Settings. Under the page you're on, it lists that page's sections. Click a section to scroll to it. As you scroll, the section you're reading is highlighted.
 
 Each page has its own address (such as `http://localhost:4267/#/missions`), so you can bookmark a page. Pages always open at the top.
 
@@ -232,7 +234,7 @@ Banners across the top of the page tell you when something is happening or needs
 | **Can't reach EDJT** | The dashboard has lost its connection to EDJT for more than a few seconds. What's on screen is from before then. It catches up by itself once EDJT is back. |
 | **No Elite Dangerous journal folder found yet** | EDJT can't find your journals (see [Journal Folders](#journal-folders)). |
 | **Scanning journals**, **Building stats**, **Compressing stored journal entries** | EDJT is reading journals and working out figures, usually after the first start or an update (see [The First Start](#the-first-start)). |
-| **This computer's clock is about 4.2s ahead of the game server** | Your computer's clock is off from Frontier's server clock, which throws carrier jump and cooldown timers off by the same amount. On Windows, the banner links to *Date & Time* settings, where **Sync now** fixes it. |
+| **This computer's clock is about 4.2s ahead of the game server** | Your computer's clock is off from Frontier's server clock, which throws carrier jump and cooldown timers off by the same amount. On Windows, the banner links to *Date & Time* settings, where **Sync now** fixes it. The banner goes away within about a minute of the clock being set. |
 | **ED Journal Tool 0.7.0 is available** | A new release is out, with a link to download it. **Hide** hides the banner in this browser until the next release. |
 | **Reporting for CMDR … : messages from while EDJT wasn't running wait to be sent or discarded** | Journal entries were written while EDJT wasn't running, and you choose whether to **Send** or **Discard** them. See [Reporting](#reporting). |
 | **Reporting for CMDR … is paused** | Some or all reporting is paused for a commander, with a link to where you can resume it. |
@@ -324,9 +326,12 @@ The **Ships** table lists each ship with:
 - its value and rebuy cost
 - its jump range and cargo capacity
 - when it was last flown
+- **Purchased** (hidden until you turn it on in the table's settings): when it was bought. That's only logged at the time, so for a ship bought before your journals began it shows a range instead, such as *Before 24 Dec 2024*. The game numbers ships in the order they're bought, which narrows it down between the purchases your journals do have. Sorting by this column puts the ships in the order they were bought.
 - its two route buttons (see [Route Planning](#route-planning))
 
 The table is sorted by when each ship was last flown, newest first. Tick **Show sold and lost ships** to include ships you no longer have.
+
+When the game wipes a fleet and gives the ships back under new numbers (upgrading to Odyssey did this to some commanders), each ship keeps its history, purchase date included.
 
 ![Fleet](images/fleet.png)
 
@@ -334,14 +339,18 @@ The table is sorted by when each ship was last flown, newest first. Tick **Show 
 
 Below the table is the picked ship: the current ship until you click another. Its loadout starts folded away under the ship's name; **Show Loadout** opens it, and **Hide Loadout** folds it again. Once open, it stays open whichever ship you pick, until you leave the page or reload it, and clicking the ship on a [commander card](#commander-details) opens it. A loadout is as of the last time the ship was flown, and a ship that hasn't been flown since your journals began has no known loadout.
 
-The loadout starts with tiles for:
+Under the ship's name are tiles for its figures, shown even while the loadout is folded away:
 
 - **Hull + modules:** the ship's total value, and the hull's value on its own
 - **Rebuy:** the insurance cost
-- **Jump range:** unladen, with a full tank
-- **Cargo capacity**
-- **Fuel tank** size
-- **Mass,** unladen
+- **Hull health,** as of the last loadout (amber when damaged, or red below 50%)
+- **Jump range:** the game's own figure, unladen and with just enough fuel for one jump
+- **Cargo capacity,** and the fuel tank's size
+- **Owned since:** when it was bought, or the range the Purchased column shows
+- **Jumps** made in it, and how far they took you
+- **Time flown:** time you were logged in with it as your ship (its SRVs included), not on foot, in a taxi, or crewing for someone else
+
+Jumps and time flown come from your journals, so anything before they begin isn't counted. They add up to the jumps in [Travel](#travel) made in your own ships.
 
 Below the tiles, every module is listed in groups: **Core internals**, **Optional internals**, **Military**, **Hardpoints**, and **Utility**. Built-in equipment is listed underneath them. Each row shows:
 
@@ -556,7 +565,7 @@ The search box and period menu at the top of *Carrier History* filter its tables
 
 ## Travel
 
-Every jump your commanders have made, with filters, totals, and a 3D map.
+Every jump your commanders have made, with filters, totals, and a 3D map, and everywhere they've docked.
 
 ### Filters
 
@@ -622,6 +631,19 @@ The map draws up to the latest 250,000 jumps in your filters. If there are more,
 
 ![The galaxy map](images/galaxy-map.png)
 
+### Docking
+
+Every time a commander docked at a station or carrier, in the period chosen at the top of the page (the other filters are for jumps). Two tabs show it:
+
+- **Each Dock:** every dock with its time, the commander (with All Commanders chosen), where they **Docked at**, its system, the station's faction, how far it is from the star, and the ship (or **Taxi** or **Multicrew**)
+- **By Place:** one row per station or carrier, with how many times you docked there, how many commanders did (with All Commanders chosen), and when you first and last docked. A carrier's system is where you last docked at it.
+
+Carriers are marked **Carrier**, and stations show their type, such as Coriolis, Surface port, Settlement, or Construction site. The menu chooses **Stations and Carriers**, **Stations Only**, or **Carriers Only**, and the search box finds a name, system, or faction. Click a system to copy its name.
+
+A **highlighted** row is in a system one of your commanders is in now. Hover over its system to see who.
+
+![Docking](images/travel-docks.png)
+
 ---
 
 ## Trade
@@ -664,7 +686,7 @@ The tiles show how much tritium was donated, how many donations were made, how m
 
 - **By Carrier:** donations and tritium for each carrier, and when you last donated to it
 - **By Commander** (with All Commanders chosen): the same for each commander
-- **Deposits:** every donation with its time, commander, carrier, system, amount, and the depot's total afterwards. Click a carrier or system to search for it.
+- **Deposits:** every donation with its time, commander, carrier, system, amount, and the depot's total afterwards. Click a carrier or system to search for it. A **highlighted** row is in a system one of your commanders is in now (hover over its carrier or system to see who), which is handy for finding a carrier near you that you've fuelled before.
 
 ![Depots](images/depots.png)
 
@@ -756,7 +778,7 @@ The tiles show:
 
 - **Open missions,** and how many are ready to turn in (marked **Filled**)
 - **Open value:** what the open missions pay, and how much of that comes from wing missions, which can be shared with your wing
-- **Next expiry:** when the next open mission expires
+- **Next expiry:** when the next open mission expires, such as "in 1h 25m" or "in 3d 6h"
 - **Earned:** what completed missions paid in the period, and how many were completed
 - **Accepted:** missions accepted in the period, and the success rate
 - **Failed / Abandoned:** how many were failed or abandoned, and how many expired
@@ -777,7 +799,7 @@ Each stack's card shows:
 - **Per kill** and **Per mission:** the average reward
 - **Missions:** how many, how many are complete (ready to hand in at the issuing station), and how many stations they came from. Hover over the station count to see their names.
 - **Stack ratio:** total kills asked for across all missions, divided by the kills the stack needs. A higher ratio means each kill pays out more.
-- **Next expiry:** when the next mission in the stack expires
+- **Next expiry:** when the next mission in the stack expires, such as "in 1h 25m"
 
 The table under the tiles has a row for each issuing faction, with:
 
@@ -787,9 +809,13 @@ The table under the tiles has a row for each issuing faction, with:
 - **Difference:** how many fewer kills it needs than the largest faction. That's room to take more missions from that faction without needing more kills.
 - its reward, and the stations its missions came from
 
-**Highlighted** factions are present in the system you're in now, which is handy for finding more missions to stack. **Show missions** expands a list of every mission in the stack, with its faction (a wing icon marks a wing mission), station, kills, reward, status, expiry, and when it was accepted. An expiry less than an hour away is highlighted.
+**Highlighted** factions are present in the system you're in now, which is handy for finding more missions to stack. **Show missions** expands a list of every mission in the stack, with its faction (a wing icon marks a wing mission), station, kills, reward, status, expiry, and when it was accepted. An expiry less than a day away is highlighted.
 
 Not every kill is written to your journal, so the tracked count can lag behind the game until the game marks a mission complete.
+
+**A complete mission stays open past its expiry.** Once the game sends you back to the mission giver, the game keeps the mission for a while after its expiry, for a time it doesn't say. So EDJT keeps it in the stack until you hand it in, or until the game fails it or leaves it out of its mission list when you log in. Its expiry then shows **Expired** (hover over it for the time). The **Next expiry** tiles count only expiries still ahead. The same goes for a filled [cargo mission](#mining--cargo).
+
+**A mission the journal missed** is added from the list of missions the game writes when you log in. Sometimes the game doesn't write that you accepted a mission (a wing massacre taken just before logging out, say), so a stack would come up a mission short. EDJT adds it from that list, and works out its target from a mission taken from the same mission board, until the game says more about it.
 
 ![Massacre stacks](images/massacre.png)
 
@@ -841,6 +867,8 @@ Once AFK Monitor is set up under [Settings → AFK Monitor](#afk-monitor), the *
 
 EDJT won't start a second monitor for a journal that already has one.
 
+AFK Monitor stops by itself when the combat panel goes: when you jump out of the stack's system, log in again (the game starts a new journal), or the game closes. This happens whether or not the dashboard is open, and it stops every monitor watching that journal, including one in a window or one you started yourself. If EDJT was killed or crashed while running AFK Monitor hidden, the next time EDJT starts it stops that monitor too, unless its panel is still showing, in which case the button can stop it.
+
 ![The live combat panel on a massacre stack](images/combat-panel.png)
 
 ### Mining & Cargo
@@ -857,7 +885,7 @@ The tiles at the top sum up the missions shown, like a [massacre stack's](#massa
 - **Delivered:** the tonnes delivered, with a progress bar, out of the tonnes needed. Hover over it to see how much is still to mine: what's left to deliver, minus what's in your hold.
 - **Per Tonne:** the reward for each tonne needed, for comparing stacks
 - **Trips Left:** about how many deliveries are left in the ship you're flying, from what's left to deliver and the ship's cargo capacity. With **All Commanders** chosen and missions from more than one commander shown, it asks you to choose a commander.
-- **Next Expiry:** when the next mission expires
+- **Next Expiry:** when the next mission expires, such as "in 1h 25m"
 
 ![Mining and delivery missions](images/cargo-missions.png)
 
@@ -873,9 +901,7 @@ The first table has a row for each commodity (and commander), with:
 
 Commodities with every mission filled go to the bottom of the table, faded. When your cargo had to be worked out from journal events (see [Inventory](#inventory)), the hold and still-needed amounts are marked with ≈.
 
-Under it, click **Show *n* missions** for the **Missions** table (it stays open until you close it). It lists each mission with its type, commodity, progress, faction (a wing icon marks a wing mission), where to deliver it, reward, status, and expiry. Tick **Hide Filled Missions** to list only the ones with more to deliver. The status is **Active** (blue) while there's more to deliver, then **Filled** (green) until it's handed in, whether everything's been delivered or the game has sent you back to the mission giver.
-
-![Mining and delivery missions](images/cargo-missions.png)
+Under it, click **Show *n* missions** for the **Missions** table (it stays open until you close it). It lists each mission with its type, commodity, progress, faction (a wing icon marks a wing mission), where to deliver it, reward, status, and expiry. Tick **Hide Filled Missions** to list only the ones with more to deliver. The status is **Active** (blue) while there's more to deliver, then **Filled** (green) until it's handed in, whether everything's been delivered or the game has sent you back to the mission giver. As in a massacre stack, an expiry less than a day away is highlighted, and a filled mission stays open past its expiry (shown as **Expired**) until you hand it in or the game drops it.
 
 ### Mission History
 
@@ -935,7 +961,7 @@ Projects are named by what they are:
 - **Colonization Build *Station* - *System* (Loading):** a carrier filled shortly before it supplied a build. Filled in stretches days apart, it's a project for each stretch; the build links to each of them (**Show Carrier Loading**), and each to the build (**Show Build**).
 - **Booze Cruise - *Month Year*:** wine bought from carriers and sold at a station (Rackham's Peak). If you rode a cruise without unloading wine, there's no project for it, but EDJT still knows when it was: a commander arriving in N0, N1, or N2 aboard a carrier. Riding someone else's carrier there counts even once, so you don't need a carrier of your own. Your own carriers count when several arrive within a few days (the fleet arriving), since carriers are also moved there between cruises.
 - **Booze Cruise Prep - *Month Year*:** wine bought at a station and sold to carriers, and wine or tritium carried to or from carriers in a system where the fleet is loaded with wine (Gali, or Col 285 Sector YF-D c13-18 since 2026). Your own carriers are part of the prep when at least two other carriers are being loaded before the same cruise; filling only your own carriers isn't prep, and neither is tritium taken to a carrier anywhere else. All the prep before one cruise is one project, however many stations and carriers it used and however long it paused, named for that cruise (or for one it was hauled during). Its card says when that cruise began, and it links to the cruise's project (**Show Cruise**), if there is one. Prep with no cruise after it yet is named for the month it started, and ends after a 2-day pause like any project.
-- **Community Goal: *Title*:** cargo taken to a community goal's station while the goal ran, however spread out, if one of your commanders contributed to it. That includes extra cargo sold there while the goal was on (for its better prices), so the tonnes hauled can be far more than the goal credits you with. Its card shows the goal's own figures beside what was hauled: the tier reached, when the goal ends, and each commander's contribution and top percentage (as of the journal's last report). It's current until the goal ends.
+- **Community Goal: *Title*:** cargo taken to a community goal's station while the goal ran, however spread out, if one of your commanders contributed to it. Even one trip makes a project, since the journal names the goal. That includes extra cargo sold there while the goal was on (for its better prices), so the tonnes hauled can be far more than the goal credits you with. Its card shows the goal's own figures beside what was hauled: the tier reached, when the goal ends, and each commander's contribution and top percentage (as of the journal's last report). It's current until the goal ends.
 - **Trade Orders: *Cargo* to *Carrier*** (selling to a carrier's buy orders), **Loading: *Cargo* to *Carrier*** (moving cargo onto a carrier), and **Buying** or **Unloading *Cargo* from *Carrier***.
 - ***Cargo* from** or **to *Station* - *System*** for everything else.
 
@@ -1039,7 +1065,7 @@ The filter bar at the top searches sessions, kills, and deaths, and chooses the 
 
 ![Combat](images/combat.png)
 
-**Kills Over Time** charts kills, and the credits earned from them, split into bounties and combat bonds. Each bar is a day, a week, or a month, depending on how long the chosen period is (up to 92 days by day, up to 2 years by week, and longer by month). Hover over a bar to see its figures.
+**Kills Over Time** charts kills, and the credits earned from them, split into bounties and combat bonds. Each bar is a day, a week, or a month, depending on how long the chosen period is (up to 92 days by day, up to 2 years by week, and longer by month). Hover over a bar to see its figures. Click a bar to see only its time on the whole page: a month or a week opens out into its days, and the filter bar shows the bar's time in place of the period. Its **×** goes back to the period you had chosen.
 
 **When You Fight** is a grid of your kills by day of the week and hour of the day, in your time zone. The stronger a square's colour, the more kills it had. Hover over a square to see its kills and their share of the total.
 
@@ -1096,9 +1122,103 @@ The menus beside **Victim** and **Faction** narrow each of those tables to **Bou
 
 ---
 
+## Mining
+
+Everything you've refined from asteroids and planet surfaces, from every journal. The journal doesn't say how a tonne was mined, so EDJT works it out from what happens around it:
+
+- **Core:** fragments of a rock you cracked. A rock's material is the motherlode your prospector found before you cracked it. If you didn't prospect it, it's whatever you refined most after the crack. Its fragments count as core until you crack the next rock, leave the ring, or mine something else. Mining something else means refining a material the rock didn't have, prospecting another rock once its fragments have stopped for 2 minutes, or refining anything else after 5 minutes without its material. A late fragment with nothing in between still counts. Other materials the rock had count as core too.
+- **Laser:** every other tonne from asteroids. Mining lasers, the Type-11 Prospector's repeater, and subsurface deposits all look the same in the journal.
+- **Surface:** tonnes refined while driving the Rhino SRV.
+
+A **session** starts when you drop into a ring (or log in at one, or start mining elsewhere) and ends when you leave: by entering supercruise, jumping, docking, dying, quitting, or the game closing. Driving the Rhino is a session of its own, from launching it until it docks or is lost.
+
+- **Moving within a ring:** drop back into the same ring within 10 minutes and it's the same session.
+- **Unloading the Rhino:** launch it again on the same body within 10 minutes of docking it and it's the same session.
+- **Two Rhinos:** with more than one out on the same body, walking between them, it's one session until the last of them docks. They're numbered in launch order (the game doesn't name them): the cargo tile is for the one you're driving, or drove last, as Rhino #1 or #2, with the other's cargo on a line below, and the hull, fuel, and full-hold warnings name it too. A Rhino keeps its number while it's out; a launch takes the lowest number free. A relog with two out sometimes sends one back to the ship, its cargo lost, and the journal doesn't say, so after a relog the other Rhino shows with a "?" until you get into it again. One that went (or that you left out when you flew off) counts its cargo as lost (left behind) the next time it launches, as it comes out of the ship empty.
+- **Relogging:** log back in, in the same ring or the Rhino (or on foot by it, then get back in), within 10 minutes of quitting (or of your last mining before the game closed) and it's the same session. The time you were out counts like any other quiet stretch (see Time away).
+- **Only mining is kept:** a ring visit without prospecting, cracking, or refining isn't listed, and isn't shown as the current session while you're there. The Rhino only mines, so its session shows from the moment you launch it (its fuel and hull matter while you place rigs), but a drive where nothing is refined isn't listed once it's over.
+- **Time away:** a quiet stretch without mining activity (prospecting, cracking, refining, or launching a prospector or collector) counts as session time for up to 30 minutes. Anything beyond that counts as away: it's left out of the session's time and rates, and the core cycle it falls in isn't counted. So a 2-hour break adds 30 minutes, not 2 hours, and the panel's clock stops after 30 quiet minutes. What you mined before and after still counts. The journal can't tell searching for a core by eye, placing rigs, or driving with a full hold from being away from the keyboard, so 30 minutes covers real play without counting long breaks.
+
+Only what you refine yourself counts. Cargo bought (from a carrier, say) and handed in for a mining mission isn't mining; the missions themselves are under [Missions → Mining & Cargo](#mining--cargo).
+
+### Current Session
+
+While you're mining (or from launching the Rhino), the page starts with the session under way, in the same style as the [live combat panel](#the-live-combat-panel). When you leave the ring, dock the Rhino, or quit to the menu, the panel shows the session as **Paused** for the 10 minutes in which it can still carry on, with how long is left. Once it's over, the panel goes and the session is the first row of [Sessions](#sessions). The panel shows:
+
+- **Tonnes / hour,** with the session's tonnes split into core and laser
+- **Cores:** how many you've cracked, their average yield, and how often you crack one
+- **This rock:** the tonnes of the rock you're collecting so far, and how long since you cracked it
+- **Core cycle:** this session's median against your usual (see [Cores](#cores))
+- **Cargo hold:** how full it is, and how long until it's full at this session's rate
+- **Limpets:** how many are left, and how long they last at this session's use
+
+Without a cracked core, the core figures are replaced by how many rocks you've prospected, your top material, and collectors launched. In the Rhino, the panel shows your top material, how long you've been driving, the Rhino's own cargo (out of its 72 t), and its fuel (out of about 0.6 t, what a full tank reads, though the game lists 0.8 t). The fuel comes live from the game's Status.json, so it only shows while EDJT is running; the journal doesn't record it. After a couple of minutes of driving, it also says roughly how long the fuel lasts at how fast you've used it over the last 5 minutes: it drops while you drive and climbs while you're parked placing rigs, and starts over when you refuel. After 10 minutes without mining activity, a badge says how long it's been ("Quiet 14m"), turning orange with a countdown 5 minutes before the 30-minute limit ("Quiet 27m · away in 3m") and then saying how long you've been away (not counted in the session's time); it goes as soon as you mine again. The other badges show the core you're collecting, from the crack until its fragments stop counting, and your last prospector report (hover over it to see every material and its share). While you collect a core, the report that found it moves into the core badge (hover over it for its content and materials), and the next report shows as you look for another rock.
+
+The panel warns you, in orange or red, when your cargo hold or the Rhino's is full (nothing more will refine), you're running out of limpets, or the Rhino is low on fuel or its hull is below 20%. The game only logs the Rhino's hull in steps of about 20% as it drops, not as it changes, so it's a warning rather than a figure.
+
+![The live mining panel while collecting a core](images/mining-panel.png)
+
+### Overview
+
+The filter bar searches sessions and cores, and chooses the period for the whole page. The tiles sum up:
+
+- **Tonnes Mined,** split into core, laser, and surface. Hover over each to see what counts.
+- **Mining Profits:** the game's own Mining_Profits statistic. Individual sales don't say whether cargo was mined, so this is the only reliable figure. The game writes its statistics when you log in, so for a period it's what was added between the last login before the period and the last one in it.
+- **Cores Cracked,** and how many you prospected first
+- **Average Core:** the tonnes of each core's own material, and how long its fragments take to come in
+- **Best Core:** your biggest yield, its material, and when
+- **Sessions,** and your time mining
+- **Median Core Cycle:** the median time from one core to the next (see [Cores](#cores))
+- **Lost:** mined cargo you never sold: destroyed with your ship or SRV, ejected (including cargo dropped for a pirate), or left behind in a Rhino that never docked (counted when it next launches, empty). Only the mined tonnes aboard count, not cargo of the same kind you bought. Each Rhino's hold counts on its own, and being killed in the Rhino loses only its hold: you rejoin at your ship with the ship's cargo still aboard. Hover over it to see the latest losses.
+
+**Tonnes Over Time** charts the tonnes refined, by method. Each bar is a day, a week, or a month, depending on how long the chosen period is. Click a bar to see only its time on the whole page; the filter bar shows it in place of the period, and its **×** goes back to the period you chose.
+
+![Mining overview and tonnes over time](images/mining.png)
+
+### Sessions
+
+Filter the sessions by system, ring, ship, method, and material. The table lists each session with:
+
+- when it started, and the commander (with All Commanders chosen)
+- where it was: the ring, or the body you drove the Rhino on. Click it to copy the system's name.
+- the ship, how long the session lasted (leaving out time away), its tonnes (hover over them for the top material), and tonnes per hour (for sessions of 5 minutes or more). A **Lost** badge marks a session whose cargo was lost.
+- **Cores,** and the session's median **Core cycle**
+- **Method:** a badge for each way you mined (hover over one for its tonnes)
+- **Mined:** the top three commodities, most first (hover over the rest for every one)
+- **Limpets:** prospectors and collectors launched
+- how it ended (**Under way** for the session in progress)
+
+Click a core mining session's start time to see its details in [Cores](#cores). Its **×** goes back to every core.
+
+![Mining sessions](images/mining-sessions.png)
+
+### Cores
+
+Every rock you cracked. Filter them by material and ring. The **Core Cycle** cards are about finding and cracking cores:
+
+- **Median Cycle:** from the last rock's last fragment (or dropping into the ring) until the next crack. Beside it is the time the slowest quarter took longer than. Medians are used so a few long searches (or a break) don't stretch the figures.
+- **Finding:** from the start of the cycle until a prospector found the motherlode
+- **Cracking:** from that prospector report to the crack, which is placing the charges and detonating them
+- **Prospectors:** prospector reports per core. Rocks you rule out by eye or with the pulse wave analyser aren't in the journal.
+- **First in a Ring:** the first core after dropping into a ring, which includes finding a good spot, against later ones
+
+A core cracked first after logging in inside the ring has no known start, so it isn't counted in these.
+
+The **Core Yield** cards show the average and best yield, how long the fragments take to come in, collectors per core, and the other materials the rocks gave. **Yield by Core Material** charts the average and best yield of each material; hover over one to see how many cores it covers.
+
+The table lists each core with when you cracked it, its ring, its material and content level, its yield and other materials, its core cycle (hover over it to see finding and cracking), how long collecting took, and the collectors launched.
+
+![Cores](images/mining-cores.png)
+
+### Commodities
+
+Tonnes of each commodity, by method: a chart of the twelve you mined most, and a table of them all with the sessions you mined each in and when you last did. Choose a method to see only that.
+
+![Commodities](images/mining-commodities.png)
+
 ## Chat
 
-Every chat message your commanders have received or sent, on every channel.
+Every chat message your commanders have received or sent, on every channel. Chat recording can be turned off under [Settings → Database](#database); the Chat page then leaves the sidebar.
 
 The buttons at the top show or hide each kind of message, with how many there are of each:
 
@@ -1174,7 +1294,7 @@ Sets up the button on the [live combat panel](#starting-afk-monitor) that starts
 
 - **Run in:** the folder AFK Monitor is in. **Browse…** opens a picker for the folders on the computer running EDJT, or type or paste the path.
 - **Command:** the program, such as `afk_monitor.exe` (or `py afk_monitor.py` for the Python version), and any options of your own after it, such as `-p` and a profile name. **Browse…** picks the program, and fills in **Run in** too if it's empty. Leave out `-j`, `-s`, and `-f`: EDJT adds the journal itself (`-j` with its folder and `-s` with the file). Clear the command to stop offering AFK Monitor.
-- **Window Mode** (Windows only): on, AFK Monitor opens in a terminal window of its own on the PC running EDJT, just as if you'd started it, and it keeps running if EDJT stops. Off (the default), it runs hidden, and the combat panel's **Show Console** shows its screen on any device. A hidden monitor stops when EDJT does.
+- **Window Mode** (Windows only): on, AFK Monitor opens in a terminal window of its own on the PC running EDJT, just as if you'd started it, and it keeps running if EDJT stops. Off (the default), it runs hidden, and the combat panel's **Show Console** shows its screen on any device. A hidden monitor stops when EDJT does. Either way, it stops when its [combat panel](#starting-afk-monitor) goes.
 
 This section only works on the computer running EDJT, or over HTTPS, since it names a program for EDJT to run. From another device it also asks for the password. Starting and stopping AFK Monitor from the combat panel works from any device that's logged in.
 
@@ -1196,6 +1316,10 @@ Below them is the database's location (click it to copy it), and **Journal Detai
 
 ![Database](images/settings-database.png)
 
+**Record chat messages** chooses whether chat is kept for the [Chat](#chat) page. After long combat sessions, NPC chatter can be most of the database. Turning it off asks first, because it removes all the chat stored so far (pirate cargo scans are kept, for the combat figures), and the Chat page leaves the sidebar. Turned back on, chat is recorded from then on. What was removed only comes back by resetting the database, and only from journals still in your journal folder.
+
+**Shrink Database File** rewrites the database file without the space left unused inside it. The database never gets smaller by itself otherwise, but that's usually only a few percent. After chat is removed or stored entries are compressed again, EDJT does it by itself the next time it starts, and this section says it's due. EDJT does nothing else while it shrinks the file, which can take a minute or two for a large database.
+
 **Reset Database…** deletes everything EDJT has stored and reads your journals again from scratch. Use it if something has gone badly wrong; [rebuilding the stat modules](#stat-modules) is usually enough to fix wrong figures. A reset deletes:
 
 - every stored journal entry. Journals that are no longer in your journal folder (deleted, or from another computer) can't be read again, and the reset says how many of those there are.
@@ -1214,7 +1338,7 @@ Resetting only works on the computer running EDJT, or over HTTPS.
 
 For the curious: run your own SQL queries on everything EDJT has stored, journal entries included.
 
-- **Example Queries…** has some to start from: events by count, the latest 50 entries, bounties by commander, corrupt journal files, and known carriers.
+- **Example Queries…** has some to start from: events by count, the latest 50 entries, bounties by commander, corrupt journal files, and known carriers. Others show what no page does: docking denied, exobiology species, fuel scooped by month, codex discoveries, first discoveries by type, mapping efficiency, and FSD supercharges.
 - **Show Schema** lists every table and view, and their columns. Click a table to expand it.
 - **Run Query** (or Ctrl+Enter) runs the query, and shows how many rows came back and how long it took.
 
@@ -1330,7 +1454,7 @@ To move or back up your data, quit EDJT and copy the data folder. To start compl
 
 Nothing about you or your journals is sent anywhere, except to the reporting services you turn on.
 
-- **Frontier's server clock,** when EDJT starts and then hourly, to check your computer's clock
+- **Frontier's server clock,** when EDJT starts, hourly, and when your computer's clock is set, to check your computer's clock
 - **GitHub,** hourly, to check for a new release (unless turned off under [Updates](#updates)), whenever you click **Check Now** there, and to check whether a reporting feature of this version has been switched off because of a problem
 - **The BGS tick tracker** ([tick.infomancer.uk](http://tick.infomancer.uk/)), every 5 minutes
 - **Inara,** to download the rank, Powerplay, and engineer pictures, the first time EDJT runs and whenever some are missing

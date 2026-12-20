@@ -302,6 +302,224 @@ test('fleet: a sold ship stays listed when the game gives its ID to the next shi
   }
 });
 
+test('fleet: a ship’s purchase date is when it was bought; for ships bought before the journals, its ID narrows it down', async () => {
+  const fixture = await createFixture();
+  try {
+    fixture.writeJournal([
+      ...sessionStart(),
+      LOADOUT,
+      event('Docked', { StationName: 'Home', StationType: 'Coriolis', StarSystem: 'Sol', MarketID: 10 }, T(2)),
+      event('ShipyardBuy', { ShipType: 'anaconda', ShipPrice: 1000, StoreOldShip: 'sidewinder', StoreShipID: 1, MarketID: 10 }, T(3)),
+      event('ShipyardNew', { ShipType: 'anaconda', NewShipID: 2 }, T(3)),
+      event('ShipyardSell', { ShipType: 'anaconda', SellShipID: 2, ShipPrice: 900, MarketID: 10 }, T(4)),
+      event('ShipyardSwap', { ShipType: 'sidewinder', ShipID: 1, StoreOldShip: 'anaconda', StoreShipID: 2, MarketID: 10 }, T(4)),
+      // The next ship bought gets ID 2 again; the sold Anaconda keeps its own date.
+      event('ShipyardBuy', { ShipType: 'python', ShipPrice: 1000, StoreOldShip: 'sidewinder', StoreShipID: 1, MarketID: 10 }, T(5)),
+      event('ShipyardNew', { ShipType: 'python', NewShipID: 2 }, T(5)),
+      event('Loadout', { Ship: 'python', ShipID: 2, ShipName: 'New Snake', Modules: [] }, T(6)),
+      // A ship that wasn't bought in these journals turns up, numbered between two that were.
+      event('StoredShips', {
+        StationName: 'Home', MarketID: 10, StarSystem: 'Sol',
+        ShipsHere: [{ ShipID: 1, ShipType: 'sidewinder', Value: 1 }, { ShipID: 3, ShipType: 'cobramkiii', Value: 1 }], ShipsRemote: [],
+      }, T(7)),
+      event('ShipyardBuy', { ShipType: 'eagle', ShipPrice: 1000, StoreOldShip: 'python', StoreShipID: 2, MarketID: 10 }, T(8)),
+      event('ShipyardNew', { ShipType: 'eagle', NewShipID: 4 }, T(8)),
+    ]);
+    await fixture.build();
+    const fleet = (await fixture.get(`/api/stats/fleet?commander=${fixture.commanderId()}`)).body;
+    const purchases = Object.fromEntries(fleet.ships.map((ship) => [ship.shipTypeName, [ship.purchasedAt, ship.purchasedAfter ?? null, ship.purchasedBefore ?? null]]));
+    assert.deepEqual(purchases, {
+      Eagle: [T(8), null, null],
+      Python: [T(5), null, null],
+      // Bought after the Python (a lower ID) and before it was first seen.
+      'Cobra Mk III': [null, T(5), T(7)],
+      // Owned when the journals began: only known to be before then.
+      Sidewinder: [null, null, T(0)],
+      // Sold: a later ship could have a lower ID, so it says nothing either way.
+      Anaconda: [T(3), null, null],
+    });
+    const purchaseOrder = fleet.ships.toSorted((first, second) => first.purchaseSortKey.localeCompare(second.purchaseSortKey)).map((ship) => ship.shipTypeName);
+    assert.deepEqual(purchaseOrder, ['Sidewinder', 'Anaconda', 'Python', 'Cobra Mk III', 'Eagle']);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('fleet: a ship listed under another ship’s ID is another ship, without that ship’s purchase date', async () => {
+  const fixture = await createFixture();
+  try {
+    fixture.writeJournal([
+      ...sessionStart(),
+      LOADOUT,
+      event('Docked', { StationName: 'Home', StationType: 'Coriolis', StarSystem: 'Sol', MarketID: 10 }, T(2)),
+      event('ShipyardBuy', { ShipType: 'python', ShipPrice: 1000, StoreOldShip: 'sidewinder', StoreShipID: 1, MarketID: 10 }, T(3)),
+      event('ShipyardNew', { ShipType: 'python', NewShipID: 2 }, T(3)),
+      // The fleet comes back renumbered (as when Frontier restores one): a Cobra now has the Python's ID.
+      event('LoadGame', { FID: 'F1', Commander: 'TESTER', Ship: 'sidewinder', ShipID: 1, Credits: 1000, GameMode: 'Solo' }, T(4)),
+      event('StoredShips', {
+        StationName: 'Home', MarketID: 10, StarSystem: 'Sol',
+        ShipsHere: [{ ShipID: 2, ShipType: 'cobramkiii', Value: 1 }, { ShipID: 3, ShipType: 'python', Value: 1 }], ShipsRemote: [],
+      }, T(5)),
+    ]);
+    await fixture.build();
+    const fleet = (await fixture.get(`/api/stats/fleet?commander=${fixture.commanderId()}`)).body;
+    const ships = fleet.ships.map((ship) => [ship.shipId, ship.shipTypeName, ship.isSold, ship.purchasedAt]);
+    assert.deepEqual(ships, [[1, 'Sidewinder', false, null], [2, 'Cobra Mk III', false, null], [3, 'Python', false, null], [-1, 'Python', true, T(3)]]);
+    // Renumbered out of purchase order, so its ID says nothing: only when it took the ID over.
+    const cobra = fleet.ships.find((ship) => ship.shipId === 2);
+    assert.deepEqual([cobra.purchasedAfter, cobra.purchasedBefore], [T(5), T(5)]);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('fleet: a fleet wiped and given back under new IDs keeps each ship’s record', async () => {
+  const fixture = await createFixture();
+  try {
+    fixture.writeJournal([
+      ...sessionStart(),
+      LOADOUT,
+      event('Docked', { StationName: 'Home', StationType: 'Coriolis', StarSystem: 'Sol', MarketID: 10 }, T(2)),
+      event('ShipyardBuy', { ShipType: 'type9', ShipPrice: 1000, StoreOldShip: 'sidewinder', StoreShipID: 1, MarketID: 10 }, T(3)),
+      event('ShipyardNew', { ShipType: 'type9', NewShipID: 2 }, T(3)),
+      event('ShipyardBuy', { ShipType: 'python', ShipPrice: 1000, StoreOldShip: 'type9', StoreShipID: 2, MarketID: 10 }, T(5)),
+      event('ShipyardNew', { ShipType: 'python', NewShipID: 3 }, T(5)),
+      event('StoredShips', {
+        StationName: 'Home', MarketID: 10, StarSystem: 'Sol',
+        ShipsHere: [{ ShipID: 1, ShipType: 'sidewinder', Name: 'Sidey', Value: 4408 }, { ShipID: 2, ShipType: 'type9', Value: 100 }], ShipsRemote: [],
+      }, T(6)),
+      // The wipe (as on the first Odyssey login): in a free Sidewinder under ID 1, and nothing stored.
+      event('LoadGame', { FID: 'F1', Commander: 'TESTER', Ship: 'sidewinder', ShipID: 1, Credits: 1000, GameMode: 'Solo' }, T(10)),
+      event('StoredShips', { StationName: 'Home', MarketID: 10, StarSystem: 'Sol', ShipsHere: [], ShipsRemote: [] }, T(11)),
+      // Given back: the old Sidewinder where the Python was, the others on new IDs.
+      event('StoredShips', {
+        StationName: 'Home', MarketID: 10, StarSystem: 'Sol',
+        ShipsHere: [
+          { ShipID: 3, ShipType: 'sidewinder', Name: 'Sidey', Value: 4408 }, { ShipID: 4, ShipType: 'python', Value: 200 },
+          { ShipID: 5, ShipType: 'type9', Value: 100 },
+        ],
+        ShipsRemote: [],
+      }, T(20)),
+    ]);
+    await fixture.build();
+    const fleet = (await fixture.get(`/api/stats/fleet?commander=${fixture.commanderId()}`)).body;
+    const ships = fleet.ships
+      .toSorted((first, second) => first.purchaseSortKey.localeCompare(second.purchaseSortKey))
+      .map((ship) => [ship.shipId, ship.shipTypeName, ship.name, ship.isSold, ship.purchasedAt, ship.purchasedAfter ?? null, ship.purchasedBefore ?? null]);
+    assert.deepEqual(ships, [
+      // Owned before the journals; given back under ID 3, so its ID says nothing.
+      [3, 'Sidewinder', 'Sidey', false, null, null, T(0)],
+      [5, 'Type-9 Heavy', null, false, T(3), null, null],
+      [4, 'Python', null, false, T(5), null, null],
+      // The free one from the wipe.
+      [1, 'Sidewinder', null, false, null, T(10), T(10)],
+    ]);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('fleet: a ship bought between a fleet wipe and its return is its own ship', async () => {
+  const fixture = await createFixture();
+  try {
+    fixture.writeJournal([
+      ...sessionStart(),
+      LOADOUT,
+      event('Docked', { StationName: 'Home', StationType: 'Coriolis', StarSystem: 'Sol', MarketID: 10 }, T(2)),
+      event('ShipyardBuy', { ShipType: 'type9', ShipPrice: 1000, StoreOldShip: 'sidewinder', StoreShipID: 1, MarketID: 10 }, T(3)),
+      event('ShipyardNew', { ShipType: 'type9', NewShipID: 2 }, T(3)),
+      event('ShipyardBuy', { ShipType: 'python', ShipPrice: 1000, StoreOldShip: 'type9', StoreShipID: 2, MarketID: 10 }, T(5)),
+      event('ShipyardNew', { ShipType: 'python', NewShipID: 3 }, T(5)),
+      event('StoredShips', {
+        StationName: 'Home', MarketID: 10, StarSystem: 'Sol',
+        ShipsHere: [{ ShipID: 1, ShipType: 'sidewinder', Name: 'Sidey', Value: 4408 }, { ShipID: 2, ShipType: 'type9', Value: 100 }], ShipsRemote: [],
+      }, T(6)),
+      event('LoadGame', { FID: 'F1', Commander: 'TESTER', Ship: 'sidewinder', ShipID: 1, Credits: 1000, GameMode: 'Solo' }, T(10)),
+      event('StoredShips', { StationName: 'Home', MarketID: 10, StarSystem: 'Sol', ShipsHere: [], ShipsRemote: [] }, T(11)),
+      // Before the fleet comes back: another Python, under the lost Type-9's ID.
+      event('ShipyardBuy', { ShipType: 'python', ShipPrice: 1000, StoreOldShip: 'sidewinder', StoreShipID: 1, MarketID: 10 }, T(12)),
+      event('ShipyardNew', { ShipType: 'python', NewShipID: 2 }, T(12)),
+      event('StoredShips', {
+        StationName: 'Home', MarketID: 10, StarSystem: 'Sol',
+        ShipsHere: [
+          { ShipID: 1, ShipType: 'sidewinder', Value: 4000 }, { ShipID: 3, ShipType: 'sidewinder', Name: 'Sidey', Value: 4408 },
+          { ShipID: 4, ShipType: 'python', Value: 200 }, { ShipID: 5, ShipType: 'type9', Value: 100 },
+        ],
+        ShipsRemote: [],
+      }, T(20)),
+    ]);
+    await fixture.build();
+    const fleet = (await fixture.get(`/api/stats/fleet?commander=${fixture.commanderId()}`)).body;
+    const ships = fleet.ships
+      .toSorted((first, second) => first.purchaseSortKey.localeCompare(second.purchaseSortKey))
+      .map((ship) => [ship.shipId, ship.shipTypeName, ship.name, ship.isSold, ship.purchasedAt, ship.purchasedAfter ?? null, ship.purchasedBefore ?? null]);
+    assert.deepEqual(ships, [
+      [3, 'Sidewinder', 'Sidey', false, null, null, T(0)],
+      // Set aside when the new Python took its ID, and still given back.
+      [5, 'Type-9 Heavy', null, false, T(3), null, null],
+      // Not mixed up with the new Python: that one was bought, so it isn't a lost ship turning up.
+      [4, 'Python', null, false, T(5), null, null],
+      [1, 'Sidewinder', null, false, null, T(10), T(10)],
+      [2, 'Python', null, false, T(12), null, null],
+    ]);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('fleet: each ship counts its own jumps, distance and time flown, matching Travel', async () => {
+  const fixture = await createFixture();
+  try {
+    const jump = (distance, minute, fields = {}) => event('FSDJump', { StarSystem: `System ${minute}`, SystemAddress: minute, StarPos: [minute, 0, 0], JumpDist: distance, ...fields }, T(minute));
+    fixture.writeJournal([
+      ...sessionStart(),
+      jump(10, 2),
+      // A taxi ride: neither the jump nor the time is the Sidewinder's.
+      event('Disembark', { SRV: false, Taxi: false, Multicrew: false, OnStation: true }, T(3)),
+      event('Embark', { SRV: false, Taxi: true, Multicrew: false }, T(3)),
+      jump(5, 4, { Taxi: true }),
+      event('Disembark', { SRV: false, Taxi: true, Multicrew: false, OnStation: true }, T(5)),
+      event('Embark', { SRV: false, Taxi: false, Multicrew: false }, T(6)),
+      jump(20, 7),
+      event('Shutdown', {}, T(8)),
+    ]);
+    fixture.writeJournal([
+      ...sessionStart({ at: T(30) }),
+      event('Docked', { StationName: 'Home', StationType: 'Coriolis', StarSystem: 'System 7', MarketID: 10 }, T(31)),
+      event('ShipyardBuy', { ShipType: 'python', ShipPrice: 1000, StoreOldShip: 'sidewinder', StoreShipID: 1, MarketID: 10 }, T(32)),
+      event('ShipyardNew', { ShipType: 'python', NewShipID: 2 }, T(32)),
+      event('Undocked', { StationName: 'Home', MarketID: 10 }, T(33)),
+      // Crewing in someone else's ship: their jump, and not the Python's time.
+      event('JoinACrew', { Captain: 'Friend' }, T(34)),
+      jump(40, 35, { Multicrew: true }),
+      event('QuitACrew', { Captain: 'Friend' }, T(36)),
+      jump(30, 37),
+      // The game closes without a Shutdown: the time after the last event is lost.
+    ]);
+    fixture.writeJournal([
+      ...sessionStart({ ship: 'python', shipId: 2, at: T(50) }),
+      jump(7, 52),
+      event('Shutdown', {}, T(53)),
+    ]);
+    await fixture.build();
+    const fleet = (await fixture.get(`/api/stats/fleet?commander=${fixture.commanderId()}`)).body;
+    const ships = Object.fromEntries(fleet.ships.map((ship) => [ship.shipTypeName, [ship.jumpCount, ship.jumpDistance, ship.secondsFlown / 60]]));
+    assert.deepEqual(ships, {
+      // 0–3 and 6–8, then 30–32 until the Python was bought.
+      Sidewinder: [2, 30, 7],
+      // 32–34 and 36–37, then 50–53.
+      Python: [2, 37, 6],
+    });
+    const travel = fixture.database.prepare(`
+      SELECT COUNT(*) AS jumpCount, SUM(jump_distance) AS jumpDistance FROM travel_jumps
+      WHERE jump_type = 'fsd' AND is_taxi = 0 AND is_multicrew = 0 AND ship_type IS NOT NULL
+    `).get();
+    assert.deepEqual({ ...travel }, { jumpCount: 4, jumpDistance: 67 });
+  } finally {
+    await fixture.close();
+  }
+});
+
 test('fleet: fighter launches that don\'t name the fighter are matched to it by loadout', async () => {
   const fixture = await createFixture();
   try {

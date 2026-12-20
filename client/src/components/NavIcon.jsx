@@ -81,6 +81,14 @@ const ICON_PATHS = {
       <circle cx="12" cy="12" r="0.6" fill="currentColor" />
     </>
   ),
+  // Pickaxe on a slant: a symmetric arched head, thick in the middle and pointed at both ends, on a
+  // handle with some width to it (drawn upright, then turned 45°)
+  mining: (
+    <g transform="rotate(45 12 12)">
+      <rect className="nav-icon-fill" x="11" y="8.6" width="2" height="13.9" rx="1" />
+      <path className="nav-icon-fill" d="M2.5 11Q12 .5 21.5 11Q12 6.5 2.5 11z" />
+    </g>
+  ),
   // Comms satellite sending a signal
   chat: (
     <>

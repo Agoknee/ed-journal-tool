@@ -111,6 +111,32 @@ test('cargo: Cargo.json gives the exact list when it belongs to the latest Cargo
   }
 });
 
+test('cargo: limpets synthesised go in the hold', async () => {
+  const fixture = await createFixture();
+  try {
+    // As played: the last limpet launched, four synthesised, then launched again before the game's
+    // next Cargo (so the tally is what's shown, not Cargo.json).
+    fixture.writeJournal([
+      ...sessionStart(),
+      event('Cargo', { Vessel: 'Ship', Count: 1, Inventory: [{ Name: 'drones', Name_Localised: 'Limpet', Count: 1, Stolen: 0 }] }, T(1)),
+      event('LaunchDrone', { Type: 'Prospector' }, T(2)),
+      event('Cargo', { Vessel: 'Ship', Count: 0 }, T(2)),
+      event('Synthesis', { Name: 'Limpet Basic', Materials: [{ Name: 'iron', Count: 10 }, { Name: 'nickel', Count: 10 }] }, T(3)),
+      event('Cargo', { Vessel: 'Ship', Count: 4 }, T(3)),
+      // Other syntheses don't touch the hold.
+      event('Synthesis', { Name: 'Ammo Basic', Materials: [{ Name: 'sulphur', Count: 2 }] }, T(4)),
+      event('LaunchDrone', { Type: 'Collection' }, T(5)),
+      event('Shutdown', {}, T(6)),
+    ]);
+    await fixture.build();
+    const cargo = await getCargo(fixture);
+    assert.deepEqual(cargo.tonnes, { drones: 3 });
+    assert.equal(cargo.isExact, true, 'the tally added up to the Cargo total after the synthesis');
+  } finally {
+    await fixture.close();
+  }
+});
+
 test('cargo: the SRV has a hold of its own, emptied into the ship when it docks', async () => {
   const fixture = await createFixture();
   try {
@@ -187,6 +213,41 @@ test('cargo: fleet carriers, depots and missions', async () => {
     cargo = await getCargo(fixture);
     assert.equal(cargo.isExact, true);
     assert.deepEqual(cargo.tonnes, { tritium: 10, gold: 3 });
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('cargo: what the Rhino refines goes in its own hold, also after logging back in while driving it', async () => {
+  const fixture = await createFixture();
+  try {
+    const refine = (minute) => event('MiningRefined', { Type: '$tritium_name;', Type_Localised: 'Tritium' }, T(minute));
+    fixture.writeJournal([
+      ...sessionStart(),
+      event('Cargo', { Vessel: 'Ship', Count: 4, Inventory: [{ Name: 'drones', Name_Localised: 'Limpet', Count: 4, Stolen: 0 }] }, T(1)),
+      event('LaunchSRV', { SRVType: 'mev_rhino', SRVType_Localised: 'SRV Rhino', ID: 1, PlayerControlled: true }, T(2)),
+      refine(3),
+      refine(4),
+      event('Cargo', { Vessel: 'SRV', Count: 2 }, T(4)),
+      event('Shutdown', {}, T(5)),
+      ...sessionStart({ ship: 'mev_rhino', shipId: 1, at: T(10) }),
+      refine(11),
+      event('Cargo', { Vessel: 'SRV', Count: 3 }, T(11)),
+    ]);
+    await fixture.build();
+    let cargo = await getCargo(fixture);
+    assert.deepEqual(cargo.tonnes, { drones: 4 }, 'the ship’s hold has none of it');
+    assert.deepEqual([cargo.srv.count, cargo.srv.isExact], [3, true]);
+
+    // Docking the Rhino moves its hold into the ship's.
+    fixture.writeJournal([
+      ...sessionStart({ ship: 'mev_rhino', shipId: 1, at: T(20) }),
+      event('DockSRV', { SRVType: 'mev_rhino', ID: 1 }, T(21)),
+    ]);
+    await fixture.build();
+    cargo = await getCargo(fixture);
+    assert.deepEqual(cargo.tonnes, { drones: 4, tritium: 3 });
+    assert.equal(cargo.srv.count, 0);
   } finally {
     await fixture.close();
   }

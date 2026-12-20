@@ -16,6 +16,7 @@ import TravelPage from './pages/TravelPage.jsx';
 import DepotsPage from './pages/DepotsPage.jsx';
 import HaulingPage from './pages/HaulingPage.jsx';
 import JournalsPage from './pages/JournalsPage.jsx';
+import MiningPage from './pages/MiningPage.jsx';
 import MissionsPage from './pages/MissionsPage.jsx';
 import SettingsPage from './pages/SettingsPage.jsx';
 
@@ -55,6 +56,7 @@ const PAGES = [
     subSections: [
       { label: 'Overview' },
       { label: 'History', targetId: 'travel-history' },
+      { label: 'Docking', targetId: 'travel-docks' },
     ],
   },
   {
@@ -121,6 +123,20 @@ const PAGES = [
       { label: 'Kills', targetId: 'combat-kills' },
       { label: 'Deaths', targetId: 'combat-deaths' },
       { label: 'Victims', targetId: 'combat-victims' },
+    ],
+  },
+  {
+    id: 'mining',
+    label: 'Mining',
+    component: MiningPage,
+    subSections: [
+      // No Current Session entry: it's only there while mining, at the top, and Overview goes there
+      // otherwise.
+      { label: 'Overview', targetId: 'mining-overview' },
+      { label: 'Tonnes Over Time', targetId: 'mining-timeline' },
+      { label: 'Sessions', targetId: 'mining-sessions' },
+      { label: 'Cores', targetId: 'mining-cores' },
+      { label: 'Commodities', targetId: 'mining-commodities' },
     ],
   },
   // Left out of the sidebar while chat recording is off (Settings → Database).

@@ -9,6 +9,7 @@ import { Badge, LoadingState, Section, StatCard, StatGrid } from '../components/
 import { useApi } from '../hooks/use-api.js';
 import { useListFilters, useTableState } from '../hooks/use-list-filters.js';
 import { formatCredits, formatDateTime, formatDuration, formatFullCredits, formatNumber, formatSystemName } from '../format.js';
+import { formatPeriod, periodClickProps } from '../timeline-periods.js';
 import './combat/combat.css';
 
 const KILL_SERIES = [
@@ -57,12 +58,24 @@ const LOST_VOUCHERS_NOTE = 'Bounties and combat bonds earned since the last hand
 export default function CombatPage({ commanderFilter }) {
   const { filters, updateFilter, queryParams } = useListFilters();
   const [utcOffset] = useState(() => -new Date().getTimezoneOffset());
-  // One session chosen in the table narrows the whole page to its commander and exact time,
-  // over the period chosen (which comes back when it's cleared).
+  // One session chosen in the table, or one column of Kills Over Time, narrows the whole page to
+  // its time (a session also to its commander), over the period chosen (which comes back when
+  // it's cleared). Choosing one replaces the other.
   const [selectedSession, setSelectedSession] = useState(null);
+  const [selectedPeriod, setSelectedPeriod] = useState(null);
+  const selectSession = (session) => {
+    setSelectedPeriod(null);
+    setSelectedSession(session);
+  };
+  const selectPeriod = (period) => {
+    setSelectedSession(null);
+    setSelectedPeriod(period);
+  };
   const rangeParams = selectedSession
     ? { commander: selectedSession.commander_id, period: '', from: selectedSession.started_at, to: selectedSession.is_open ? '' : selectedSession.ended_at }
-    : { commander: commanderFilter, period: queryParams.period, from: queryParams.from, to: queryParams.to };
+    : selectedPeriod
+      ? { commander: commanderFilter, period: '', from: selectedPeriod.from, to: selectedPeriod.to }
+      : { commander: commanderFilter, period: queryParams.period, from: queryParams.from, to: queryParams.to };
   const listParams = { ...rangeParams, search: queryParams.search };
   // The kills list's filters live here, so a victim or faction clicked in Victims can show its kills.
   const [killFilters, setKillFilters] = useState(NO_KILL_FILTERS);
@@ -70,10 +83,9 @@ export default function CombatPage({ commanderFilter }) {
     setKillFilters({ ...NO_KILL_FILTERS, ...filters });
     requestAnimationFrame(() => document.getElementById('combat-kills')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   };
-  const rangeOverride = selectedSession && {
-    label: `Session ${formatDateTime(selectedSession.started_at)} (${formatSessionLength(selectedSession.duration_s)})`,
-    onClear: () => setSelectedSession(null),
-  };
+  const rangeOverride = selectedSession
+    ? { label: `Session ${formatDateTime(selectedSession.started_at)} (${formatSessionLength(selectedSession.duration_s)})`, onClear: () => setSelectedSession(null) }
+    : selectedPeriod && { label: selectedPeriod.label, onClear: () => setSelectedPeriod(null) };
 
   return (
     <>
@@ -81,9 +93,9 @@ export default function CombatPage({ commanderFilter }) {
         <FilterBar filters={filters} updateFilter={updateFilter} searchPlaceholder="Search sessions, kills and deaths…" rangeOverride={rangeOverride} />
         <SummaryCards rangeParams={rangeParams} />
       </Section>
-      <TimelineSection rangeParams={rangeParams} utcOffset={utcOffset} />
+      <TimelineSection rangeParams={rangeParams} utcOffset={utcOffset} onSelectPeriod={selectPeriod} />
       <HeatmapSection rangeParams={rangeParams} utcOffset={utcOffset} />
-      <SessionsSection rangeParams={rangeParams} listParams={listParams} commanderFilter={commanderFilter} onSelectSession={setSelectedSession} />
+      <SessionsSection rangeParams={rangeParams} listParams={listParams} commanderFilter={commanderFilter} onSelectSession={selectSession} />
       <KillsSection rangeParams={rangeParams} listParams={listParams} commanderFilter={commanderFilter} killFilters={killFilters} setKillFilters={setKillFilters} />
       <DeathsSection listParams={listParams} commanderFilter={commanderFilter} />
       <VictimsSection rangeParams={rangeParams} onShowKills={showKills} />
@@ -136,13 +148,14 @@ function SummaryCards({ rangeParams }) {
   );
 }
 
-function TimelineSection({ rangeParams, utcOffset }) {
+function TimelineSection({ rangeParams, utcOffset, onSelectPeriod }) {
   const timelineRequest = useApi('/api/stats/combat-history/timeline', { ...rangeParams, utcOffset });
   return (
-    <Section id="combat-timeline" title="Kills Over Time">
+    <Section id="combat-timeline" title="Kills Over Time" description="Click a column to see only its time on the whole page.">
       <LoadingState requestState={timelineRequest}>
         {({ bucket, periods }) => {
           if (periods.length === 0) return null;
+          const columnClick = periodClickProps(periods, bucket, rangeParams, onSelectPeriod);
           const toGroups = (bountyKey, bondKey) => periods.map((period) => ({
             key: period.period,
             label: formatPeriod(period.period, bucket, true),
@@ -154,7 +167,7 @@ function TimelineSection({ rangeParams, utcOffset }) {
             <>
               <div className="chart-card">
                 <h3 className="subheading">Kills per {per}</h3>
-                <ColumnChart isStacked label={`Kills per ${per}`} series={KILL_SERIES} groups={toGroups('bountyKills', 'bondKills')} formatValue={(value) => formatNumber(value)} />
+                <ColumnChart isStacked label={`Kills per ${per}`} series={KILL_SERIES} groups={toGroups('bountyKills', 'bondKills')} formatValue={(value) => formatNumber(value)} {...columnClick} />
               </div>
               <div className="chart-card">
                 <h3 className="subheading">Credits earned per {per}</h3>
@@ -165,6 +178,7 @@ function TimelineSection({ rangeParams, utcOffset }) {
                   series={KILL_SERIES}
                   groups={toGroups('bountyCredits', 'bondCredits')}
                   formatValue={(value, isFull) => (isFull ? formatFullCredits(value) : formatCredits(value))}
+                  {...columnClick}
                 />
               </div>
             </>
@@ -604,16 +618,4 @@ function formatSessionLength(seconds) {
 
 function formatHour(hour) {
   return `${String(hour).padStart(2, '0')}:00`;
-}
-
-/** A timeline period ("2026-11-03" day or week start, "2026-11" month) as a short axis label or a full one. */
-function formatPeriod(period, bucket, isShort) {
-  if (bucket === 'month') {
-    const [year, month] = period.split('-').map(Number);
-    return new Date(Date.UTC(year, month - 1, 1)).toLocaleDateString(undefined, isShort ? { month: 'short', year: '2-digit', timeZone: 'UTC' } : { month: 'long', year: 'numeric', timeZone: 'UTC' });
-  }
-  const date = new Date(`${period}T00:00:00Z`);
-  if (isShort) return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
-  const full = date.toLocaleDateString(undefined, { weekday: bucket === 'day' ? 'short' : undefined, year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
-  return bucket === 'week' ? `Week of ${full}` : full;
 }

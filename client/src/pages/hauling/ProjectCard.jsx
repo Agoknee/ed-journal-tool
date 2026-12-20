@@ -94,7 +94,7 @@ export default function ProjectCard({ project, showCommander, onEdit, onShowProj
         </div>
       )}
 
-      {project.communityGoal && <CommunityGoalSummary goal={project.communityGoal} />}
+      {project.communityGoal && <CommunityGoalSummary goal={project.communityGoal} deliveredByCommander={project.commanders} />}
 
       {project.tradeOrders && <TradeOrdersSummary tradeOrders={project.tradeOrders} commodities={project.commodities} />}
 
@@ -252,8 +252,18 @@ function TradeOrdersSummary({ tradeOrders, commodities }) {
   );
 }
 
-/** A community goal's tier, when it ends, and each commander's part, as of the journal's last report. */
-function CommunityGoalSummary({ goal }) {
+/**
+ * A community goal's tier, when it ends, and each commander's part, as of the journal's last report.
+ * A part bigger than the tonnes this project's trips took there means deliveries the journals here
+ * don't have (played on another computer, or journals lost), which the part's tooltip says, so
+ * the card's totals don't look like a miscount.
+ */
+function CommunityGoalSummary({ goal, deliveredByCommander }) {
+  const missingDeliveryNote = (commander) => {
+    const delivered = deliveredByCommander.find((other) => other.commanderId === commander.commanderId)?.tonnes ?? 0;
+    if (!(commander.contribution > delivered)) return null;
+    return `The game reports ${formatNumber(commander.contribution)} contributed, but the journals here show only ${formatTonnes(delivered)} delivered: journal entries are missing for some deliveries.`;
+  };
   return (
     <div className="hauling-goal">
       <span>
@@ -263,12 +273,18 @@ function CommunityGoalSummary({ goal }) {
         <span title={formatDateTime(goal.expiry)}>{goal.isComplete ? 'Complete' : `Ends ${formatRelativeTime(goal.expiry)}`}</span>
       </span>
       <span className="muted small">
-        {goal.commanders.map((commander) => (
-          <span key={commander.commanderId} className="hauling-goal-commander">
-            CMDR {commander.commanderName}: {formatNumber(commander.contribution)}
-            {commander.isInTopRank ? ' (top rank)' : commander.percentileBand ? ` (top ${commander.percentileBand}%)` : ''}
-          </span>
-        ))}
+        {goal.commanders.map((commander) => {
+          const note = missingDeliveryNote(commander);
+          return (
+            <span key={commander.commanderId} className="hauling-goal-commander">
+              CMDR {commander.commanderName}:{' '}
+              {note
+                ? <span className="hauling-goal-missing" title={note}>{formatNumber(commander.contribution)}</span>
+                : formatNumber(commander.contribution)}
+              {commander.isInTopRank ? ' (top rank)' : commander.percentileBand ? ` (top ${commander.percentileBand}%)` : ''}
+            </span>
+          );
+        })}
       </span>
     </div>
   );

@@ -9,6 +9,7 @@
 .chart-dot { fill: #3d8fe8; stroke: var(--color-surface); stroke-width: 2; }
 .chart-band { fill: transparent; }
 .chart-band-hover { fill: rgba(255, 255, 255, 0.04); }
+.chart-band-clickable { cursor: pointer; }
 .chart-column { stroke: none; }
 .chart-series-income { fill: #3d8fe8; background: #3d8fe8; }
 .chart-series-spending { fill: #d96d0a; background: #d96d0a; }
@@ -22,6 +23,7 @@
 .chart-card .subheading { margin-bottom: 2px; }
 .chart-axis-title { fill: var(--color-text-muted); font-size: 11px; }
 .chart-tooltip-total { margin-top: 2px; padding-top: 2px; border-top: 1px solid var(--color-border); }
+.chart-tooltip-hint { margin-top: 4px; font-size: 0.85em; }
 /* Categorical slots for the dark surface, validated CVD-safe as adjacent stacks and as all-pairs scatter. */
 .chart-series-1 { fill: #3987e5; background: #3987e5; }
 .chart-series-2 { fill: #d95926; background: #d95926; }

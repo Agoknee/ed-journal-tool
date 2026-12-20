@@ -3,6 +3,7 @@ import FilterBar from '../components/FilterBar.jsx';
 import { useListFilters, useTableState } from '../hooks/use-list-filters.js';
 import { LoadingState, Section, StatCard, StatGrid } from '../components/ui.jsx';
 import { useApi } from '../hooks/use-api.js';
+import { useCommandersPresent } from '../hooks/use-commanders-present.js';
 import { STORED_BOOLEAN, useStoredState } from '../hooks/use-stored-state.js';
 import { formatDateTime, formatNumber, formatSystemName } from '../format.js';
 
@@ -17,6 +18,9 @@ export default function DepotsPage({ commanderFilter }) {
 
   const totalsRequest = useApi('/api/stats/fuel-deposits/totals', filterParams);
   const depositsRequest = useApi('/api/stats/fuel-deposits/deposits', { ...filterParams, ...tableState.queryParams });
+  // A deposit's row is highlighted when a commander is in its system now: a carrier they could
+  // fuel again without a jump.
+  const { commandersIn, describePresent: presentTitle } = useCommandersPresent(commanderFilter);
 
   return (
     <>
@@ -75,6 +79,7 @@ export default function DepotsPage({ commanderFilter }) {
           isLoading={depositsRequest.isLoading}
           rows={depositsRequest.data?.rows ?? []}
           sorting={tableState.sorting}
+          rowClassName={(deposit) => (commandersIn(deposit.star_system) ? 'is-commander-present' : undefined)}
           pagination={depositsRequest.data && { ...depositsRequest.data, onOffsetChange: tableState.onOffsetChange }}
           columns={[
             { key: 'timestamp', label: 'Time', sortKey: 'timestamp', render: (deposit) => formatDateTime(deposit.timestamp) },
@@ -83,30 +88,37 @@ export default function DepotsPage({ commanderFilter }) {
               key: 'carrier_name',
               label: 'Carrier',
               sortKey: 'carrier',
-              render: (deposit) => (
-                <button
-                  type="button"
-                  className="link-button link-button-plain"
-                  title="Search for this carrier"
-                  onClick={() => updateFilter('search', deposit.carrier_name)}
-                >
-                  {deposit.carrier_name}
-                </button>
-              ),
+              render: (deposit) => {
+                const presentCommanders = commandersIn(deposit.star_system);
+                return (
+                  <button
+                    type="button"
+                    className="link-button link-button-plain"
+                    title={presentCommanders ? `Search for this carrier · ${presentTitle(presentCommanders)}` : 'Search for this carrier'}
+                    onClick={() => updateFilter('search', deposit.carrier_name)}
+                  >
+                    {deposit.carrier_name}
+                  </button>
+                );
+              },
             },
             {
               key: 'star_system',
               label: 'System',
-              render: (deposit) => deposit.star_system ? (
-                <button
-                  type="button"
-                  className="link-button link-button-plain"
-                  title="Search for this system"
-                  onClick={() => updateFilter('search', deposit.star_system)}
-                >
-                  {formatSystemName(deposit.star_system)}
-                </button>
-              ) : '—',
+              render: (deposit) => {
+                if (!deposit.star_system) return '—';
+                const presentCommanders = commandersIn(deposit.star_system);
+                return (
+                  <button
+                    type="button"
+                    className="link-button link-button-plain"
+                    title={presentCommanders ? `Search for this system · ${presentTitle(presentCommanders)}` : 'Search for this system'}
+                    onClick={() => updateFilter('search', deposit.star_system)}
+                  >
+                    {formatSystemName(deposit.star_system)}
+                  </button>
+                );
+              },
             },
             { key: 'amount', label: 'Amount (t)', align: 'right', sortKey: 'amount' },
             { key: 'carrier_fuel_total', label: 'Depot total (t)', align: 'right' },

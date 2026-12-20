@@ -6,7 +6,7 @@ import SearchInput from '../../components/SearchInput.jsx';
 import { Badge, LoadingState, Section, StatCard, StatGrid } from '../../components/ui.jsx';
 import { useApi } from '../../hooks/use-api.js';
 import {
-  formatCredits, formatDateTime, formatNumber, formatRelativeTime, formatSystemName,
+  formatCredits, formatDate, formatDateTime, formatDuration, formatLightYears, formatNumber, formatRelativeTime, formatSystemName,
 } from '../../format.js';
 import { fetchShipExport } from '../../ship-export.js';
 import ShipRouteButtons from './ShipRouteButtons.jsx';
@@ -118,6 +118,15 @@ export default function FleetSection({ commanderId, picker, focusRequest }) {
                     render: (ship) => (ship.lastFlownAt
                       ? <span title={formatDateTime(ship.lastFlownAt)}>{formatRelativeTime(ship.lastFlownAt)}</span>
                       : <span className="muted" title="Not flown since the journals began">—</span>),
+                  },
+                  {
+                    key: 'purchasedAt',
+                    label: 'Purchased',
+                    align: 'right',
+                    isHiddenByDefault: true,
+                    // Sorts in purchase order, with ships bought before the journals placed by their ID (see the server).
+                    sortValue: (ship) => ship.purchaseSortKey,
+                    render: renderPurchased,
                   },
                   {
                     key: 'route',
@@ -263,6 +272,32 @@ function renderShipLocation(ship) {
   return stationName && starSystem ? <span title={`${isInTransit ? 'Going to' : 'At'} ${stationName}`}>{text}</span> : text;
 }
 
+/**
+ * When a ship was bought. The date's only logged at the time, so for a ship bought before the
+ * journals it's narrowed down from its ID instead, where that's possible.
+ */
+const JOURNALS_ONLY_NOTE = 'Counted from the journals, so anything before they begin (or where they weren’t kept) is missing.';
+
+/** When the ship was bought, or as near as its ID narrows it down (see renderPurchased). */
+function OwnedSinceCard({ ship }) {
+  const { purchasedAt, purchasedAfter: after, purchasedBefore: before } = ship;
+  const note = 'Bought before the journals began (or where they weren’t kept). Ships are numbered in the order they’re bought, which narrows it down.';
+  if (purchasedAt) return <StatCard label="Owned since" value={formatDate(purchasedAt)} detail={formatRelativeTime(purchasedAt)} />;
+  if (before) return <StatCard label="Owned since" value={`Before ${formatDate(before)}`} detail={after ? `after ${formatDate(after)}` : undefined} title={note} />;
+  if (after) return <StatCard label="Owned since" value={`After ${formatDate(after)}`} title={note} />;
+  return <StatCard label="Owned since" value="—" detail="before the journals" />;
+}
+
+function renderPurchased(ship) {
+  if (ship.purchasedAt) return formatDateTime(ship.purchasedAt);
+  const note = 'Bought before the journals began (or where they weren’t kept). Ships are numbered in the order they’re bought, which narrows it down.';
+  const { purchasedAfter: after, purchasedBefore: before } = ship;
+  if (after && before) return <span className="muted" title={note}>{formatDate(after)} – {formatDate(before)}</span>;
+  if (before) return <span className="muted" title={note}>Before {formatDate(before)}</span>;
+  if (after) return <span className="muted" title={note}>After {formatDate(after)}</span>;
+  return <span className="muted" title="Bought before the journals began">—</span>;
+}
+
 // Core internals in the outfitting screen's order, with short codes for the slot column.
 const CORE_SLOTS = [
   ['Armour', 'BH', 'Bulkheads'],
@@ -376,16 +411,26 @@ function ShipLoadout({ ship, commanderId, isShown, onToggle }) {
           </div>
         )}
       </header>
+      {/* The ship's headline figures come with the fleet list, so they're shown with the loadout folded away too. */}
+      {ship.hasLoadout && (
+        <StatGrid>
+          <StatCard label="Hull + modules" value={formatCredits((ship.hullValue ?? 0) + (ship.modulesValue ?? 0))} detail={`Hull ${formatCredits(ship.hullValue)}`} />
+          <StatCard label="Rebuy" value={formatCredits(ship.rebuy)} />
+          <StatCard
+            label="Hull health"
+            value={ship.hullHealth === null || ship.hullHealth === undefined ? '—' : `${Math.round(ship.hullHealth * 100)}%`}
+            tone={ship.hullHealth < 0.5 ? 'danger' : ship.hullHealth < 1 ? 'warning' : undefined}
+            detail="at the last loadout"
+          />
+          <StatCard label="Jump range" value={ship.maxJumpRange ? `${ship.maxJumpRange.toFixed(2)} ly` : '—'} detail="unladen, min fuel" />
+          <StatCard label="Cargo capacity" value={`${formatNumber(ship.cargoCapacity ?? 0)} t`} detail={ship.fuelCapacity ? `${formatNumber(ship.fuelCapacity)} t fuel tank` : undefined} />
+          <OwnedSinceCard ship={ship} />
+          <StatCard label="Jumps" value={formatNumber(ship.jumpCount)} detail={formatLightYears(ship.jumpDistance)} title={JOURNALS_ONLY_NOTE} />
+          <StatCard label="Time flown" value={formatDuration(ship.secondsFlown)} title={`${JOURNALS_ONLY_NOTE} Time on foot, in a taxi or crewing for someone else isn’t counted.`} />
+        </StatGrid>
+      )}
       {isShown && ship.hasLoadout && loadoutRequest.data && (
         <div id="ship-loadout-body">
-          <StatGrid>
-            <StatCard label="Hull + modules" value={formatCredits((ship.hullValue ?? 0) + (ship.modulesValue ?? 0))} detail={`Hull ${formatCredits(ship.hullValue)}`} />
-            <StatCard label="Rebuy" value={formatCredits(ship.rebuy)} />
-            <StatCard label="Jump range" value={ship.maxJumpRange ? `${ship.maxJumpRange.toFixed(2)} ly` : '—'} detail="unladen, full tank" />
-            <StatCard label="Cargo capacity" value={`${formatNumber(ship.cargoCapacity ?? 0)} t`} />
-            <StatCard label="Fuel tank" value={ship.fuelCapacity ? `${formatNumber(ship.fuelCapacity)} t` : '—'} />
-            <StatCard label="Mass" value={ship.unladenMass ? `${formatNumber(Math.round(ship.unladenMass))} t` : '—'} detail="unladen" />
-          </StatGrid>
           <div className="loadout-layout">
             <div className="loadout-table" role="table" aria-label="Loadout">
               {groups.map(({ group, modules: groupModules }) => (

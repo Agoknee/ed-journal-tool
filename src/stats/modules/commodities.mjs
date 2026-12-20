@@ -9,7 +9,9 @@ const TRADE_SELECT_SQL = `
     trades.id, trades.commander_id, commanders.name AS commander_name, trades.timestamp, trades.trade_type,
     trades.market_id, COALESCE(directory.display_name, trades.station_name) AS market_name,
     directory.carrier_name, directory.callsign, COALESCE(directory.is_carrier, 0) AS is_carrier,
-    COALESCE(trades.star_system, directory.star_system) AS star_system,
+    -- Where the trade was. When it wasn't recorded, a station's system (stations don't move) fills
+    -- in; a carrier's system since says nothing about where the trade was.
+    COALESCE(trades.star_system, CASE WHEN NOT directory.is_carrier THEN directory.star_system END) AS star_system,
     trades.commodity, trades.commodity_name, trades.quantity, trades.unit_price, trades.total_value,
     trades.avg_price_paid, trades.profit, trades.is_black_market, trades.is_illegal, trades.is_stolen
   FROM commodity_trades AS trades

@@ -4,12 +4,14 @@
  * Started normally (double-clicked, say), the executable starts a hidden copy of itself, logging to
  * a file, waits for its web server to be up and exits, which closes the console window. If the copy
  * fails to start, the window stays open with the error. Started while one is already running, it
- * opens the dashboard instead.
+ * opens the dashboard instead, unless the running one is an older version: then the window stays
+ * open saying to quit that one first (see running-copy.mjs).
  */
 import { spawn } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { dataDirectoryPath } from '../data-paths.mjs';
+import { describeOlderCopy, findRunningCopy, isOlderCopy } from '../running-copy.mjs';
 
 /** Set in the hidden copy's environment. */
 export const BACKGROUND_CHILD_ENV = 'EDJT_BACKGROUND_CHILD';
@@ -57,8 +59,15 @@ export function openInBrowser(url) {
  * @param {{ port: number, bind: string, dashboardUrl: string, appName: string }} options
  */
 export async function launchInBackground({ port, bind, dashboardUrl, appName }) {
-  if (await isAlreadyRunning(port, bind)) {
-    console.log(`${appName} is already running; opening the dashboard (${dashboardUrl}).`);
+  const runningCopy = await findRunningCopy(port, bind);
+  if (runningCopy && isOlderCopy(runningCopy)) {
+    // Its dashboard isn't opened: it would be the old version's, which looks like the update worked.
+    console.log(describeOlderCopy({ runningCopy, appName, howToQuit: 'from its tray icon' }));
+    waitForEnterThenExit(1);
+    return;
+  }
+  if (runningCopy) {
+    console.log(`${appName}${runningCopy.version ? ` ${runningCopy.version}` : ''} is already running; opening the dashboard (${dashboardUrl}).`);
     openInBrowser(dashboardUrl);
     process.exit(0);
   }
@@ -95,19 +104,12 @@ export async function launchInBackground({ port, bind, dashboardUrl, appName }) 
   } catch {
     // no log
   }
-  console.error('Press Enter to close this window.');
-  process.stdin.resume();
-  process.stdin.once('data', () => process.exit(1));
+  waitForEnterThenExit(1);
 }
 
-/** Whether an EDJT already answers on this port. */
-async function isAlreadyRunning(port, bind) {
-  const host = bind === '0.0.0.0' || bind === '::' ? '127.0.0.1' : bind;
-  try {
-    const response = await fetch(`http://${host}:${port}/api/status`, { signal: AbortSignal.timeout(1500) });
-    const body = await response.json();
-    return Array.isArray(body?.journalDirectories);
-  } catch {
-    return false;
-  }
+/** Keeps the console window open (started by a double-click, it closes on exit) until Enter. */
+function waitForEnterThenExit(code) {
+  console.error('Press Enter to close this window.');
+  process.stdin.resume();
+  process.stdin.once('data', () => process.exit(code));
 }

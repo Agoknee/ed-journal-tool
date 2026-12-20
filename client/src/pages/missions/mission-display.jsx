@@ -53,8 +53,13 @@ export function renderWingReward(amount) {
   );
 }
 
+export const UNKNOWN_DETAILS_TITLE = 'The journal never showed this mission being accepted, only in the mission list at login. '
+  + 'Its faction and kill count fill in when the game redirects or completes it.';
+
 /** A faction name, highlighted when the faction is present in the commander's current system. */
 export function renderFactionName(faction, isPresent, currentSystem) {
+  // A mission the journal never showed accepted has no faction until it's redirected or completed.
+  if (!faction) return <span className="muted" title={UNKNOWN_DETAILS_TITLE}>Not yet known</span>;
   if (!isPresent) return faction;
   const where = currentSystem ? formatSystemName(currentSystem) : 'your current system';
   return <span className="mission-faction-present" title={`Present in ${where}`}>{faction}</span>;
@@ -99,9 +104,18 @@ export function renderStatus(mission) {
   return <Badge tone={badge.tone} title={badge.title}>{badge.label}</Badge>;
 }
 
+/** The soonest expiry still ahead (a done mission stays open past its own). */
+export function getNextExpiry(missions) {
+  const now = Date.now();
+  return missions.map((mission) => mission.expiry).filter((expiry) => expiry && Date.parse(expiry) >= now).sort()[0] ?? null;
+}
+
 export function renderExpiry(mission) {
   if (!mission.expiry) return <span className="muted">—</span>;
-  const isSoon = Date.parse(mission.expiry) - Date.now() < 60 * MINUTE_MS && Date.parse(mission.expiry) > Date.now();
+  // A done mission (redirected or filled) stays open past its expiry until the game drops it.
+  if (Date.parse(mission.expiry) < Date.now()) return <span className="muted" title={`Expired ${formatDateTime(mission.expiry)}`}>Expired</span>;
+  // Within a day: most missions last a day or more, so this is a mission that needs doing today.
+  const isSoon = Date.parse(mission.expiry) - Date.now() < 24 * 60 * MINUTE_MS;
   return <span className={isSoon ? 'mission-expiring' : undefined} title={formatDateTime(mission.expiry)}>{formatRelativeTime(mission.expiry)}</span>;
 }
 

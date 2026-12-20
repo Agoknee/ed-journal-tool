@@ -176,3 +176,6 @@
   .galaxy-view-buttons { max-width: 60%; }
   .galaxy-hud-counters { display: none; }
 }
+
+/* Docks: the kind choice and search beside the view tabs */
+.travel-docks-filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

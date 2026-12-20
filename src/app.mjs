@@ -2,6 +2,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { AfkMonitorAutoStop } from './afk-monitor/afk-monitor-auto-stop.mjs';
 import { AfkMonitorLauncher } from './afk-monitor/afk-monitor-launcher.mjs';
 import { ensureInaraAssets } from './assets/inara-assets.mjs';
 import { appVersion, parseCommandLineOptions, projectRootPath } from './cli.mjs';
@@ -9,7 +10,7 @@ import { TickMonitor } from './bgs-ticks.mjs';
 import { ClockMonitor } from './clock-check.mjs';
 import { openDatabase } from './database/database.mjs';
 import { clearDatabase, keepResetCopy } from './database/database-maintenance.mjs';
-import { compactJournalEntries, shrinkDatabaseFile, vacuumIfDue } from './database/entry-compression.mjs';
+import { compactJournalEntries, isStartupVacuumDue, shrinkDatabaseFile, vacuumIfDue } from './database/entry-compression.mjs';
 import { IncompatibleDatabaseError } from './database/schema-version.mjs';
 import { ensureDataDirectory, inaraAssetDirectory } from './data-paths.mjs';
 import { EventHub } from './events/event-hub.mjs';
@@ -27,6 +28,7 @@ import { defaultJournalDirectories, describeJournalSearch } from './journals/jou
 import { JournalMonitor } from './journals/journal-monitor.mjs';
 import { StatusMonitor } from './journals/status-monitor.mjs';
 import { logger } from './logger.mjs';
+import { describeOlderCopy, findRunningCopy, isOlderCopy } from './running-copy.mjs';
 import { createServer, serveBuiltClient } from './server/server.mjs';
 import { serveClientWithVite } from './server/vite-dev-client.mjs';
 import { statModules } from './stats/index.mjs';
@@ -58,6 +60,20 @@ export async function startApp() {
     await launchInBackground({ port: options.port, bind: options.bind, dashboardUrl, appName: APP_NAME });
     return;
   }
+  // In a terminal (Linux, --console, from source), a copy already on the port is said so here,
+  // rather than as the web server failing to start. (The hidden copy's starter checked already.)
+  if (!isInBackground) {
+    const runningCopy = await findRunningCopy(options.port, options.bind);
+    if (runningCopy) {
+      const howToQuit = process.platform === 'win32'
+        ? 'from its tray icon (or with CTRL+C in its window)'
+        : `with CTRL+C in its terminal (installed as a service, run this version's installer, which restarts it)`;
+      logger.error(isOlderCopy(runningCopy)
+        ? describeOlderCopy({ runningCopy, appName: APP_NAME, howToQuit })
+        : `${APP_NAME}${runningCopy.version ? ` ${runningCopy.version}` : ''} is already running on port ${options.port} (${dashboardUrl}).`);
+      process.exit(1);
+    }
+  }
   logger.info(`Starting ${APP_NAME} v${appVersion} - ${isInBackground ? 'quit it from its tray icon' : 'CTRL+C to exit'}...`);
 
   // A journal folder that isn't there (a synced folder not available yet, say) is warned about and
@@ -78,9 +94,43 @@ export async function startApp() {
     for (const directory of missingDirectories) logger.warn(`Journal directory not found: "${directory}"; it will be read once it's there.`);
   }
 
+  // The tray icon comes first: opening the database can take a while (the first start after an
+  // update changes it, and nothing else runs meanwhile, the web server neither). It's a program of
+  // its own, so it can say the app is starting, and have "Open Dashboard" wait for the web server.
+  // Quit before everything's running just exits; once it is, shutDown stops it all.
+  let database = null;
+  let canShutDown = false;
+  let markServerListening;
+  const serverListening = new Promise((resolve) => { markServerListening = resolve; });
+  const tray = !showsTray ? null : await startTrayIcon({
+    title: APP_NAME,
+    dashboardUrl,
+    logPath: isInBackground ? backgroundLogPath : (options.logFile ? path.resolve(options.logFile) : null),
+    iconPath: path.join(projectRootPath, 'packaging', 'edjt.ico'),
+    notification: isInBackground ? `Running in the background. The dashboard is at ${dashboardUrl}.` : null,
+    busyText: 'Starting',
+    onQuit: () => (canShutDown ? shutDown() : quitWhileStarting()),
+    // Without its icon, a background copy would be out of sight: show the dashboard instead (once
+    // there's one to show).
+    onFailure: () => {
+      if (isInBackground) serverListening.then(() => { if (!isShuttingDown) openInBrowser(dashboardUrl); });
+    },
+  }).catch((error) => {
+    logger.warn(`Couldn't show the tray icon: ${error.message}`);
+    return null;
+  });
+  function quitWhileStarting() {
+    logger.info('Quit while starting.');
+    try {
+      database?.close();
+    } catch {
+      // Still in use: exiting leaves it as it was (anything unfinished is rolled back next start).
+    }
+    process.exit(0);
+  }
+
   const databasePath = path.resolve(options.database);
   logger.debug(`Opening database "${databasePath}"`);
-  let database;
   try {
     database = openDatabase(databasePath, { appVersion });
   } catch (error) {
@@ -124,6 +174,12 @@ export async function startApp() {
   // Starting ED AFK Monitor from the combat panel. The development server has it write its Discord
   // messages to its console (-t) rather than send them, as with reporting.
   const afkMonitorLauncher = new AfkMonitorLauncher({ settings, database, eventHub, isTestMode: options.mockReporting });
+  // Stops a monitor once its journal's combat panel is gone (started after the startup scan).
+  const afkMonitorAutoStop = new AfkMonitorAutoStop({
+    launcher: afkMonitorLauncher,
+    eventHub,
+    isBusy: () => journalMonitor.isPaused || journalMonitor.scanProgress.isScanning || statsEngine.buildProgress.isBuilding,
+  });
   const databaseReset = createDatabaseReset({ database, databasePath, statsEngine, journalMonitor, statusMonitor, eventHub, compression, reporter, chatRecording });
 
   const app = createServer({
@@ -173,6 +229,7 @@ export async function startApp() {
     await journalMonitor.stop();
     await chatRecording.stop();
     await reporter.stop();
+    afkMonitorAutoStop.stop();
     await afkMonitorLauncher.stopHidden();
     await mockReportingServers?.close();
     clockMonitor.stop();
@@ -188,36 +245,21 @@ export async function startApp() {
   }
   process.on('SIGINT', shutDown);
   process.on('SIGTERM', shutDown);
+  canShutDown = true;
 
   httpServer.on('error', (error) => {
     logger.error(`Web server failed to start: ${error.message}`);
     process.exit(1);
   });
-  // Settled once the web server is up and the tray icon's program started (or that failed).
-  const serverAndTrayStarted = new Promise((resolve) => {
-    httpServer.listen(options.port, options.bind, () => {
-      logger.info(`Dashboard and API available at ${dashboardUrl} (bound to ${options.bind})`);
-      if (options.bind !== '127.0.0.1' && options.bind !== 'localhost') {
-        logger.info(settings.getInternal('passwordHash')
-          ? 'Other devices log in with the password set in Settings.'
-          : `Other devices can't use the dashboard until a password is set in Settings (at ${dashboardUrl}, on this computer).`);
-      }
-      reportBackgroundReady();
-      if (!showsTray) {
-        resolve();
-        return;
-      }
-      startTrayIcon({
-        title: APP_NAME,
-        dashboardUrl,
-        logPath: isInBackground ? backgroundLogPath : (options.logFile ? path.resolve(options.logFile) : null),
-        iconPath: path.join(projectRootPath, 'packaging', 'edjt.ico'),
-        notification: isInBackground ? `Running in the background. The dashboard is at ${dashboardUrl}.` : null,
-        onQuit: shutDown,
-        // Without its icon, a background copy would be out of sight: show the dashboard instead.
-        onFailure: () => { if (isInBackground && !isShuttingDown) openInBrowser(dashboardUrl); },
-      }).catch((error) => logger.warn(`Couldn't show the tray icon: ${error.message}`)).finally(resolve);
-    });
+  httpServer.listen(options.port, options.bind, () => {
+    logger.info(`Dashboard and API available at ${dashboardUrl} (bound to ${options.bind})`);
+    if (options.bind !== '127.0.0.1' && options.bind !== 'localhost') {
+      logger.info(settings.getInternal('passwordHash')
+        ? 'Other devices log in with the password set in Settings.'
+        : `Other devices can't use the dashboard until a password is set in Settings (at ${dashboardUrl}, on this computer).`);
+    }
+    reportBackgroundReady();
+    markServerListening();
   });
 
   clockMonitor.start();
@@ -231,10 +273,16 @@ export async function startApp() {
       .catch((error) => logger.warn(`Couldn't download the Inara images: ${error.message}`));
   }
   // Shrinking a large database holds everything up for a minute or two (nothing else runs during
-  // a VACUUM), so it waits until the server answers and the tray icon is there, rather than
-  // leaving no sign EDJT is running.
-  await serverAndTrayStarted;
-  vacuumIfDue(database);
+  // a VACUUM, the web server neither: the dashboard doesn't load meanwhile). The tray icon, still
+  // saying "Starting", says so first, as it can't once the shrink has started; its "Open Dashboard"
+  // waits until it's done.
+  await serverListening;
+  if (isStartupVacuumDue(database)) {
+    await tray?.setBusy('Shrinking the database file');
+    await tray?.notify('Shrinking the database file, which can take a minute or two. The dashboard answers once that\'s done.');
+    vacuumIfDue(database);
+  }
+  await tray?.setIdle();
   await journalMonitor.scanJournalDirectory();
   // Entries stored before the compression dictionaries they now have (a new database's first ones,
   // or all of them when a new kind of dictionary comes in an update) are compressed again, in the
@@ -252,6 +300,8 @@ export async function startApp() {
   statusMonitor.start();
   // After the startup scan: entries read in it are from before EDJT started, so they're a catch-up.
   reporter.start();
+  // After it too, so whether each journal's combat panel shows is up to date.
+  afkMonitorAutoStop.start();
   databaseReset.markStarted();
   if (journalSearch.status) {
     journalSearchTimer = watchForJournalFolders({ options, journalSearch, journalMonitor, statusMonitor, eventHub });

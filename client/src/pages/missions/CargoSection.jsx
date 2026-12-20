@@ -4,7 +4,7 @@ import { Badge, LoadingState, ProgressBar, Section, StatCard, StatGrid } from '.
 import { formatCredits, formatDateTime, formatFullCredits, formatNumber, formatRelativeTime, formatSystemName } from '../../format.js';
 import { useApi } from '../../hooks/use-api.js';
 import { STORED_BOOLEAN, useStoredState } from '../../hooks/use-stored-state.js';
-import { getCategoryLabel, getDestinationText, getStationNames, renderExpiry, renderMissionFaction, renderPlace, renderStatus } from './mission-display.jsx';
+import { getCategoryLabel, getDestinationText, getNextExpiry, getStationNames, renderExpiry, renderMissionFaction, renderPlace, renderStatus } from './mission-display.jsx';
 import StackRewardCard from './StackRewardCard.jsx';
 
 export function CargoSection({ commanderFilter }) {
@@ -159,7 +159,7 @@ function CargoOverview({ missions, commodities, currentShips }) {
   const remaining = sumOf(commodities, (row) => row.remaining);
   const stillToMine = sumOf(commodities, (row) => row.stillToFind);
   const isHoldApproximate = commodities.some((row) => !row.isInCargoExact);
-  const nextExpiry = missions.map((mission) => mission.expiry).filter(Boolean).sort()[0] ?? null;
+  const nextExpiry = getNextExpiry(missions);
 
   return (
     <StatGrid>
@@ -185,7 +185,7 @@ function CargoOverview({ missions, commodities, currentShips }) {
         )} />
       <StatCard label="Per Tonne" value={formatCredits(required ? reward / required : 0)} title="Reward ÷ tonnes required" />
       {renderTripsCard(remaining, missions, currentShips)}
-      <StatCard label="Next Expiry" value={nextExpiry ? formatRelativeTime(nextExpiry) : '—'} detail={nextExpiry ? formatDateTime(nextExpiry) : null} />
+      <StatCard label="Next Expiry" value={nextExpiry ? formatRelativeTime(nextExpiry, { withSecondUnit: true }) : '—'} detail={nextExpiry ? formatDateTime(nextExpiry) : null} />
     </StatGrid>
   );
 }

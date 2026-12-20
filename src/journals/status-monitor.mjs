@@ -15,7 +15,7 @@ import { normalizeJournalDirectories } from './journal-ingester.mjs';
  *
  * - With one active journal there, every write is that commander's.
  * - With more, each write is compared with what's known of each playing commander: the credit
- *   balance (exact), the fuel (it only falls slowly between writes, and matches the journal's
+ *   balance (exact, or near theirs and far from everyone else's), the fuel (it only falls slowly between writes, and matches the journal's
  *   ReservoirReplenished readings), the cargo tonnage, and whose journal was written in the same
  *   couple of seconds. A write goes to a commander only when it clearly fits them better than
  *   anyone else; ambiguous writes are ignored.
@@ -35,21 +35,37 @@ const FLAG_SETTLE_MS = 3000;
 // needs, and how far ahead of the next one they must be.
 const SCORE = {
   balanceMatch: 3,
+  // Not exact, but clearly this commander's (see BALANCE_NEAR_*): the balance follows spending the
+  // journal doesn't log (refuelling, repairs, restocking), so after a while none is exact.
+  balanceNear: 3,
   balanceMismatch: -2,
   fuelMatch: 1,
-  fuelMismatch: -2,
+  // Mild: refuelling or switching ships raises the fuel, and that's common.
+  fuelMismatch: -1,
   cargoMatch: 1,
   cargoMismatch: -1,
   journalWritten: 2,
 };
 const MIN_SCORE = 1;
 const MIN_SCORE_LEAD = 2;
+// A balance is near a commander's when it's within this share of it, and this many times closer
+// to it than to any other playing commander's.
+const BALANCE_NEAR_SHARE = 0.05;
+const BALANCE_NEAR_LEAD = 10;
 // A journal write within this long of the Status.json write counts as "written together".
 const JOURNAL_WRITE_WINDOW_MS = 2000;
 // Fuel can't rise between writes (refuelling aside) and burns at most this fast (tonnes/hour),
 // with a little slack for rounding.
 const MAX_FUEL_BURN_PER_HOUR = 30;
 const FUEL_SLACK = 0.05;
+// The Rhino's recent fuel readings, for how long its tank lasts: one kept every SRV_FUEL_STEP_MS,
+// over SRV_FUEL_WINDOW_MS (long enough not to jump about with each reading, short enough to follow
+// driving or parking). A rise (refuelling) or a drop faster than any Rhino burns (getting into
+// another one) starts them over. Its tank is about 0.6 t and lasts the better part of an hour.
+export const SRV_FUEL_WINDOW_MS = 5 * 60_000;
+const SRV_FUEL_STEP_MS = 10_000;
+const MAX_SRV_FUEL_BURN_PER_HOUR = 6;
+const SRV_FUEL_SLACK = 0.005;
 
 // Status.json "Flags" bits (see the game's journal manual).
 const FLAG_BITS = {
@@ -138,6 +154,7 @@ export class StatusMonitor {
     const entry = this.commanders.get(match.commanderId) ?? { hasSettled: false, settledFlags: null, pendingFlags: null, pendingSince: 0 };
     Object.assign(entry, { status, raw, matchedBy: match.matchedBy, receivedMs: Date.now() });
     this.commanders.set(match.commanderId, entry);
+    if (status.fuel?.vessel === 'srv' && Number.isFinite(status.fuel.reservoir)) recordSrvFuel(entry, status.fuel.reservoir, entry.receivedMs);
 
     // A change of flags waits to settle; a write that agrees with the settled flags cancels it.
     const newFlagsKey = flagsKey(status.flags);
@@ -180,14 +197,28 @@ export class StatusMonitor {
     if (playing.length === 1) return { commanderId: playing[0].id, matchedBy: 'onlyClient' };
 
     const journalState = this.getJournalState();
+    const knownStates = new Map(playing.map((commander) => [commander.id, this.getKnownState(commander.id, journalState.get(commander.id))]));
+    const balanceDistances = new Map([...knownStates]
+      .filter(([, known]) => Number.isFinite(raw.Balance) && known.balance !== null)
+      .map(([commanderId, known]) => [commanderId, Math.abs(raw.Balance - known.balance)]));
+    const isBalanceNear = (commanderId) => {
+      const distance = balanceDistances.get(commanderId);
+      const others = [...balanceDistances].filter(([otherId]) => otherId !== commanderId).map(([, otherDistance]) => otherDistance);
+      return distance <= Math.abs(knownStates.get(commanderId).balance) * BALANCE_NEAR_SHARE
+        && others.length > 0 && others.every((otherDistance) => otherDistance >= distance * BALANCE_NEAR_LEAD);
+    };
+
     const scored = await Promise.all(playing.map(async (commander) => {
-      const known = this.getKnownState(commander.id, journalState.get(commander.id));
+      const known = knownStates.get(commander.id);
       let score = 0;
-      if (Number.isFinite(raw.Balance) && known.balance !== null) {
-        score += raw.Balance === known.balance ? SCORE.balanceMatch : SCORE.balanceMismatch;
+      if (balanceDistances.has(commander.id)) {
+        if (balanceDistances.get(commander.id) === 0) score += SCORE.balanceMatch;
+        else score += isBalanceNear(commander.id) ? SCORE.balanceNear : SCORE.balanceMismatch;
       }
       const fuelMain = raw.Fuel?.FuelMain;
-      if (Number.isFinite(fuelMain) && known.fuel) {
+      // In the SRV, FuelMain reads 0 rather than the ship's tank.
+      const isShipFuel = fuelVessel(Number(raw.Flags) || 0) === 'ship';
+      if (isShipFuel && Number.isFinite(fuelMain) && known.fuel) {
         score += isFuelPlausible(fuelMain, known.fuel, statusModifiedMs) ? SCORE.fuelMatch : SCORE.fuelMismatch;
       }
       if (Number.isFinite(raw.Cargo) && known.cargo !== null) {
@@ -243,7 +274,7 @@ export class StatusMonitor {
     let balance = Number.isFinite(entry?.raw.Balance) ? entry.raw.Balance : null;
     if (journalRow?.balance !== null && journalRow?.balance !== undefined && (balance === null || isNewer(journalRow.balance_at))) balance = journalRow.balance;
 
-    let fuel = Number.isFinite(entry?.raw.Fuel?.FuelMain) ? { main: entry.raw.Fuel.FuelMain, atMs: statusMs } : null;
+    let fuel = Number.isFinite(entry?.raw.Fuel?.FuelMain) && entry.status.fuel?.vessel === 'ship' ? { main: entry.raw.Fuel.FuelMain, atMs: statusMs } : null;
     if (Number.isFinite(journalRow?.fuel_main) && (!fuel || isNewer(journalRow.fuel_at))) fuel = { main: journalRow.fuel_main, atMs: Date.parse(journalRow.fuel_at) };
 
     const cargo = Number.isFinite(entry?.raw.Cargo) ? entry.raw.Cargo : null;
@@ -270,6 +301,8 @@ export class StatusMonitor {
           updatedAt: entry.status.updatedAt,
           flags: entry.settledFlags,
           fuel: entry.status.fuel,
+          // The Rhino's recent readings ({ atMs, reservoir }, oldest first), for its burn rate.
+          srvFuelReadings: entry.srvFuelReadings?.get(SRV_FUEL_KEY) ?? [],
         };
       }),
     };
@@ -280,6 +313,30 @@ export class StatusMonitor {
 function isFuelPlausible(fuelMain, knownFuel, statusModifiedMs) {
   const hours = Math.max(0, (statusModifiedMs - knownFuel.atMs) / 3_600_000);
   return fuelMain <= knownFuel.main + FUEL_SLACK && fuelMain >= knownFuel.main - FUEL_SLACK - hours * MAX_FUEL_BURN_PER_HOUR;
+}
+
+// Status.json doesn't say which SRV it's in: one set of readings for now, keyed so a Rhino's own
+// (its ID, from the journal) can have its own if two driven at once are ever followed.
+const SRV_FUEL_KEY = 'srv';
+
+/** Notes a reading of the Rhino's tank (see SRV_FUEL_WINDOW_MS). */
+export function recordSrvFuel(entry, reservoir, atMs) {
+  entry.srvFuelReadings ??= new Map();
+  let readings = entry.srvFuelReadings.get(SRV_FUEL_KEY) ?? [];
+  const last = readings.at(-1);
+  if (last) {
+    const hours = Math.max(0, (atMs - last.atMs) / 3_600_000);
+    const isRefuelled = reservoir > last.reservoir + SRV_FUEL_SLACK;
+    const isOtherTank = reservoir < last.reservoir - SRV_FUEL_SLACK - hours * MAX_SRV_FUEL_BURN_PER_HOUR;
+    if (isRefuelled || isOtherTank) readings = [];
+  }
+  const newest = readings.at(-1);
+  // Readings between steps aren't kept: the panel goes by the latest reading anyway.
+  if (!newest || atMs - newest.atMs >= SRV_FUEL_STEP_MS) readings.push({ atMs, reservoir });
+  // The window, and the reading before it (the level at its start).
+  const startIndex = readings.findIndex((reading) => reading.atMs >= atMs - SRV_FUEL_WINDOW_MS);
+  if (startIndex > 1) readings = readings.slice(startIndex - 1);
+  entry.srvFuelReadings.set(SRV_FUEL_KEY, readings);
 }
 
 function flagsKey(flags) {
@@ -294,7 +351,17 @@ function decodeStatus(status) {
     updatedAt: status.timestamp ?? null,
     flags,
     fuel: status.Fuel && Number.isFinite(status.Fuel.FuelMain)
-      ? { main: status.Fuel.FuelMain, reservoir: status.Fuel.FuelReservoir ?? null }
+      ? { main: status.Fuel.FuelMain, reservoir: status.Fuel.FuelReservoir ?? null, vessel: fuelVessel(flagBits) }
       : null,
   };
+}
+
+/**
+ * Whose fuel a write's Fuel is, from that write's own flags (the settled ones lag a few seconds
+ * behind a change of vessel): in the SRV, FuelMain is 0 and FuelReservoir is the SRV's tank.
+ */
+function fuelVessel(flagBits) {
+  if (flagBits & FLAG_BITS.inSrv) return 'srv';
+  if (flagBits & FLAG_BITS.inFighter) return 'fighter';
+  return 'ship';
 }

@@ -7,7 +7,8 @@ import TableSettingsDialog from './TableSettingsDialog.jsx';
  * Table with optional sorting and pagination, and a settings gear (columns, order, sort, page size).
  *
  * tableId: names the table for remembering its settings; tables sharing an id share settings
- * columns: [{ key, label, render?(row), sortKey?, sortValue?(row), align?, wrap?, shrink?, className? }]
+ * columns: [{ key, label, render?(row), sortKey?, sortValue?(row), align?, wrap?, shrink?, isHiddenByDefault?, className? }]
+ *   isHiddenByDefault leaves the column out until it's switched on in the table's settings.
  *   wrap lets long text wrap instead of widening the table; shrink keeps the column at its content
  *   width instead of sharing the table's spare width. sortKey sorts on the server (with `sorting`);
  *   without `sorting`, rows are sorted here by sortValue(row), or by row[key] when that's a plain value.
@@ -58,10 +59,14 @@ export default function DataTable({
     updateTableSettings(tableId, changes);
   };
 
-  // Columns: saved order and visibility applied over the page's definition.
+  // Columns: saved order and visibility applied over the page's definition. Columns hidden by default
+  // are remembered when switched on (shownColumns) rather than the other way round, so one added to a
+  // table later starts hidden even for tables whose columns have already been changed.
   const hiddenColumnKeys = new Set(settings.hiddenColumns ?? []);
+  const shownColumnKeys = new Set(settings.shownColumns ?? []);
+  const isColumnHidden = (column) => (column.isHiddenByDefault ? !shownColumnKeys.has(column.key) : hiddenColumnKeys.has(column.key));
   const orderedColumns = applyColumnOrder(columns, settings.columnOrder);
-  let visibleColumns = orderedColumns.filter((column) => !hiddenColumnKeys.has(column.key));
+  let visibleColumns = orderedColumns.filter((column) => !isColumnHidden(column));
   if (visibleColumns.length === 0) visibleColumns = orderedColumns;
 
   // Sorting: by the server when the page passes `sorting`, otherwise here.
@@ -129,7 +134,7 @@ export default function DataTable({
   };
 
   const resetSettings = () => {
-    changeSettings({ hiddenColumns: undefined, columnOrder: undefined, sort: undefined, pageSize: undefined });
+    changeSettings({ hiddenColumns: undefined, shownColumns: undefined, columnOrder: undefined, sort: undefined, pageSize: undefined });
     sorting?.onReset?.();
     setClientPage((currentPage) => ({ ...currentPage, offset: 0 }));
   };
@@ -144,6 +149,13 @@ export default function DataTable({
   };
 
   const toggleColumn = (columnKey) => {
+    if (columns.find((column) => column.key === columnKey)?.isHiddenByDefault) {
+      const nextShown = shownColumnKeys.has(columnKey)
+        ? [...shownColumnKeys].filter((shownKey) => shownKey !== columnKey)
+        : [...shownColumnKeys, columnKey];
+      changeSettings({ shownColumns: nextShown.length > 0 ? nextShown : undefined });
+      return;
+    }
     const nextHidden = hiddenColumnKeys.has(columnKey)
       ? [...hiddenColumnKeys].filter((hiddenKey) => hiddenKey !== columnKey)
       : [...hiddenColumnKeys, columnKey];
