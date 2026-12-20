@@ -35,6 +35,9 @@ const TRADE_ORDERS_CARRIER = 'BENDING BARGAINS';
 const GALAXY_MAP_COMMANDER = 'CMDR FRY III';
 const GALAXY_MAP_ZOOM_STEPS = 3;
 
+/** The simulated session's commander with reporting on (simulated-session.mjs), not its miner. */
+const SIMULATED_COMMANDER = 'BENDER';
+
 /** The hauling project whose card is shown: a colonisation build, with several carriers and materials. */
 const HAULING_PROJECT = 'Rabinowitz Works';
 
@@ -45,7 +48,8 @@ export const shots = [
   // From the simulated session: the button only shows for a commander who's playing (or whose
   // reporting needs attention), and the simulation's commander has every service on and sending.
   { name: 'commander-reporting', page: 'commanders', isSimulated: true, action: async (page) => {
-    await page.locator('.reporting-status-button').first().click();
+    // His card: the simulated miner is playing too, with reporting off.
+    await page.locator('.commander-card', { hasText: SIMULATED_COMMANDER }).locator('.reporting-status-button').first().click();
   } },
   section('fleet', 'commanders', 'commanders-fleet'),
   { name: 'ship-loadout', page: 'commanders', action: async (page) => {
@@ -166,6 +170,14 @@ export const shots = [
   section('combat-kills', 'combat', 'combat-kills'),
   section('combat-deaths', 'combat', 'combat-deaths'),
   section('combat-victims', 'combat', 'combat-victims'),
+
+  // From the simulated session: its miner collecting a core in a ring (only shown while mining).
+  section('mining-panel', 'mining', null, { isSimulated: true, settle: 2000 }),
+  // With Tonnes Over Time below it.
+  section('mining', 'mining', 'mining-overview'),
+  section('mining-sessions', 'mining', 'mining-sessions'),
+  section('mining-cores', 'mining', 'mining-cores'),
+  section('mining-commodities', 'mining', 'mining-commodities'),
 
   section('chat', 'chat'),
 

@@ -1,6 +1,6 @@
 # ED Journal Tool: User Guide
 
-ED Journal Tool (EDJT) reads the journal files that Elite Dangerous writes while you play. It keeps every entry in its own database and turns them into a dashboard that covers your commanders, ships, carriers, travels, trading, BGS work, missions, combat, and chat, for every commander in your journals. EDJT runs in the background on the computer you play on, and you open the dashboard in a web browser, either on that computer or on any phone or computer on the same network.
+ED Journal Tool (EDJT) reads the journal files that Elite Dangerous writes while you play. It keeps every entry in its own database and turns them into a dashboard that covers your commanders, ships, carriers, travels, trading, BGS work, missions, combat, mining, and chat, for every commander in your journals. EDJT runs in the background on the computer you play on, and you open the dashboard in a web browser, either on that computer or on any phone or computer on the same network.
 
 EDJT only ever *reads* your journal files. It never changes them.
 
@@ -17,6 +17,7 @@ EDJT only ever *reads* your journal files. It never changes them.
 - [Missions](#missions): massacre stacks, the live combat panel, mining and cargo, and mission history
 - [Hauling](#hauling): colonisation builds, Booze Cruises, trade orders, and projects of your own
 - [Combat](#combat)
+- [Mining](#mining): the live mining panel, sessions, cores and the core cycle, and commodities
 - [Chat](#chat)
 - [Settings](#settings): password, updates, reporting to EDDN, Inara, and EDSM, AFK Monitor, database, SQL, and stat modules
 - [Journals](#journals)
@@ -177,7 +178,7 @@ If a page still shows the older date after you've opened a screen, open that ses
 
 ### The Sidebar
 
-The sidebar on the left lists the dashboard's pages: Commanders, Carriers, Travel, Trade, Depots, BGS, Missions, Hauling, Combat, Chat, and Settings. Under the page you're on, it lists that page's sections. Click a section to scroll to it. As you scroll, the section you're reading is highlighted.
+The sidebar on the left lists the dashboard's pages: Commanders, Carriers, Travel, Trade, Depots, BGS, Missions, Hauling, Combat, Mining, Chat, and Settings. Under the page you're on, it lists that page's sections. Click a section to scroll to it. As you scroll, the section you're reading is highlighted.
 
 Each page has its own address (such as `http://localhost:4267/#/missions`), so you can bookmark a page. Pages always open at the top.
 
@@ -1120,6 +1121,100 @@ The menus beside **Victim** and **Faction** narrow each of those tables to **Bou
 ![Victims](images/combat-victims.png)
 
 ---
+
+## Mining
+
+Everything you've refined from asteroids and planet surfaces, from every journal. The journal doesn't say how a tonne was mined, so EDJT works it out from what happens around it:
+
+- **Core:** fragments of a rock you cracked. A rock's material is the motherlode your prospector found before you cracked it. If you didn't prospect it, it's whatever you refined most after the crack. Its fragments count as core until you crack the next rock, leave the ring, or mine something else. Mining something else means refining a material the rock didn't have, prospecting another rock once its fragments have stopped for 2 minutes, or refining anything else after 5 minutes without its material. A late fragment with nothing in between still counts. Other materials the rock had count as core too.
+- **Laser:** every other tonne from asteroids. Mining lasers, the Type-11 Prospector's repeater, and subsurface deposits all look the same in the journal.
+- **Surface:** tonnes refined while driving the Rhino SRV.
+
+A **session** starts when you drop into a ring (or log in at one, or start mining elsewhere) and ends when you leave: by entering supercruise, jumping, docking, dying, quitting, or the game closing. Driving the Rhino is a session of its own, from launching it until it docks or is lost.
+
+- **Moving within a ring:** drop back into the same ring within 10 minutes and it's the same session.
+- **Unloading the Rhino:** launch it again on the same body within 10 minutes of docking it and it's the same session.
+- **Two Rhinos:** with more than one out on the same body, walking between them, it's one session until the last of them docks. They're numbered in launch order (the game doesn't name them): the cargo tile is for the one you're driving, or drove last, as Rhino #1 or #2, with the other's cargo on a line below, and the hull, fuel, and full-hold warnings name it too. A Rhino keeps its number while it's out; a launch takes the lowest number free. A relog with two out sometimes sends one back to the ship, its cargo lost, and the journal doesn't say, so after a relog the other Rhino shows with a "?" until you get into it again. One that went (or that you left out when you flew off) counts its cargo as lost (left behind) the next time it launches, as it comes out of the ship empty.
+- **Relogging:** log back in, in the same ring or the Rhino (or on foot by it, then get back in), within 10 minutes of quitting (or of your last mining before the game closed) and it's the same session. The time you were out counts like any other quiet stretch (see Time away).
+- **Only mining is kept:** a ring visit without prospecting, cracking, or refining isn't listed, and isn't shown as the current session while you're there. The Rhino only mines, so its session shows from the moment you launch it (its fuel and hull matter while you place rigs), but a drive where nothing is refined isn't listed once it's over.
+- **Time away:** a quiet stretch without mining activity (prospecting, cracking, refining, or launching a prospector or collector) counts as session time for up to 30 minutes. Anything beyond that counts as away: it's left out of the session's time and rates, and the core cycle it falls in isn't counted. So a 2-hour break adds 30 minutes, not 2 hours, and the panel's clock stops after 30 quiet minutes. What you mined before and after still counts. The journal can't tell searching for a core by eye, placing rigs, or driving with a full hold from being away from the keyboard, so 30 minutes covers real play without counting long breaks.
+
+Only what you refine yourself counts. Cargo bought (from a carrier, say) and handed in for a mining mission isn't mining; the missions themselves are under [Missions → Mining & Cargo](#mining--cargo).
+
+### Current Session
+
+While you're mining (or from launching the Rhino), the page starts with the session under way, in the same style as the [live combat panel](#the-live-combat-panel). When you leave the ring, dock the Rhino, or quit to the menu, the panel shows the session as **Paused** for the 10 minutes in which it can still carry on, with how long is left. Once it's over, the panel goes and the session is the first row of [Sessions](#sessions). The panel shows:
+
+- **Tonnes / hour,** with the session's tonnes split into core and laser
+- **Cores:** how many you've cracked, their average yield, and how often you crack one
+- **This rock:** the tonnes of the rock you're collecting so far, and how long since you cracked it
+- **Core cycle:** this session's median against your usual (see [Cores](#cores))
+- **Cargo hold:** how full it is, and how long until it's full at this session's rate
+- **Limpets:** how many are left, and how long they last at this session's use
+
+Without a cracked core, the core figures are replaced by how many rocks you've prospected, your top material, and collectors launched. In the Rhino, the panel shows your top material, how long you've been driving, the Rhino's own cargo (out of its 72 t), and its fuel (out of about 0.6 t, what a full tank reads, though the game lists 0.8 t). The fuel comes live from the game's Status.json, so it only shows while EDJT is running; the journal doesn't record it. After a couple of minutes of driving, it also says roughly how long the fuel lasts at how fast you've used it over the last 5 minutes: it drops while you drive and climbs while you're parked placing rigs, and starts over when you refuel. After 10 minutes without mining activity, a badge says how long it's been ("Quiet 14m"), turning orange with a countdown 5 minutes before the 30-minute limit ("Quiet 27m · away in 3m") and then saying how long you've been away (not counted in the session's time); it goes as soon as you mine again. The other badges show the core you're collecting, from the crack until its fragments stop counting, and your last prospector report (hover over it to see every material and its share). While you collect a core, the report that found it moves into the core badge (hover over it for its content and materials), and the next report shows as you look for another rock.
+
+The panel warns you, in orange or red, when your cargo hold or the Rhino's is full (nothing more will refine), you're running out of limpets, or the Rhino is low on fuel or its hull is below 20%. The game only logs the Rhino's hull in steps of about 20% as it drops, not as it changes, so it's a warning rather than a figure.
+
+![The live mining panel while collecting a core](images/mining-panel.png)
+
+### Overview
+
+The filter bar searches sessions and cores, and chooses the period for the whole page. The tiles sum up:
+
+- **Tonnes Mined,** split into core, laser, and surface. Hover over each to see what counts.
+- **Mining Profits:** the game's own Mining_Profits statistic. Individual sales don't say whether cargo was mined, so this is the only reliable figure. The game writes its statistics when you log in, so for a period it's what was added between the last login before the period and the last one in it.
+- **Cores Cracked,** and how many you prospected first
+- **Average Core:** the tonnes of each core's own material, and how long its fragments take to come in
+- **Best Core:** your biggest yield, its material, and when
+- **Sessions,** and your time mining
+- **Median Core Cycle:** the median time from one core to the next (see [Cores](#cores))
+- **Lost:** mined cargo you never sold: destroyed with your ship or SRV, ejected (including cargo dropped for a pirate), or left behind in a Rhino that never docked (counted when it next launches, empty). Only the mined tonnes aboard count, not cargo of the same kind you bought. Each Rhino's hold counts on its own, and being killed in the Rhino loses only its hold: you rejoin at your ship with the ship's cargo still aboard. Hover over it to see the latest losses.
+
+**Tonnes Over Time** charts the tonnes refined, by method. Each bar is a day, a week, or a month, depending on how long the chosen period is. Click a bar to see only its time on the whole page; the filter bar shows it in place of the period, and its **×** goes back to the period you chose.
+
+![Mining overview and tonnes over time](images/mining.png)
+
+### Sessions
+
+Filter the sessions by system, ring, ship, method, and material. The table lists each session with:
+
+- when it started, and the commander (with All Commanders chosen)
+- where it was: the ring, or the body you drove the Rhino on. Click it to copy the system's name.
+- the ship, how long the session lasted (leaving out time away), its tonnes (hover over them for the top material), and tonnes per hour (for sessions of 5 minutes or more). A **Lost** badge marks a session whose cargo was lost.
+- **Cores,** and the session's median **Core cycle**
+- **Method:** a badge for each way you mined (hover over one for its tonnes)
+- **Mined:** the top three commodities, most first (hover over the rest for every one)
+- **Limpets:** prospectors and collectors launched
+- how it ended (**Under way** for the session in progress)
+
+Click a core mining session's start time to see its details in [Cores](#cores). Its **×** goes back to every core.
+
+![Mining sessions](images/mining-sessions.png)
+
+### Cores
+
+Every rock you cracked. Filter them by material and ring. The **Core Cycle** cards are about finding and cracking cores:
+
+- **Median Cycle:** from the last rock's last fragment (or dropping into the ring) until the next crack. Beside it is the time the slowest quarter took longer than. Medians are used so a few long searches (or a break) don't stretch the figures.
+- **Finding:** from the start of the cycle until a prospector found the motherlode
+- **Cracking:** from that prospector report to the crack, which is placing the charges and detonating them
+- **Prospectors:** prospector reports per core. Rocks you rule out by eye or with the pulse wave analyser aren't in the journal.
+- **First in a Ring:** the first core after dropping into a ring, which includes finding a good spot, against later ones
+
+A core cracked first after logging in inside the ring has no known start, so it isn't counted in these.
+
+The **Core Yield** cards show the average and best yield, how long the fragments take to come in, collectors per core, and the other materials the rocks gave. **Yield by Core Material** charts the average and best yield of each material; hover over one to see how many cores it covers.
+
+The table lists each core with when you cracked it, its ring, its material and content level, its yield and other materials, its core cycle (hover over it to see finding and cracking), how long collecting took, and the collectors launched.
+
+![Cores](images/mining-cores.png)
+
+### Commodities
+
+Tonnes of each commodity, by method: a chart of the twelve you mined most, and a table of them all with the sessions you mined each in and when you last did. Choose a method to see only that.
+
+![Commodities](images/mining-commodities.png)
 
 ## Chat
 

@@ -1,0 +1,12 @@
+/* Mining */
+/* The live panel (the combat panel's look, from missions.css) gets its own section. */
+.mining-panel { margin-top: 0; }
+.mining-panel + .mining-panel { margin-top: 12px; }
+.mining-table-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 10px; }
+/* Badges beside a figure or each other in a table cell. */
+.mining-badged { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+/* A session's methods as one split badge: the inner corners squared, a thin line between halves. */
+.mining-method-group { display: inline-flex; white-space: nowrap; }
+.mining-method-group .badge:not(:first-child) { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left: 1px solid var(--color-surface); padding-left: 6px; }
+.mining-method-group .badge:not(:last-child) { border-top-right-radius: 0; border-bottom-right-radius: 0; padding-right: 6px; }
+.mining-core-row { margin-bottom: 6px; }

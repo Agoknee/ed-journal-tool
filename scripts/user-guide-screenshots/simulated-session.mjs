@@ -1,6 +1,8 @@
 /**
  * A simulated game session, for screenshots of what only shows while someone is playing: the live
- * combat panel (an AFK massacre run under way) and cargo missions being worked on.
+ * combat panel (an AFK massacre run under way), cargo missions being worked on, and the live mining
+ * panel (a second made-up commander, CMDR LEELA, core mining in a ring at the same time; see
+ * buildMiningEvents).
  *
  * It writes one journal, as the game would, for a made-up commander (CMDR BENDER) who took a stack
  * of massacre missions plus mining and delivery missions (some mining missions delivered in full and
@@ -52,6 +54,12 @@ const ISSUING_FACTIONS = ['Omicronian Empire Party', 'Decapodian Doctors Union',
 // Kills each massacre mission asks for, two missions per issuing faction.
 const MASSACRE_KILL_COUNTS = [36, 48, 30, 42, 40, 44, 28, 33];
 const FUEL_CAPACITY = 64;
+
+// A second commander playing at the same time, core mining in a ring: the live mining panel.
+const MINER = { name: 'LEELA', fid: 'F00003000', credits: 412_000_000 };
+const MINING_RING = { system: ORIGIN.system, body: 'Omicron Persei 8 A Ring' };
+const MINER_CARGO_CAPACITY = 448;
+const MINER_LIMPETS = 64;
 
 const minutesAgo = (minutes) => new Date(Date.now() - minutes * 60 * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
 const daysFromNow = (days) => new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
@@ -155,6 +163,62 @@ function buildSessionEvents() {
     entry(62, 'HullDamage', { Health: 0.79, PlayerPilot: true, Fighter: false }),
     entry(41, 'HullDamage', { Health: 0.62, PlayerPilot: false, Fighter: true }),
   );
+  return events.sort((first, second) => first.timestamp.localeCompare(second.timestamp));
+}
+
+/**
+ * The miner's session under way: dropped into a ring 72 minutes ago, four cores cracked and
+ * collected, and a fifth cracked a few minutes ago with its fragments still coming in. Each rock is
+ * found by prospecting a few duds then a motherlode, cracked a couple of minutes later, and collected
+ * by two collectors, as the game logs it.
+ */
+function buildMiningEvents() {
+  const events = [
+    entry(75, 'Fileheader', { part: 1, language: 'English/UK', Odyssey: true, gameversion: '4.2.1.0', build: 'r310000/r0 ' }),
+    entry(75, 'Commander', { FID: MINER.fid, Name: MINER.name }),
+    entry(75, 'LoadGame', { FID: MINER.fid, Commander: MINER.name, Horizons: true, Odyssey: true, Ship: 'type9', Ship_Localised: 'Type-9 Heavy', ShipID: 3, ShipName: 'Planet Express', ShipIdent: 'PE-01', FuelLevel: 64, FuelCapacity: 64, GameMode: 'Solo', Credits: MINER.credits, Loan: 0 }),
+    entry(75, 'Loadout', {
+      Ship: 'type9', ShipID: 3, ShipName: 'Planet Express', ShipIdent: 'PE-01', HullValue: 72_000_000, ModulesValue: 96_000_000, HullHealth: 1, UnladenMass: 640, CargoCapacity: MINER_CARGO_CAPACITY, MaxJumpRange: 14.2,
+      FuelCapacity: { Main: 64, Reserve: 0.77 }, Rebuy: 8_400_000, Modules: [],
+    }),
+    entry(74.5, 'Location', { Docked: false, StarSystem: MINING_RING.system, SystemAddress: ORIGIN.address, StarPos: ORIGIN.starPos, Body: 'Omicron Persei 8', BodyType: 'Planet' }),
+    entry(74, 'Cargo', { Vessel: 'Ship', Count: MINER_LIMPETS, Inventory: [{ Name: 'drones', Name_Localised: 'Limpet', Count: MINER_LIMPETS, Stolen: 0 }] }),
+    entry(72, 'SupercruiseExit', { Taxi: false, Multicrew: false, StarSystem: MINING_RING.system, SystemAddress: ORIGIN.address, Body: MINING_RING.body, BodyID: 12, BodyType: 'PlanetaryRing' }),
+  ];
+  const prospect = (minutes, materials, motherlode = null, content = 'Medium') => entry(minutes, 'ProspectedAsteroid', {
+    Materials: materials.map(([name, proportion]) => ({ Name: name, Name_Localised: name, Proportion: proportion })),
+    ...(motherlode ? { MotherlodeMaterial: motherlode.toLowerCase(), MotherlodeMaterial_Localised: motherlode } : {}),
+    Content: `$AsteroidMaterialContent_${content};`, Content_Localised: `Material Content: ${content}`, Remaining: 100,
+  });
+  const refine = (minutes, material) => entry(minutes, 'MiningRefined', { Type: `$${material.toLowerCase()}_name;`, Type_Localised: material });
+  const launch = (minutes, type) => entry(minutes, 'LaunchDrone', { Type: type });
+  let limpets = MINER_LIMPETS;
+  let minedTonnes = 0;
+  // [minutes ago it cracked, motherlode, its tonnes, another material's tonnes]: the last is under way.
+  const rocks = [[62, 'Platinum', 17, 2], [49, 'Painite', 15, 1], [35, 'Platinum', 18, 0], [22, 'Monazite', 16, 2], [4, 'Platinum', 11, 1]];
+  rocks.forEach(([crackedAt, material, tonnes, otherTonnes], index) => {
+    // Three duds, then the motherlode, then the crack; a longer search before the last one.
+    const foundAt = crackedAt + 2.5;
+    const searchMinutes = index === rocks.length - 1 ? 9 : 5;
+    for (let dud = 0; dud < 3; dud += 1) {
+      const at = foundAt + searchMinutes - dud * (searchMinutes / 3);
+      events.push(launch(at + 0.2, 'Prospector'), prospect(at, [['Bauxite', 21.4], ['Gold', 8.2], ['Silver', 5.1]], null, 'Low'));
+    }
+    events.push(
+      launch(foundAt + 0.2, 'Prospector'),
+      prospect(foundAt, [[material, 18.3], ['Gold', 9.6], ['Bauxite', 6.2]], material, 'High'),
+      entry(crackedAt, 'AsteroidCracked', { Body: MINING_RING.body }),
+      launch(crackedAt - 0.3, 'Collection'),
+      launch(crackedAt - 0.4, 'Collection'),
+    );
+    limpets -= 6;
+    // Fragments about every ten seconds after the crack.
+    for (let tonne = 0; tonne < tonnes; tonne += 1) events.push(refine(crackedAt - 0.5 - tonne / 6, material));
+    for (let tonne = 0; tonne < otherTonnes; tonne += 1) events.push(refine(crackedAt - 0.6 - tonne / 5, 'Gold'));
+    minedTonnes += tonnes + otherTonnes;
+  });
+  // The game's total after the latest tonne, which the tally matches.
+  events.push(entry(1.7, 'Cargo', { Vessel: 'Ship', Count: limpets + minedTonnes }));
   return events.sort((first, second) => first.timestamp.localeCompare(second.timestamp));
 }
 
@@ -314,6 +378,7 @@ function writeEarlierJournals(journalDirectory) {
  */
 function writeLiveSession(journalDirectory) {
   writeJournal(journalDirectory, buildSessionEvents());
+  writeJournal(journalDirectory, buildMiningEvents());
 }
 
 /**
@@ -386,7 +451,9 @@ export async function startSimulatedEdjt() {
       return scan && scan.totalFiles > 0 && !scan.isScanning;
     });
     await wait(WATCHER_SETTLE_MS);
-    const commander = await waitFor('the commander', async () => (await readJson(`${origin}/api/reporting`))?.commanders?.[0]);
+    // By name: the miner joins once the session under way is read.
+    const findCommander = (reporting) => reporting?.commanders?.find((candidate) => candidate.name === COMMANDER.name);
+    const commander = await waitFor('the commander', async () => findCommander(await readJson(`${origin}/api/reporting`)));
     const commanderUrl = `${origin}/api/reporting/commanders/${commander.id}`;
     await turnOnReporting(commanderUrl);
     writeLiveSession(journalDirectory);
@@ -396,7 +463,7 @@ export async function startSimulatedEdjt() {
     // The session is from before it was read, so it's held as a catch-up: sent here, as the user would.
     let hasSentCatchUp = false;
     await waitFor('the reports sent', async () => {
-      const current = (await readJson(`${origin}/api/reporting`))?.commanders?.[0];
+      const current = findCommander(await readJson(`${origin}/api/reporting`));
       const services = Object.values(current?.services ?? {});
       const errors = services.map((service) => service.error).filter(Boolean);
       if (errors.length > 0) throw new Error(`Reporting stopped for the simulated commander: ${errors.join('; ')}`);
