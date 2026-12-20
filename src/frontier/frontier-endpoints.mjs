@@ -15,10 +15,11 @@ import { MOCK_REPORTING_PORT } from '../reporting/endpoints.mjs';
 export const FRONTIER_CLIENT_ID = 'd1a7387a-437c-4552-8572-cffbc0755f39';
 
 /**
- * The name the application was registered under. Frontier asks every program to send a
- * User-Agent of the form EDCD-<name>-<version> (digits and dots).
+ * The name the application was registered under ("ED Journal Tool"), without its spaces: Frontier
+ * asks every program to send a User-Agent of the form EDCD-<name>-<version>, where the name is
+ * letters only and the version digits and dots.
  */
-const FRONTIER_APPLICATION_NAME = 'EDJT';
+const FRONTIER_APPLICATION_NAME = 'EDJournalTool';
 
 export const LIVE_FRONTIER_ENDPOINTS = Object.freeze({
   authServer: 'https://auth.frontierstore.net',
@@ -52,4 +53,9 @@ export const FRONTIER_USER_AGENT = `EDCD-${FRONTIER_APPLICATION_NAME}-${String(a
  */
 export function frontierRedirectUri(port) {
   return `http://localhost:${port}/frontier/callback`;
+}
+
+/** The same through an HTTPS reverse proxy (--frontier-callback-host; frontier-routes.mjs). */
+export function frontierProxyRedirectUri(host) {
+  return `https://${host}/frontier/callback`;
 }

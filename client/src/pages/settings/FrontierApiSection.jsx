@@ -64,7 +64,7 @@ export default function FrontierApiSection() {
                       {loginFlow?.commanderId === commander.id && (
                         <tr className="reporting-edit-row">
                           <td colSpan={5}>
-                            <LoginPanel commander={commander} flow={loginFlow} redirectUri={frontier.redirectUri} onClose={() => setLoginFlow(null)} />
+                            <LoginPanel commander={commander} flow={loginFlow} onClose={() => setLoginFlow(null)} />
                           </td>
                         </tr>
                       )}
@@ -164,7 +164,7 @@ function CommanderRow({ commander, canChange, isLoggingInHere, onLoginStarted })
     const loginTab = window.open('', '_blank');
     setIsBusy(true);
     try {
-      const { authorizeUrl } = await postJson(`/api/frontier/commanders/${commander.id}/login`);
+      const { authorizeUrl, redirectUri } = await postJson(`/api/frontier/commanders/${commander.id}/login`);
       if (loginTab) {
         loginTab.opener = null;
         loginTab.location.href = authorizeUrl;
@@ -172,6 +172,7 @@ function CommanderRow({ commander, canChange, isLoggingInHere, onLoginStarted })
       onLoginStarted({
         commanderId: commander.id,
         authorizeUrl,
+        redirectUri,
         wasTabOpened: Boolean(loginTab),
         previousLoggedInAt: commander.login?.loggedInAt ?? null,
         previousActivityAt: commander.lastActivity?.at ?? null,
@@ -252,7 +253,10 @@ function CommanderRow({ commander, canChange, isLoggingInHere, onLoginStarted })
  * A login under way: what to do in Frontier's tab, and, for another device, where to paste the
  * address it ends on. Closes itself once the summary shows the new login.
  */
-function LoginPanel({ commander, flow, redirectUri, onClose }) {
+function LoginPanel({ commander, flow, onClose }) {
+  const { redirectUri } = flow;
+  // Through the HTTPS proxy Frontier knows (--frontier-callback-host), it comes back from any device.
+  const comesBackThroughProxy = redirectUri.startsWith('https://');
   const [address, setAddress] = useState('');
   const [error, setError] = useState(null);
   const [isSending, setIsSending] = useState(false);
@@ -298,11 +302,20 @@ function LoginPanel({ commander, flow, redirectUri, onClose }) {
           (<a href={flow.authorizeUrl} target="_blank" rel="noopener noreferrer">{flow.wasTabOpened ? 'open it again' : 'open it'}</a>).
           Log in with CMDR {commander.name}’s account and approve EDJT.
         </li>
-        <li>On this computer, Frontier sends that tab back to EDJT and the login finishes by itself.</li>
-        <li>
-          On another device, the tab ends on a page that doesn’t load (<code>{redirectUri}</code>, this computer’s own address).
-          Copy that page’s whole address from the address bar and paste it here:
-        </li>
+        {comesBackThroughProxy ? (
+          <li>
+            Frontier sends that tab back to EDJT (<code>{new URL(redirectUri).host}</code>) and the login finishes by itself. If it
+            doesn’t, paste the whole address that tab ends on here:
+          </li>
+        ) : (
+          <>
+            <li>On this computer, Frontier sends that tab back to EDJT and the login finishes by itself.</li>
+            <li>
+              On another device, the tab ends on a page that doesn’t load (<code>{redirectUri}</code>, this computer’s own address).
+              Copy that page’s whole address from the address bar and paste it here:
+            </li>
+          </>
+        )}
       </ol>
       <div className="reporting-fields">
         <label className="frontier-paste-field">

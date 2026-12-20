@@ -182,6 +182,7 @@ export async function startApp() {
     frontierSettings: new FrontierSettings({ settings, secrets }),
     endpoints: frontierEndpoints({ useMocks: options.mockReporting }),
     redirectUri: frontierRedirectUri(options.port),
+    proxyCallbackHost: options.frontierCallbackHost ?? null,
     eventHub,
     killSwitches,
   });
