@@ -184,7 +184,7 @@ function DatabaseSection({ needsPassword, isSecure, recordChat, onSettingsChange
           </div>
           {database.isShrinkDue && !isShrinking && !shrinkMessage && (
             <p className="muted small">
-              Stored entries were compressed again or removed, so the database file can be made smaller. It’s done by itself the next time EDJT
+              Stored entries were compressed again or removed, so the database file can be made smaller. It's done by itself the next time EDJT
               starts, or now with Shrink Database File.
             </p>
           )}
@@ -254,14 +254,14 @@ function ResetDatabase({ database, needsPassword, onClose }) {
         <strong>
           {keepCopy
             ? 'This deletes everything in the database. Only the copy kept can bring it back.'
-            : 'This deletes everything in the database, and it can’t be undone or recovered.'}
+            : 'This deletes everything in the database, and it can\'t be undone or recovered.'}
         </strong>
         <ul>
-          <li>All {formatNumber(database.entryCount)} stored journal entries. Journals that are no longer in your journal folder (deleted, or from another computer) can’t be read again{database.journalFiles.missing > 0 ? `: ${formatNumber(database.journalFiles.missing)} of them right now` : ''}.</li>
+          <li>All {formatNumber(database.entryCount)} stored journal entries. Journals that are no longer in your journal folder (deleted, or from another computer) can't be read again{database.journalFiles.missing > 0 ? `: ${formatNumber(database.journalFiles.missing)} of them right now` : ''}.</li>
           <li>Your notes ({formatNumber(database.noteCount)}), manual BGS adjustments ({formatNumber(database.bgsAdjustmentCount)}), and hauling projects you made, renamed, finished, or hid ({formatNumber(database.haulingProjectCount)}).</li>
-          <li>The BGS tick history ({formatNumber(database.tickCount)} ticks), which can’t be read from journals.</li>
+          <li>The BGS tick history ({formatNumber(database.tickCount)} ticks), which can't be read from journals.</li>
           {database.carrierSnapshotCount > 0 && (
-            <li>What was left on your carriers’ trade orders at each market visit ({formatNumber(database.carrierSnapshotCount)}), which can’t be read from journals.</li>
+            <li>What was left on your carriers' trade orders at each market visit ({formatNumber(database.carrierSnapshotCount)}), which can't be read from journals.</li>
           )}
         </ul>
         Afterwards, the journals still in your journal folder are read again from scratch, which can take several minutes. Settings
@@ -274,7 +274,7 @@ function ResetDatabase({ database, needsPassword, onClose }) {
       {keepCopy && (
         <p className="muted small">
           To go back to the copy later: quit EDJT, delete the database file and any files beside it ending in -wal or -shm, then rename the
-          copy to the database’s name.
+          copy to the database's name.
         </p>
       )}
       {database.resetBlockedReason && <div className="notice notice-warning">{database.resetBlockedReason}</div>}
@@ -343,19 +343,19 @@ function UpdatesSection({ checkForUpdates, onChanged }) {
     <Section
       id="settings-updates"
       title="Updates"
-      actions={update?.isNewer ? <Badge tone="warning">Update available</Badge> : null}
-      description="EDJT can check GitHub once an hour for a newer release, and say so at the top of the dashboard. Nothing is sent besides the request itself, and updates are never installed by themselves."
+      actions={update?.isNewer ? <Badge tone="warning">Update Available</Badge> : null}
+      description="EDJT can check GitHub once an hour for a newer release. No data is sent and updates are never installed automatically."
     >
       <div className="settings-form">
         <label className="checkbox-label">
           <input type="checkbox" checked={checkForUpdates} disabled={isSaving} onChange={(changeEvent) => setCheckForUpdates(changeEvent.target.checked)} />
-          Automatically check for updates
+          Automatically Check For Updates
         </label>
         {status && (
           <KeyValueList items={[
             { label: 'This Version', value: status.version },
             (checkForUpdates || update) && { label: 'Latest Release', value: describeLatestRelease(update) },
-            (checkForUpdates || update) && { label: 'Last Checked', value: update ? formatDateTime(update.checkedAt) : 'Not yet' },
+            (checkForUpdates || update) && { label: 'Last Checked', value: update ? formatDateTime(update.checkedAt) : 'Not Yet' },
           ]} />
         )}
         {/* Asked for, so it checks even with the automatic checks turned off. */}
@@ -493,30 +493,31 @@ function PasswordSection({ hasPassword, isLocal, isSecure, onChanged }) {
     <Section
       id="settings-password"
       title="Password"
-      actions={<Badge tone={hasPassword ? 'live' : 'neutral'}>{hasPassword ? 'Set' : 'Not set'}</Badge>}
-      description="Other devices (a phone, another computer) log in with this password to use the dashboard. On the computer running EDJT it's never asked. Without one, other devices can't use EDJT."
+      actions={<Badge tone={hasPassword ? 'live' : 'neutral'}>{hasPassword ? 'Password Set' : 'Password Not Set'}</Badge>}
+      description="Other devices log in with this password to use the dashboard. If not set, other devices can't use EDJT."
     >
       {/* Secure: this computer, or HTTPS (see the server's auth.mjs). Elsewhere the server refuses
           password changes, so there's no form, only logging out. */}
       {!isSecure ? (
-        <div className="settings-form">
+        <>
+          {/* Outside the narrow form, so it spans the section like other sections' notices. */}
           <p className="notice notice-warning">
-            Your connection to EDJT isn’t encrypted, so the password can only be changed on the computer running EDJT, or over HTTPS.
+            Your connection to EDJT isn’t encrypted. The password can only be changed on the computer running EDJT or over HTTPS.
           </p>
           <div className="settings-actions">
             <button type="button" onClick={logOut}>Log Out</button>
           </div>
-        </div>
+        </>
       ) : (
         <form className="settings-form" onSubmit={savePassword}>
           {needsCurrent && (
             <label>
-              <span>Current password</span>
+              <span>Current Password</span>
               <input type="password" autoComplete="current-password" value={currentPassword} onChange={(changeEvent) => setCurrentPassword(changeEvent.target.value)} />
             </label>
           )}
           <label>
-            <span>{hasPassword ? 'New password' : 'Password'}</span>
+            <span>{hasPassword ? 'New Password' : 'Password'}</span>
             <input type="password" autoComplete="new-password" value={newPassword} onChange={(changeEvent) => setNewPassword(changeEvent.target.value)} />
           </label>
           {problem && <div className="muted small">{problem}</div>}

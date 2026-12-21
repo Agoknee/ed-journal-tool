@@ -84,8 +84,8 @@ export async function frontierFetch(url, { fetchFunction = fetch, ...options } =
       signal: options.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
   } catch (error) {
-    const reason = error.name === 'TimeoutError' ? 'didn’t answer in time' : 'couldn’t be reached';
-    throw new FrontierError(`Frontier’s login server ${reason}.`, { kind: 'unreachable' });
+    const reason = error.name === 'TimeoutError' ? 'didn\'t answer in time' : 'couldn\'t be reached';
+    throw new FrontierError(`Frontier's login server ${reason}.`, { kind: 'unreachable' });
   }
 }
 
@@ -101,10 +101,10 @@ async function requestTokens(authServer, form, { fetchFunction, isRefresh }) {
   if (!response.ok || typeof body?.access_token !== 'string') {
     // A refused refresh means the login is over: Frontier gives 401 (or 400 for an unknown token).
     if (isRefresh && response.status >= 400 && response.status < 500) {
-      throw new FrontierError('Frontier ended this login (it lasts 25 days, and logging in elsewhere with EDJT ends it too).', { kind: 'login-needed', httpStatus: response.status });
+      throw new FrontierError('Frontier API token expired.', { kind: 'login-needed', httpStatus: response.status });
     }
-    if (response.status >= 500) throw new FrontierError(`Frontier’s login server had a problem (${response.status}).`, { kind: 'unreachable', httpStatus: response.status });
-    throw new FrontierError(`Frontier refused the login (${response.status}${body?.message ? `: ${body.message}` : ''}).`, { kind: 'refused', httpStatus: response.status });
+    if (response.status >= 500) throw new FrontierError(`Frontier's login server had a problem (${response.status}).`, { kind: 'unreachable', httpStatus: response.status });
+    throw new FrontierError(`Frontier API refused the login (${response.status}${body?.message ? `: ${body.message}` : ''}).`, { kind: 'refused', httpStatus: response.status });
   }
   return {
     accessToken: body.access_token,
@@ -143,7 +143,7 @@ export async function decodeToken({ authServer, accessToken, tokenType = 'Bearer
   const body = await response.json().catch(() => null);
   const customerId = body?.usr?.customer_id;
   if (!response.ok || (typeof customerId !== 'string' && typeof customerId !== 'number')) {
-    throw new FrontierError(`Frontier didn’t say whose account this is (${response.status}).`, { kind: response.status === 401 ? 'login-needed' : 'refused', httpStatus: response.status });
+    throw new FrontierError(`Frontier didn't say whose account this is (${response.status}).`, { kind: response.status === 401 ? 'login-needed' : 'refused', httpStatus: response.status });
   }
   return {
     customerId: String(customerId),

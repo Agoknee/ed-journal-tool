@@ -31,7 +31,7 @@ export default function ReportingSection() {
       {reporting && (
         <>
           {reporting.isMock && <p className="notice notice-info">This is a test copy: reports go to the local stand-ins, not to the real services.</p>}
-          {!reporting.isSecure && <p className="notice notice-warning">Services and API keys can only be changed on the computer running EDJT, or over HTTPS. Pausing works from here.</p>}
+          {!reporting.isSecure && <p className="notice notice-warning">Your connection to EDJT isn't encrypted. Services and API keys can only be changed on the computer running EDJT or over HTTPS.</p>}
           <dl className="reporting-service-list">
             {reporting.services.map((service) => (
               <Fragment key={service.name}>

@@ -31,15 +31,15 @@ export default function FrontierApiSection() {
     <Section
       id={FRONTIER_SETTINGS_ELEMENT_ID}
       title="Frontier API"
-      description="Frontier’s Companion API (CAPI) knows things the journal doesn’t, such as exactly what’s in a fleet carrier’s hold. Off until you log in to Frontier for a commander. Nothing on the other pages uses it yet: the API Explorer below shows what it gives."
+      description="Frontier's Companion API (CAPI) contains information the journal doesn't, such as exact fleet carrier cargo details. Off until you log in to Frontier for a commander. The API Explorer below shows what information it provides."
     >
       {frontierRequest.error && <div className="notice notice-error">{frontierRequest.error.message}</div>}
       {callbackResult && <CallbackNotice result={callbackResult} commanders={frontier?.commanders ?? []} />}
       {frontier && (
         <>
           {frontier.isMock && <p className="notice notice-info">This is a test copy: it logs in to a local stand-in for Frontier, not the real one. Its login page lets you pick how long logins last.</p>}
-          {frontier.stoppedReason && <p className="notice notice-error">EDJT has stopped asking Frontier’s API: {frontier.stoppedReason}</p>}
-          {!frontier.isSecure && <p className="notice notice-warning">Logging in and turning it on can only be done on the computer running EDJT, or over HTTPS. Turning it off and the explorer work from here.</p>}
+          {frontier.stoppedReason && <p className="notice notice-error">EDJT has stopped polling Frontier's API: {frontier.stoppedReason}</p>}
+          {!frontier.isSecure && <p className="notice notice-warning">Your connection to EDJT isn't encrypted. Logging into the Frontier API can only be done on the computer running EDJT or over HTTPS.</p>}
           {frontier.commanders.length === 0 ? <p className="muted">No commanders yet.</p> : (
             <div className="table-scroll">
               <table className="data-table frontier-table">
@@ -48,7 +48,7 @@ export default function FrontierApiSection() {
                     <th>Commander</th>
                     <th>Status</th>
                     <th>Login</th>
-                    <th>Asking</th>
+                    <th>Polling</th>
                     <th aria-label="Actions" />
                   </tr>
                 </thead>
@@ -75,8 +75,8 @@ export default function FrontierApiSection() {
             </div>
           )}
           <p className="muted small">
-            Frontier ends a login after 25 days, and logging in with EDJT somewhere else (another computer) ends this one: EDJT then asks
-            you to log in again. Only your Frontier account number and platform are kept; the login itself is stored encrypted.
+            Frontier API tokens expire after 25 days or after logging in with EDJT somewhere else (another computer). Only your
+            Frontier account number and platform are saved; the login token itself is stored encrypted.
           </p>
           <ApiExplorer frontier={frontier} />
         </>
@@ -103,8 +103,8 @@ function CallbackNotice({ result, commanders }) {
     <div className={`notice ${isLoggedIn ? 'notice-info' : 'notice-error'} frontier-callback-notice`} role="status">
       <span>
         {isLoggedIn
-          ? `Logged in to Frontier${commander ? ` for CMDR ${commander.name}` : ''}. You can close the other EDJT tab if one is still open.`
-          : `The Frontier login didn’t work: ${result.message ?? 'no reason given.'}`}
+          ? `Logged in to Frontier API${commander ? ` for CMDR ${commander.name}` : ''}. You can close the other EDJT tab if one is still open.`
+          : `The Frontier API login didn't work: ${result.message ?? 'no reason given.'}`}
       </span>
       <button type="button" className="link-button" onClick={() => setIsDismissed(true)}>Dismiss</button>
     </div>
@@ -114,14 +114,14 @@ function CallbackNotice({ result, commanders }) {
 /** How a commander's Frontier API is doing, as a dot, a label and the detail behind it. */
 function describeFrontierStatus(commander) {
   const activity = commander.lastActivity;
-  if (commander.status === 'login-needed') return { tone: 'warning', label: 'Login needed', detail: commander.loginNeeded?.reason };
-  if (commander.status === 'logged-out') return { tone: null, label: 'Not logged in', detail: null };
-  if (!commander.enabled) return { tone: null, label: 'Off', detail: 'Logged in, but EDJT doesn’t ask Frontier for this commander.' };
+  if (commander.status === 'login-needed') return { tone: 'warning', label: 'Login Needed', detail: commander.loginNeeded?.reason };
+  if (commander.status === 'logged-out') return { tone: null, label: 'Not Logged In', detail: null };
+  if (!commander.enabled) return { tone: null, label: 'Off', detail: 'Logged in, but EDJT doesn\'t ask Frontier for this commander.' };
   if (commander.status === 'problem') {
-    return { tone: 'danger', label: activity?.kind === 'maintenance' ? 'Frontier under maintenance' : 'Frontier not answering', detail: `${activity?.message ?? ''} ${formatRelativeTime(activity?.at)}`.trim() };
+    return { tone: 'danger', label: activity?.kind === 'maintenance' ? 'Frontier API Under Maintenance' : 'Frontier API Not Answering', detail: `${activity?.message ?? ''} ${formatRelativeTime(activity?.at)}`.trim() };
   }
   if (commander.status === 'connected') return { tone: 'live', label: 'Connected', detail: describeActivity(activity) };
-  return { tone: null, label: 'Logged in', detail: 'Not checked with Frontier since EDJT started.' };
+  return { tone: null, label: 'Logged In', detail: 'Not checked with Frontier API since EDJT started.' };
 }
 
 function describeActivity(activity) {
@@ -186,7 +186,7 @@ function CommanderRow({ commander, canChange, isLoggingInHere, onLoginStarted })
   }
 
   async function logOut() {
-    if (!window.confirm(`Log CMDR ${commander.name} out of Frontier? EDJT forgets the login; Frontier keeps EDJT’s approval until you remove it on Frontier’s site.`)) return;
+    if (!window.confirm(`Log CMDR ${commander.name} out of Frontier API? EDJT forgets the login; Frontier keeps EDJT's approval until you remove it on Frontier's site.`)) return;
     setIsBusy(true);
     try {
       await postJson(`/api/frontier/commanders/${commander.id}/logout`);
@@ -198,7 +198,7 @@ function CommanderRow({ commander, canChange, isLoggingInHere, onLoginStarted })
   }
 
   const needsLogin = commander.status === 'logged-out' || commander.status === 'login-needed';
-  const loginTitle = !canChange ? 'Only on the computer running EDJT, or over HTTPS' : undefined;
+  const loginTitle = !canChange ? 'Only on the computer running EDJT or over HTTPS' : undefined;
   return (
     <tr>
       <td>CMDR {commander.name}</td>
@@ -206,16 +206,16 @@ function CommanderRow({ commander, canChange, isLoggingInHere, onLoginStarted })
       <td>
         {commander.login ? (
           <div className="frontier-status">
-            <span>{formatPlatform(commander.login.platform)} account</span>
-            <span className={`small ${isEndingSoon ? 'text-warning' : 'muted'}`} title={`Logged in ${formatDateTime(commander.login.loggedInAt)}; Frontier ends logins after 25 days`}>
-              {commander.status === 'login-needed' ? `Ended ${formatRelativeTime(commander.loginNeeded?.at)}` : `Ends ${formatDate(commander.login.endsAt)} (${formatRelativeTime(commander.login.endsAt)})`}
+            <span>{formatPlatform(commander.login.platform)} Account</span>
+            <span className={`small ${isEndingSoon ? 'text-warning' : 'muted'}`} title={`Logged in ${formatDateTime(commander.login.loggedInAt)}; Frontier API tokens expire after 25 days`}>
+              {commander.status === 'login-needed' ? `Expired ${formatRelativeTime(commander.loginNeeded?.at)}` : `Expires ${formatDate(commander.login.endsAt)} (${formatRelativeTime(commander.login.endsAt)})`}
             </span>
           </div>
         ) : <span className="muted">—</span>}
       </td>
       <td>
         {commander.login ? (
-          <label className="checkbox-label" title={!commander.enabled && !canChange ? loginTitle : `EDJT ${commander.enabled ? 'asks' : 'doesn’t ask'} Frontier’s API for CMDR ${commander.name}`}>
+          <label className="checkbox-label" title={!commander.enabled && !canChange ? loginTitle : `EDJT ${commander.enabled ? 'asks' : 'doesn\'t ask'} Frontier\'s API for CMDR ${commander.name}`}>
             <input
               type="checkbox"
               checked={isSaving ? chosenEnabled : commander.enabled}
@@ -291,35 +291,35 @@ function LoginPanel({ commander, flow, onClose }) {
   }
 
   if (isDone) {
-    return <div className="notice notice-info">Logged in to Frontier for CMDR {commander.name} ({formatPlatform(commander.login.platform)} account).</div>;
+    return <div className="notice notice-info">Logged in to Frontier API for CMDR {commander.name} ({formatPlatform(commander.login.platform)} account).</div>;
   }
   return (
     <form className="reporting-details frontier-login-panel" onSubmit={finish}>
-      <strong>Logging in to Frontier for CMDR {commander.name}</strong>
+      <strong>Logging in to Frontier API for CMDR {commander.name}</strong>
       <ol className="frontier-login-steps">
         <li>
-          {flow.wasTabOpened ? 'Frontier’s login page opened in a new tab' : 'Open Frontier’s login page'}{' '}
+          {flow.wasTabOpened ? 'Frontier\'s login page opened in a new tab' : 'Open Frontier\'s login page'}{' '}
           (<a href={flow.authorizeUrl} target="_blank" rel="noopener noreferrer">{flow.wasTabOpened ? 'open it again' : 'open it'}</a>).
-          Log in with CMDR {commander.name}’s account and approve EDJT.
+          Log in with CMDR {commander.name}'s account and approve EDJT.
         </li>
         {comesBackThroughProxy ? (
           <li>
             Frontier sends that tab back to EDJT (<code>{new URL(redirectUri).host}</code>) and the login finishes by itself. If it
-            doesn’t, paste the whole address that tab ends on here:
+            doesn't, paste the whole address that tab ends on here:
           </li>
         ) : (
           <>
             <li>On this computer, Frontier sends that tab back to EDJT and the login finishes by itself.</li>
             <li>
-              On another device, the tab ends on a page that doesn’t load (<code>{redirectUri}</code>, this computer’s own address).
-              Copy that page’s whole address from the address bar and paste it here:
+              On another device, the tab ends on a page that doesn't load (<code>{redirectUri}</code>, this computer's own address).
+              Copy that page's whole address from the address bar and paste it here:
             </li>
           </>
         )}
       </ol>
       <div className="reporting-fields">
         <label className="frontier-paste-field">
-          <span>Address after approving</span>
+          <span>Address After Approving</span>
           <input type="text" value={address} spellCheck={false} placeholder={`${redirectUri}?code=…&state=…`} disabled={isSending} onChange={(changeEvent) => setAddress(changeEvent.target.value)} />
         </label>
       </div>
@@ -328,7 +328,7 @@ function LoginPanel({ commander, flow, onClose }) {
         <button type="submit" className="button-primary" disabled={isSending || !address.trim()}>Finish Login</button>
         <button type="button" onClick={cancel}>Cancel</button>
       </div>
-      <p className="muted small">The login expires if it isn’t finished within 10 minutes.</p>
+      <p className="muted small">The login attempt expires if it isn't finished within 10 minutes.</p>
     </form>
   );
 }
@@ -378,10 +378,10 @@ function ApiExplorer({ frontier }) {
     <details className="details frontier-explorer">
       <summary>API Explorer</summary>
       <p className="muted small">
-        Asks Frontier’s API directly and shows exactly what it sends back, headers included. Each endpoint can be asked once a minute per
-        commander (Frontier’s request). Answers are kept until EDJT restarts.
+        Sends a request to Frontier's API directly and shows the exact response, headers included. Each endpoint can be requested once a minute per
+        commander. Response are kept until EDJT restarts.
       </p>
-      {usable.length === 0 ? <p className="muted">Log in to Frontier for a commander to use the explorer.</p> : (
+      {usable.length === 0 ? <p className="muted">Log in to Frontier API for a commander to use the explorer.</p> : (
         <form className="frontier-query-form" onSubmit={send}>
           <label>
             <span>Commander</span>
