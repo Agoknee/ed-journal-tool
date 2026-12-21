@@ -33,6 +33,9 @@
 
 * { box-sizing: border-box; }
 
+/* iOS Safari enlarges text it judges too small for a wide block (a table column made wide by one
+   long line, say), so one column's header and cells came out bigger than the rest. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body { margin: 0; background: var(--color-background); }
 
 h1, h2, h3 { margin: 0; font-weight: 600; }
@@ -389,6 +392,8 @@ button.last-tick:hover { border-color: var(--color-border); }
 .status-dot-off { background: var(--color-text-muted); }
 .frontier-table td { vertical-align: middle; }
 .frontier-status { display: flex; flex-direction: column; gap: 2px; }
+/* The detail under a status (why a login ended, what was last asked) wraps, so it can't make the column wide. */
+.frontier-status > .small { white-space: normal; min-width: 18ch; max-width: 36ch; }
 .frontier-status-label { display: inline-flex; align-items: center; gap: 6px; }
 .frontier-status-label .status-dot { width: 7px; height: 7px; margin-top: 0; }
 .frontier-table .checkbox-label { display: inline-flex; align-items: center; gap: 6px; }
