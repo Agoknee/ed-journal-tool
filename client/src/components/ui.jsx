@@ -8,12 +8,13 @@ import CopyableText from './CopyableText.jsx';
 export function Section({ id, title, actions, children, description }) {
   return (
     <section id={id} className="section">
+      {/* The actions share the title's row, so a long description can't push them below it. */}
       <header className="section-header">
-        <div>
+        <div className="section-title-row">
           <h2>{title}</h2>
-          {description && <p className="section-description">{description}</p>}
+          {actions && <div className="section-actions">{actions}</div>}
         </div>
-        {actions && <div className="section-actions">{actions}</div>}
+        {description && <p className="section-description">{description}</p>}
       </header>
       {children}
     </section>

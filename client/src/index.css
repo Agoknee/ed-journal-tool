@@ -145,7 +145,9 @@ button.last-tick:hover { border-color: var(--color-border); }
   min-width: 0;
 }
 .section .section { background: transparent; border: none; padding: 0; margin: 16px 0 0; }
-.section-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.section-header { margin-bottom: 12px; }
+/* Actions wrap under the title only when the two don't fit side by side. */
+.section-title-row { display: flex; justify-content: space-between; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
 .section-description { margin: 4px 0 0; color: var(--color-text-muted); font-size: 0.9em; }
 .section-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; min-width: 0; max-width: 100%; }
 .section-actions select { max-width: 100%; min-width: 0; }
