@@ -171,6 +171,8 @@ Any branch can be built by hand: Actions → Build → Run workflow, choosing th
 
 Each merge into `main` not labelled `no-release` is released by `.github/workflows/release.yml`, as a **draft**: the executables, their checksums and a [provenance attestation](https://docs.github.com/actions/security-for-github-actions/using-artifact-attestations), with the commits since the last release. Publish the draft on the Releases page; that creates the `v<version>` tag. Until then, a later merge with the same version replaces the draft. A version with a suffix (`1.2.0-beta.1`) is marked as a prerelease. Anyone can check a download was built by this workflow with `gh attestation verify <file> --repo <owner>/ed-journal-tool`.
 
+`pages/` is published to GitHub Pages by `.github/workflows/pages.yml` whenever a merge into `main` changes it (or by hand: Actions → Pages → Run workflow, on `main`). It holds the page Frontier sends logins to (`pages/frontier-callback.html`), which passes them on to the player's own EDJT, since Frontier only accepts HTTPS redirect addresses. Released versions depend on that page, so a change to it has to keep working with them.
+
 Dependabot (`.github/dependabot.yml`) opens weekly pull requests for package and action updates, labelled `no-release`, into `develop` (the default branch); they reach `main` with the next release. "Checks passed" runs on pull requests into `develop` only when Dependabot opened them. The workflows' actions are pinned to commits, which Dependabot moves along.
 
 Setting up the repository, once:
@@ -180,6 +182,7 @@ Setting up the repository, once:
 3. Create the labels: `gh label create no-release --description "Merged without a release" --color cccccc` (`dependencies` too, if it isn't there).
 4. Settings → Actions → General: tick "Require actions to be pinned to a full-length commit SHA", so an unpinned action can't be added.
 5. Settings → General → Default branch: `develop`, so Dependabot's pull requests go there. (Pull requests then start with `develop` as the base: pick `main` for a release. Running Release by hand needs `main` chosen too.)
+6. Settings → Pages → Build and deployment → Source: "GitHub Actions". If the first run is refused for its branch, allow `main` under Settings → Environments → `github-pages` → Deployment branches (GitHub may only allow the default branch, `develop`, to start with). Frontier's developer portal lists `https://agoknee.github.io/ed-journal-tool/frontier-callback.html` as EDJT's redirect address.
 
 ## How it works
 

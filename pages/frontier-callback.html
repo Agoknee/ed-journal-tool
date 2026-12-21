@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>ED Journal Tool: Frontier Login</title>
+<!--
+  Frontier only sends a login back to an HTTPS address registered for ED Journal Tool, and EDJT runs
+  on the player's own computer, so this page (on GitHub Pages: .github/workflows/pages.yml) passes the
+  login on. EDJT puts the address to come back to in the login's state, which Frontier returns
+  unchanged: <random>.<the address, base64url>. See src/frontier/frontier-auth.mjs.
+
+  Where it forwards to is limited, since anyone can make a Frontier login link with EDJT's client ID
+  and a state of their own, and the code would go wherever the state says:
+  - this computer (localhost, 127.0.0.1, [::1]) on any port: straight away;
+  - an HTTPS address (EDJT through a reverse proxy): only once the player says it's their EDJT;
+  - anything else: not at all; the player can paste this page's address into EDJT instead.
+  The address has to end in /frontier/callback. Released versions of EDJT depend on this page, so
+  any change to it has to keep working with them.
+-->
+<style>
+  :root { color-scheme: dark; font: 15px/1.5 system-ui, 'Segoe UI', Roboto, sans-serif; color: #e4e6eb; background: #0e1015; }
+  body { max-width: 36rem; margin: 3rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.3rem; font-weight: 600; }
+  p { color: #8b919e; }
+  code { font-family: ui-monospace, 'Cascadia Code', Consolas, monospace; font-size: 0.9em; padding: 1px 4px; border-radius: 4px; background: rgba(255, 255, 255, 0.08); color: #e4e6eb; overflow-wrap: anywhere; }
+  a.button { display: inline-block; margin-top: 0.5rem; padding: 6px 12px; border-radius: 6px; background: #ff8c1a; color: #14161c; font-weight: 600; text-decoration: none; }
+  .warning { color: #f5c84c; }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+<h1>ED Journal Tool: Frontier Login</h1>
+<div id="forwarding" hidden>
+  <p>Returning to ED Journal Tool at <code id="forwarding-address"></code>…</p>
+</div>
+<div id="confirming" hidden>
+  <p class="warning">Only continue if <code id="confirming-address"></code> is your own ED Journal Tool. Anyone at that address can use your Frontier login.</p>
+  <a class="button" id="confirming-link" href="#">Continue to ED Journal Tool</a>
+</div>
+<div id="unknown" hidden>
+  <p>This page passes Frontier's login back to ED Journal Tool, but it can't tell where yours is.</p>
+  <p>Copy this page's whole address from the address bar, and paste it into ED Journal Tool's <strong>Settings → Frontier API</strong>.</p>
+</div>
+<script>
+  /** Where to send the browser, read from this page's own query: { kind, target, origin }. */
+  function readForwarding(search) {
+    const parameters = new URLSearchParams(search);
+    const state = parameters.get('state') ?? '';
+    const encoded = state.slice(state.lastIndexOf('.') + 1);
+    if (!state.includes('.') || !/^[A-Za-z0-9_-]+$/.test(encoded)) return { kind: 'unknown' };
+    let address;
+    try {
+      const base64 = encoded.replace(/-/g, '+').replace(/_/g, '/');
+      address = new URL(atob(base64 + '='.repeat((4 - (base64.length % 4)) % 4)));
+    } catch {
+      return { kind: 'unknown' };
+    }
+    if (address.username || address.password || address.search || address.hash || !address.pathname.endsWith('/frontier/callback')) return { kind: 'unknown' };
+    const target = `${address.origin}${address.pathname}?${parameters}`;
+    const isThisComputer = ['localhost', '127.0.0.1', '[::1]'].includes(address.hostname);
+    if (address.protocol === 'http:' && isThisComputer) return { kind: 'forward', target, origin: address.origin };
+    if (address.protocol === 'https:') return { kind: isThisComputer ? 'forward' : 'confirm', target, origin: address.origin };
+    return { kind: 'unknown' };
+  }
+
+  const forwarding = readForwarding(location.search);
+  if (forwarding.kind === 'forward') {
+    document.getElementById('forwarding-address').textContent = forwarding.origin;
+    document.getElementById('forwarding').hidden = false;
+    location.replace(forwarding.target);
+  } else if (forwarding.kind === 'confirm') {
+    document.getElementById('confirming-address').textContent = forwarding.origin;
+    document.getElementById('confirming-link').href = forwarding.target;
+    document.getElementById('confirming').hidden = false;
+  } else {
+    document.getElementById('unknown').hidden = false;
+  }
+</script>
+</body>
+</html>
