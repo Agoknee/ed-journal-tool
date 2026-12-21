@@ -47,7 +47,7 @@ export const FRONTIER_QUERY_PATHS = [
   { path: '/fleetcarrier', description: 'Your fleet carrier: cargo, orders, finances, capacity, itinerary. 204 when you have none.' },
   { path: '/squadron', description: 'Your squadron, and its carrier if it has one.' },
   { path: '/communitygoals', description: 'Current community goals and your part in them.' },
-  { path: '/journal', description: 'Today’s journal, or a day’s with /YYYY/MM/DD. 206 means only part of it came; 204 that nothing was played.', takesDate: true },
+  { path: '/journal', description: 'Today\'s journal, or a day\'s with /YYYY/MM/DD. 206 means only part of it came; 204 that nothing was played.', takesDate: true },
 ];
 
 const JOURNAL_DATE_PATTERN = /^\/journal(\/\d{4}\/\d{2}\/\d{2})?$/;
@@ -130,7 +130,7 @@ export class FrontierApi {
       try {
         await this.getAccessToken(commander);
       } catch (error) {
-        logger.warn(`Frontier API: couldn’t check CMDR ${commander.name}’s login: ${error.message}`);
+        logger.warn(`Frontier API: couldn't check CMDR ${commander.name}'s login: ${error.message}`);
       }
     }
   }
@@ -200,7 +200,7 @@ export class FrontierApi {
    */
   startLogin(commanderId, { redirectUri = this.redirectUri } = {}) {
     const commander = this.requireCommander(commanderId);
-    if (!commander.fid) throw new FrontierError(`CMDR ${commander.name}’s journals don’t give a Frontier ID, so a login can’t be matched to them.`, { kind: 'refused' });
+    if (!commander.fid) throw new FrontierError(`CMDR ${commander.name}'s journals don't give a Frontier ID, so a login can't be matched to them.`, { kind: 'refused' });
     this.dropExpiredLogins();
     // One login at a time per commander: starting again replaces the last.
     for (const [state, pending] of this.pendingLogins) if (pending.commanderId === commanderId) this.pendingLogins.delete(state);
@@ -232,22 +232,22 @@ export class FrontierApi {
   async completeLogin({ code, state, error = null, errorDescription = null }) {
     this.dropExpiredLogins();
     const pending = state ? this.pendingLogins.get(state) : null;
-    if (!pending) throw new FrontierError('This login isn’t one EDJT is waiting for: it was finished already, took longer than 10 minutes, or was started again. Start a new one.', { kind: 'refused' });
+    if (!pending) throw new FrontierError('This login isn\'t one EDJT is waiting for: it was finished already, took longer than 10 minutes, or was started again. Start a new one.', { kind: 'refused' });
     // A code works once, so the login is over whatever happens next.
     this.pendingLogins.delete(state);
     const commander = this.requireCommander(pending.commanderId);
     try {
       if (error) {
-        throw new FrontierError(error === 'access_denied' ? 'The login was cancelled at Frontier.' : `Frontier didn’t log in: ${errorDescription ?? error}.`, { kind: 'refused' });
+        throw new FrontierError(error === 'access_denied' ? 'The login was cancelled at Frontier.' : `Frontier didn't log in: ${errorDescription ?? error}.`, { kind: 'refused' });
       }
       if (!code) throw new FrontierError('That address has no login code in it. Paste the whole address the browser went to after approving.', { kind: 'refused' });
       const tokens = await exchangeCode({ authServer: this.endpoints.authServer, code, verifier: pending.verifier, redirectUri: pending.redirectUri, fetchFunction: this.fetchFunction });
       const account = await decodeToken({ authServer: this.endpoints.authServer, accessToken: tokens.accessToken, tokenType: tokens.tokenType, fetchFunction: this.fetchFunction });
       if (`F${account.customerId}` !== commander.fid) {
         const other = this.database.prepare('SELECT name FROM commanders WHERE fid = ?').get(`F${account.customerId}`);
-        throw new FrontierError(`That Frontier account is ${other ? `CMDR ${other.name}’s` : 'another commander’s'}, not CMDR ${commander.name}’s. Log in with CMDR ${commander.name}’s account.`, { kind: 'refused' });
+        throw new FrontierError(`That Frontier account is ${other ? `CMDR ${other.name}'s` : 'another commander\'s'}, not CMDR ${commander.name}'s. Log in with CMDR ${commander.name}'s account.`, { kind: 'refused' });
       }
-      if (!tokens.refreshToken) throw new FrontierError('Frontier didn’t give a refresh token, so the login couldn’t be kept.', { kind: 'refused' });
+      if (!tokens.refreshToken) throw new FrontierError('Frontier didn\'t give a refresh token, so the login couldn\'t be kept.', { kind: 'refused' });
       const loggedInAt = new Date(this.now()).toISOString();
       await this.frontierSettings.saveLogin(commander.key, { refreshToken: tokens.refreshToken, customerId: account.customerId, platform: account.platform, loggedInAt });
       // Logging in is asking for it, so it's turned on (as a first API key turns reporting on).
@@ -297,11 +297,11 @@ export class FrontierApi {
 
   async refresh(commander) {
     const stored = this.frontierSettings.getCommander(commander.key);
-    if (!stored.login) throw new FrontierError(`CMDR ${commander.name} isn’t logged in to Frontier.`, { kind: 'login-needed' });
+    if (!stored.login) throw new FrontierError(`CMDR ${commander.name} isn't logged in to Frontier.`, { kind: 'login-needed' });
     if (stored.loginNeeded) throw new FrontierError(stored.loginNeeded.reason, { kind: 'login-needed' });
     const refreshToken = await this.frontierSettings.getRefreshToken(commander.key);
     if (!refreshToken) {
-      return this.endLogin(commander, new FrontierError('The saved login can’t be read on this computer (settings copied from another one?).', { kind: 'login-needed' }));
+      return this.endLogin(commander, new FrontierError('The saved login can\'t be read on this computer (settings copied from another one?).', { kind: 'login-needed' }));
     }
     try {
       const tokens = await refreshTokens({ authServer: this.endpoints.authServer, refreshToken, fetchFunction: this.fetchFunction });
@@ -346,11 +346,11 @@ export class FrontierApi {
   async query(commanderId, requestedPath) {
     const commander = this.requireCommander(commanderId);
     const target = normalizeQueryPath(requestedPath);
-    if (!target) throw new FrontierError('That isn’t one of the endpoints EDJT asks.', { kind: 'refused' });
+    if (!target) throw new FrontierError('That isn\'t one of the endpoints EDJT polls.', { kind: 'refused' });
     const stored = this.frontierSettings.getCommander(commander.key);
     if (!stored.enabled) throw new FrontierError(`The Frontier API is off for CMDR ${commander.name}.`, { kind: 'refused' });
     const killSwitch = this.killSwitches?.check('frontier', target.base) ?? { isOff: false };
-    if (killSwitch.isOff) throw new FrontierError(`Asking Frontier’s API is switched off: ${killSwitch.reason}`, { kind: 'refused' });
+    if (killSwitch.isOff) throw new FrontierError(`Polling Frontier's API is switched off: ${killSwitch.reason}`, { kind: 'refused' });
     const cooldownKey = `${commander.key} ${target.base}`;
     const sinceLast = this.now() - (this.lastQueryAt.get(cooldownKey) ?? -Infinity);
     if (sinceLast < QUERY_COOLDOWN_MS) {
@@ -369,15 +369,15 @@ export class FrontierApi {
         token = await this.getAccessToken(commander, { forceRefresh: true });
         result = await this.request(host, target.path, token, timeoutMs);
         if (result.response.status === 401 || result.response.status === 422) {
-          this.endLogin(commander, new FrontierError('Frontier’s API refused the login even after refreshing it.', { kind: 'login-needed', httpStatus: result.response.status }));
+          this.endLogin(commander, new FrontierError('Frontier\'s API refused the login even after refreshing it.', { kind: 'login-needed', httpStatus: result.response.status }));
         }
       }
       const record = await this.keepResponse(commander, target.path, result);
       const status = result.response.status;
       if (status === 418) {
-        this.recordActivity(commander.key, { action: 'query', path: target.path, ok: false, httpStatus: status, error: new FrontierError('Frontier’s API is down for maintenance.', { kind: 'maintenance', httpStatus: status }) });
+        this.recordActivity(commander.key, { action: 'query', path: target.path, ok: false, httpStatus: status, error: new FrontierError('Frontier\'s API is down for maintenance.', { kind: 'maintenance', httpStatus: status }) });
       } else if (status >= 500) {
-        this.recordActivity(commander.key, { action: 'query', path: target.path, ok: false, httpStatus: status, error: new FrontierError(`Frontier’s API had a problem (${status}).`, { kind: 'unreachable', httpStatus: status }) });
+        this.recordActivity(commander.key, { action: 'query', path: target.path, ok: false, httpStatus: status, error: new FrontierError(`Frontier's API had a problem (${status}).`, { kind: 'unreachable', httpStatus: status }) });
       } else {
         // Anything else is Frontier answering: the login works, whatever the answer says.
         this.recordActivity(commander.key, { action: 'query', path: target.path, ok: true, httpStatus: status });

@@ -126,8 +126,8 @@ export function CarrierCard({ carrier }) {
           />
           <p className="muted small">
             {carrier.market_seen_at
-              ? `Left: as of the last time this carrier’s commodity market was opened, ${formatRelativeTime(carrier.market_seen_at)}. The journal doesn’t log other players trading on your orders.`
-              : 'Left: shown once this carrier’s commodity market is opened while docked there. The journal doesn’t log other players trading on your orders.'}
+              ? `Left: as of the last time this carrier's commodity market was opened, ${formatRelativeTime(carrier.market_seen_at)}. The journal doesn't log other players trading on your orders.`
+              : 'Left: shown once this carrier\'s commodity market is opened while docked there. The journal doesn\'t log other players trading on your orders.'}
           </p>
         </details>
       )}
@@ -150,7 +150,7 @@ function CarrierRouteButton({ carrier }) {
     ? spaceUsage.TotalCapacity - spaceUsage.FreeSpace
     : null;
   const source = location?.starSystem ? { name: location.starSystem, id64: location.systemAddress ?? undefined } : null;
-  const unavailableReason = carrier.is_decommissioned ? 'This carrier has been decommissioned.' : !source ? 'Where this carrier is isn’t known.' : null;
+  const unavailableReason = carrier.is_decommissioned ? 'This carrier has been decommissioned.' : !source ? 'Where this carrier is isn\'t known.' : null;
   const request = {
     kind: 'carrier',
     label: carrier.name ?? carrier.callsign ?? 'the carrier',
@@ -178,7 +178,7 @@ function CarrierRouteButton({ carrier }) {
         className="route-button"
         disabled={Boolean(unavailableReason)}
         title={unavailableReason ?? `Plot a route for this carrier on Spansh (opens a new tab)${details ? `; ${details}` : ''}`}
-        aria-label={`Plot a route for ${request.label} on Spansh’s Fleet Carrier Router`}
+        aria-label={`Plot a route for ${request.label} on Spansh's Fleet Carrier Router`}
         onClick={open}
       >
         <RouteIcon />
@@ -192,7 +192,7 @@ function CarrierRouteButton({ carrier }) {
 function renderOrderLeft(order) {
   if (order.left === null) return <span className="muted" title="Set after the last market visit">—</span>;
   if (order.left === 0) {
-    const note = order.orderType === 'sell' ? ' The game keeps a sold-out sell order open until it’s cancelled.' : '';
+    const note = order.orderType === 'sell' ? ' The game keeps a sold-out sell order open until it\'s cancelled.' : '';
     return <span title={`As of ${formatDateTime(order.leftAt)}.${note}`}>{order.orderType === 'sell' ? 'Sold out' : 'Filled'}</span>;
   }
   return <span title={`As of ${formatDateTime(order.leftAt)}`}>{formatNumber(order.left)}</span>;

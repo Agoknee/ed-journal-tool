@@ -76,14 +76,14 @@ export default function ProjectDialog({ project, commanders, commanderFilter, on
           <p className="muted small">
             Found by EDJT as “{project.autoTitle}”. Leave the title empty to go back to that.
             Change its times or commander to make it your own project, with everything hauled in those times:
-            that’s how to split one EDJT got wrong, or join two.
+            that's how to split one EDJT got wrong, or join two.
           </p>
         )}
         {(!isFound || isBecomingOwn) && (
           <p className={isBecomingOwn ? 'notice notice-info small' : 'muted small'}>
             {isBecomingOwn && 'Saving makes this your own project, and hides the one EDJT found. '}
             Everything {commanderId === '' ? 'your commanders' : 'the commander'} hauled between the start and the end belongs to this project,
-            and isn’t part of any project EDJT finds by itself. Leave the end empty while it’s still going.
+            and isn't part of any project EDJT finds by itself. Leave the end empty while it's still going.
           </p>
         )}
 
@@ -121,7 +121,7 @@ export default function ProjectDialog({ project, commanders, commanderFilter, on
 
         <footer className="table-settings-footer">
           {isFound && project.title !== project.autoTitle
-            ? <button type="button" onClick={() => setTitle('')}>Use EDJT’s Title</button>
+            ? <button type="button" onClick={() => setTitle('')}>Use EDJT's Title</button>
             : <span />}
           <div className="hauling-dialog-buttons">
             <button type="button" onClick={onClose}>Cancel</button>

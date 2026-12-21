@@ -36,7 +36,7 @@ export default function StatModulesSection() {
             columns={[
               { key: 'title', label: 'Module', render: (statModule) => <><strong>{statModule.title}</strong><div className="muted small">{statModule.description}</div></> },
               { key: 'events', label: 'Events', render: (statModule) => <span className="muted small">{statModule.events.join(', ')}</span> },
-              { key: 'lastEntryId', label: 'Processed to entry', align: 'right' },
+              { key: 'lastEntryId', label: 'Processed To Entry', align: 'right' },
               { key: 'updatedAt', label: 'Updated', render: (statModule) => formatRelativeTime(statModule.updatedAt) },
               {
                 key: 'rebuild',

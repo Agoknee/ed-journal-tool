@@ -77,7 +77,7 @@ function Snapshot({ updatedAt, note }) {
 function MaterialsTab({ materials, updatedAt }) {
   const [categoryKey, setCategoryKey] = useState('raw');
   const [search, setSearch] = useState('');
-  if (!materials) return <div className="notice">No materials recorded yet; they’re listed when you log in.</div>;
+  if (!materials) return <div className="notice">No materials recorded yet; they're listed when you log in.</div>;
 
   // A search looks through every category; otherwise the chosen category is shown.
   const normalizedSearch = search.trim().toLowerCase();
@@ -205,8 +205,8 @@ function CargoTab({ cargo, updatedAt }) {
       <Snapshot updatedAt={updatedAt} />
       {cargo && !cargo.isExact && (
         <p className="muted small">
-          Approximate: these are worked out from journal events, as the game’s own list of the hold isn’t available. The total ({formatNumber(cargo.count)} t) is the
-          game’s; the list is exact again after the game’s next one (at the latest, at login).
+          Approximate: these are worked out from journal events, as the game's own list of the hold isn't available. The total ({formatNumber(cargo.count)} t) is the
+          game's; the list is exact again after the game's next one (at the latest, at login).
         </p>
       )}
       <DataTable

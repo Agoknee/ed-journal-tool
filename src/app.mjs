@@ -495,10 +495,10 @@ function createDatabaseReset({ database, databasePath, statsEngine, journalMonit
   function busyReason() {
     if (isResetting) return 'The database is being reset.';
     if (isShrinking) return 'The database file is being shrunk.';
-    if (!hasStarted || journalMonitor.scanProgress.isScanning) return 'Journals are being scanned. Try again once that’s finished.';
-    if (statsEngine.buildProgress.isBuilding) return 'Stats are being built. Try again once that’s finished.';
-    if (compression.status.isCompressing) return 'Journal entries are being compressed. Try again once that’s finished.';
-    if (chatRecording.isRemoving()) return 'Stored chat is being removed. Try again once that’s finished.';
+    if (!hasStarted || journalMonitor.scanProgress.isScanning) return 'Journals are being scanned. Try again once that\'s finished.';
+    if (statsEngine.buildProgress.isBuilding) return 'Stats are being built. Try again once that\'s finished.';
+    if (compression.status.isCompressing) return 'Journal entries are being compressed. Try again once that\'s finished.';
+    if (chatRecording.isRemoving()) return 'Stored chat is being removed. Try again once that\'s finished.';
     return null;
   }
 
@@ -514,7 +514,7 @@ function createDatabaseReset({ database, databasePath, statsEngine, journalMonit
     try {
       await statsEngine.runningUpdate;
       const { beforeBytes, afterBytes, error } = shrinkDatabaseFile(database);
-      if (error) throw Object.assign(new Error(`Couldn’t shrink the database file (${error}); it’s unchanged.`), { status: 500 });
+      if (error) throw Object.assign(new Error(`Couldn't shrink the database file (${error}); it's unchanged.`), { status: 500 });
       return { beforeBytes, afterBytes };
     } finally {
       isShrinking = false;

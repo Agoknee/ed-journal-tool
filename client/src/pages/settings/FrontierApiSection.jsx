@@ -39,7 +39,7 @@ export default function FrontierApiSection() {
         <>
           {frontier.isMock && <p className="notice notice-info">This is a test copy: it logs in to a local stand-in for Frontier, not the real one. Its login page lets you pick how long logins last.</p>}
           {frontier.stoppedReason && <p className="notice notice-error">EDJT has stopped polling Frontier's API: {frontier.stoppedReason}</p>}
-          {!frontier.isSecure && <p className="notice notice-warning">Your connection to EDJT isn't encrypted. Logging into the Frontier API can only be done on the computer running EDJT or over HTTPS.</p>}
+          {!frontier.isSecure && <p className="notice notice-warning">Your connection to EDJT isn't encrypted. Changing the Frontier API configuration can only be done on the computer running EDJT or over HTTPS.</p>}
           {frontier.commanders.length === 0 ? <p className="muted">No commanders yet.</p> : (
             <div className="table-scroll">
               <table className="data-table frontier-table">
@@ -116,7 +116,7 @@ function describeFrontierStatus(commander) {
   const activity = commander.lastActivity;
   if (commander.status === 'login-needed') return { tone: 'warning', label: 'Login Needed', detail: commander.loginNeeded?.reason };
   if (commander.status === 'logged-out') return { tone: null, label: 'Not Logged In', detail: null };
-  if (!commander.enabled) return { tone: null, label: 'Off', detail: 'Logged in, but EDJT doesn\'t ask Frontier for this commander.' };
+  if (!commander.enabled) return { tone: null, label: 'Off', detail: 'Logged in, but EDJT doesn\'t poll Frontier API for this commander.' };
   if (commander.status === 'problem') {
     return { tone: 'danger', label: activity?.kind === 'maintenance' ? 'Frontier API Under Maintenance' : 'Frontier API Not Answering', detail: `${activity?.message ?? ''} ${formatRelativeTime(activity?.at)}`.trim() };
   }
@@ -215,7 +215,7 @@ function CommanderRow({ commander, canChange, isLoggingInHere, onLoginStarted })
       </td>
       <td>
         {commander.login ? (
-          <label className="checkbox-label" title={!commander.enabled && !canChange ? loginTitle : `EDJT ${commander.enabled ? 'asks' : 'doesn\'t ask'} Frontier\'s API for CMDR ${commander.name}`}>
+          <label className="checkbox-label" title={!commander.enabled && !canChange ? loginTitle : `EDJT ${commander.enabled ? 'polls' : 'doesn\'t poll'} Frontier's API for CMDR ${commander.name}`}>
             <input
               type="checkbox"
               checked={isSaving ? chosenEnabled : commander.enabled}
@@ -238,7 +238,7 @@ function CommanderRow({ commander, canChange, isLoggingInHere, onLoginStarted })
                 </button>
               )}
               {commander.login && (
-                <button type="button" className="link-button" disabled={!canChange || isBusy} title={loginTitle} onClick={logOut}>Log Out</button>
+                <button type="button" disabled={!canChange || isBusy} title={loginTitle} onClick={logOut}>Log Out</button>
               )}
             </>
           )}
@@ -291,7 +291,7 @@ function LoginPanel({ commander, flow, onClose }) {
   }
 
   if (isDone) {
-    return <div className="notice notice-info">Logged in to Frontier API for CMDR {commander.name} ({formatPlatform(commander.login.platform)} account).</div>;
+    return <div className="notice notice-info">Logged in to Frontier API for CMDR {commander.name} ({formatPlatform(commander.login.platform)} Account).</div>;
   }
   return (
     <form className="reporting-details frontier-login-panel" onSubmit={finish}>
@@ -343,7 +343,7 @@ function ApiExplorer({ frontier }) {
   const [chosenCommanderId, setChosenCommanderId] = useState(null);
   const commander = usable.find((candidate) => candidate.id === chosenCommanderId) ?? usable[0] ?? null;
   const cantAskReason = !commander ? null
-    : commander.status === 'login-needed' ? `CMDR ${commander.name}’s login has ended: log in again to ask.`
+    : commander.status === 'login-needed' ? `CMDR ${commander.name}'s login has expired: log in again to ask.`
     : !commander.enabled ? `The Frontier API is off for CMDR ${commander.name}.`
     : null;
   const [path, setPath] = useState(frontier.queryPaths[0].path);
@@ -379,7 +379,7 @@ function ApiExplorer({ frontier }) {
       <summary>API Explorer</summary>
       <p className="muted small">
         Sends a request to Frontier's API directly and shows the exact response, headers included. Each endpoint can be requested once a minute per
-        commander. Response are kept until EDJT restarts.
+        commander. Responses are kept until EDJT restarts.
       </p>
       {usable.length === 0 ? <p className="muted">Log in to Frontier API for a commander to use the explorer.</p> : (
         <form className="frontier-query-form" onSubmit={send}>
@@ -406,7 +406,7 @@ function ApiExplorer({ frontier }) {
             </label>
           )}
           <button type="submit" className="button-primary" disabled={isSending || waitSeconds > 0 || Boolean(cantAskReason)} title={cantAskReason ?? undefined}>
-            {isSending ? 'Asking…' : waitSeconds > 0 ? `Again in ${waitSeconds} s` : `GET ${fullPath}`}
+            {isSending ? 'Requesting…' : waitSeconds > 0 ? `Again in ${waitSeconds} s` : `GET ${fullPath}`}
           </button>
           {pathInfo && <p className="muted small frontier-path-description">{pathInfo.description}</p>}
           {cantAskReason && <p className="text-warning small frontier-path-description">{cantAskReason}</p>}
@@ -463,7 +463,7 @@ function ResponseView({ responseId }) {
           {record.isCut && ' · cut short (too long to keep whole)'}
         </span>
         {record.body && (
-          <button type="button" className="link-button" onClick={async () => setCopyLabel(await copyToClipboard(record.body) ? 'Copied' : 'Couldn’t copy')}>{copyLabel}</button>
+          <button type="button" className="link-button" onClick={async () => setCopyLabel(await copyToClipboard(record.body) ? 'Copied' : 'Couldn\'t copy')}>{copyLabel}</button>
         )}
       </div>
       <details className="details">

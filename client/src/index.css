@@ -62,6 +62,9 @@ input:focus, select:focus, textarea:focus { outline: 1px solid var(--color-accen
 
 .muted { color: var(--color-text-muted); }
 .small { font-size: 0.85em; }
+/* Commands and options in running text: the browser's plain monospace is barely different from the
+   text around it at small sizes, so it gets a tint of its own. */
+code { font-family: var(--font-mono); font-size: 0.9em; padding: 1px 4px; border-radius: 4px; background: rgba(255, 255, 255, 0.08); }
 
 /* Layout */
 .app { display: grid; grid-template-columns: 220px 1fr; min-height: 100vh; }
@@ -315,15 +318,16 @@ button.last-tick:hover { border-color: var(--color-border); }
 .path-picker-entries button:hover { background: var(--color-accent-soft); }
 .path-picker-empty { padding: 6px 8px; }
 /* Settings → AFK Monitor: a path box with its Browse button. */
-/* Wide enough for a path; the notes wrap to the same width as the fields. Both classes, to win
-   over .settings-form's narrower width further down. */
-.settings-form.afk-monitor-form { max-width: 640px; }
+/* The notes span the section, as other sections' text does; only the fields are held to a width
+   (wide enough for a path). Both classes, to win over .settings-form's narrower width further down. */
+.settings-form.afk-monitor-form { max-width: none; }
+.afk-monitor-form > label:not(.checkbox-label) { max-width: 640px; }
 .afk-monitor-path { display: flex; gap: 6px; }
 .settings-form .afk-monitor-path input { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: 0.85rem; }
 .afk-monitor-form p { margin: 0; }
 .afk-monitor-form p code { white-space: nowrap; }
 /* Settings → Database → Record chat messages: laid out as the AFK Monitor form, with room before the buttons below it. */
-.settings-form.chat-recording-setting { max-width: 640px; margin-bottom: 12px; }
+.settings-form.chat-recording-setting { max-width: none; margin-bottom: 12px; }
 .chat-recording-setting p { margin: 0; }
 /* A hidden AFK Monitor's console (components/TerminalView.jsx): its own fixed size, scrolled
    sideways on a screen too narrow even for the smallest font. */
@@ -372,7 +376,8 @@ button.last-tick:hover { border-color: var(--color-border); }
 .reporting-category { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .reporting-category-actions { display: flex; gap: 6px; flex-shrink: 0; }
 .reporting-category-actions button, .reporting-panel .settings-actions button { font-size: 0.8rem; padding: 2px 8px; }
-.reporting-service-list { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0 0 8px; }
+/* On the baseline: the descriptions are smaller than the names, so they'd otherwise sit a little high. */
+.reporting-service-list { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0 0 8px; align-items: baseline; }
 .reporting-service-list dt { font-weight: 600; display: flex; gap: 6px; align-items: center; }
 .reporting-service-list dd { margin: 0; }
 .reporting-table td { vertical-align: middle; }
@@ -425,7 +430,9 @@ button.last-tick:hover { border-color: var(--color-border); }
 .settings-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .settings-form label.checkbox-label { flex-direction: row; align-items: center; gap: 8px; }
 .settings-path { margin: 10px 0; overflow-wrap: anywhere; }
-.reset-database { max-width: 640px; margin-top: 12px; }
+/* Its warning and notes span the section; the confirmation fields keep the form's width. */
+.settings-form.reset-database { max-width: none; margin-top: 12px; }
+.reset-database > label:not(.checkbox-label) { max-width: 380px; }
 .reset-database ul { margin: 8px 0; padding-left: 20px; }
 .button-danger { background: var(--color-danger); border-color: var(--color-danger); color: #14161c; font-weight: 600; }
 /* A link that looks like a button (as the buttons above, from the shared button styles). */

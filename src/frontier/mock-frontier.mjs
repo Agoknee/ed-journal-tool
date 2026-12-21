@@ -22,8 +22,8 @@ import { createHash, randomBytes } from 'node:crypto';
 
 const DEFAULT_ACCESS_SECONDS = 4 * 60 * 60;
 const DEFAULT_LOGIN_SECONDS = 25 * 24 * 60 * 60;
-const ACCESS_CHOICES = [[DEFAULT_ACCESS_SECONDS, '4 hours (Frontier’s)'], [120, '2 minutes'], [30, '30 seconds']];
-const LOGIN_CHOICES = [[DEFAULT_LOGIN_SECONDS, '25 days (Frontier’s)'], [600, '10 minutes'], [120, '2 minutes']];
+const ACCESS_CHOICES = [[DEFAULT_ACCESS_SECONDS, '4 hours (Frontier\'s)'], [120, '2 minutes'], [30, '30 seconds']];
+const LOGIN_CHOICES = [[DEFAULT_LOGIN_SECONDS, '25 days (Frontier\'s)'], [600, '10 minutes'], [120, '2 minutes']];
 const PLATFORMS = ['frontier', 'steam', 'epic'];
 
 function base64Url(bytes) {
@@ -65,10 +65,10 @@ export function createMockFrontier({ now = Date.now } = {}) {
 <style>body{font:15px system-ui;background:#111;color:#ddd;max-width:34rem;margin:3rem auto;padding:0 1rem}
 label{display:block;margin:.8rem 0}input,select{display:block;box-sizing:border-box;margin-top:.3rem;padding:.3rem;width:100%}
 button{margin:1rem .5rem 0 0;padding:.5rem 1rem}.note{color:#e9a23b}</style></head><body>
-<h1>Frontier login</h1><p class="note">A stand-in for Frontier’s login page (EDJT’s test copy). No real account is used.</p>
+<h1>Frontier login</h1><p class="note">A stand-in for Frontier's login page (EDJT's test copy). No real account is used.</p>
 <form method="post" action="approve">
 ${['redirect_uri', 'state', 'code_challenge', 'code_challenge_method', 'client_id'].map(field).join('\n')}
-<label>Account number (Frontier customer_id; the journal’s FID without the F)
+<label>Account number (Frontier customer_id; the journal's FID without the F)
 <input name="customer_id" value="${escapeHtml(query.get('mock_customer_id') ?? '1234567')}"></label>
 <label>Logged in with<select name="platform">${PLATFORMS.map((platform) => `<option>${platform}</option>`).join('')}</select></label>
 <label>Access token lasts<select name="access_seconds">${options(ACCESS_CHOICES)}</select></label>

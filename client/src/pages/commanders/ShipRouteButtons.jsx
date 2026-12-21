@@ -46,8 +46,8 @@ export default function ShipRouteButtons({ commanderId, ship, source, className 
     window.open(buildWaypointPlannerUrl({ start: source, label }), '_blank', 'noopener');
   };
 
-  const plotUnavailable = ship.isSold ? 'This ship is sold or lost.' : !ship.loadoutAt ? 'Not flown since the journals began, so its build isn’t known.' : null;
-  const planUnavailable = ship.isSold ? 'This ship is sold or lost.' : !source?.name ? 'Where this ship is isn’t known.' : null;
+  const plotUnavailable = ship.isSold ? 'This ship is sold or lost.' : !ship.loadoutAt ? 'Not flown since the journals began, so its build isn\'t known.' : null;
+  const planUnavailable = ship.isSold ? 'This ship is sold or lost.' : !source?.name ? 'Where this ship is isn\'t known.' : null;
   return (
     // Clicks here (and in the dialog) stay here, so a table row or card around them doesn't react too.
     <span className={`route-buttons ${className}`} onClick={(clickEvent) => clickEvent.stopPropagation()}>
@@ -66,7 +66,7 @@ export default function ShipRouteButtons({ commanderId, ship, source, className 
         className="route-button"
         disabled={Boolean(planUnavailable)}
         title={planUnavailable ?? 'Plan a route through several systems from here (Multi Waypoint Planner; paste the list when it opens)'}
-        aria-label={`Plan a multi-waypoint route from ${label}’s system`}
+        aria-label={`Plan a multi-waypoint route from ${label}'s system`}
         onClick={planWaypoints}
       >
         <WaypointsIcon />

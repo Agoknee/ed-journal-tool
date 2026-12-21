@@ -19,8 +19,8 @@ const HULL_NOTE = 'The game only logs hull damage as it falls past 80%, 60%, 40%
 
 const FIGHTER_STATUS = {
   deployed: { tone: 'live', label: 'Fighter deployed' },
-  destroyed: { tone: 'danger', label: 'Fighter destroyed', alert: 'Your fighter was destroyed. Launch a new one once it’s rebuilt.' },
-  ready: { tone: 'warning', label: 'Fighter not deployed', alert: 'Your fighter has been rebuilt but isn’t deployed.' },
+  destroyed: { tone: 'danger', label: 'Fighter destroyed', alert: 'Your fighter was destroyed. Launch a new one once it\'s rebuilt.' },
+  ready: { tone: 'warning', label: 'Fighter not deployed', alert: 'Your fighter has been rebuilt but isn\'t deployed.' },
   docked: { tone: 'warning', label: 'Fighter not deployed', alert: 'Your fighter is docked. Launch it to keep it fighting.' },
   none: { tone: 'warning', label: 'Fighter not deployed', alert: 'No fighter is deployed.' },
 };
@@ -81,12 +81,12 @@ export function CombatSessionPanel({ combat, shipStatus, targetFaction, killsRem
   }
   if (liveFlags) {
     badges.push(liveFlags.hardpointsDeployed ? { tone: 'live', label: 'Hardpoints deployed' } : { tone: 'warning', label: 'Hardpoints retracted' });
-    if (!liveFlags.hardpointsDeployed) alerts.push({ tone: 'warning', text: 'Your hardpoints are retracted, so your ship won’t fire back.' });
+    if (!liveFlags.hardpointsDeployed) alerts.push({ tone: 'warning', text: 'Your hardpoints are retracted, so your ship won\'t fire back.' });
   }
   badges.push({ ...fighterStatus, tone: session.isActive ? fighterStatus.tone : 'neutral', title: fighter.changedAt ? `Since ${formatDateTime(fighter.changedAt)}` : undefined });
   if (session.isActive && fighter.hasBay !== false && fighterStatus.alert) alerts.push({ tone: fighterStatus.tone, text: fighterStatus.alert });
-  if (session.isActive && shipHullTone) alerts.push({ tone: shipHullTone, text: `Your ship’s hull is down to ${formatPercent(shipHull)}.` });
-  if (session.isActive && fighterHullTone) alerts.push({ tone: fighterHullTone, text: `Your fighter’s hull is down to ${formatPercent(fighterHull)}.` });
+  if (session.isActive && shipHullTone) alerts.push({ tone: shipHullTone, text: `Your ship's hull is down to ${formatPercent(shipHull)}.` });
+  if (session.isActive && fighterHullTone) alerts.push({ tone: fighterHullTone, text: `Your fighter's hull is down to ${formatPercent(fighterHull)}.` });
   const alertTone = alerts.some((alert) => alert.tone === 'danger') ? 'danger' : alerts.length ? 'warning' : null;
 
   return (
@@ -145,7 +145,7 @@ export function CombatSessionPanel({ combat, shipStatus, targetFaction, killsRem
             : finishSeconds === null
               ? `${formatNumber(killsRemaining)} kills left`
               : isFuelShort ? 'fuel runs out first' : `${formatNumber(killsRemaining)} kills, done ${formatClockTime(now + finishSeconds * 1000)}`}
-          title={`${formatNumber(killsRemaining)} kills left in this stack at this session’s kill rate${killsPerHour ? ` (${killsPerHour.toFixed(1)}/h)` : ''}. Kills by wingmates aren’t in your journal, so it may finish sooner.`}
+          title={`${formatNumber(killsRemaining)} kills left in this stack at this session's kill rate${killsPerHour ? ` (${killsPerHour.toFixed(1)}/h)` : ''}. Kills by wingmates aren't in your journal, so it may finish sooner.`}
         />
         <CombatMetric
           label="Fuel"
@@ -170,7 +170,7 @@ export function CombatSessionPanel({ combat, shipStatus, targetFaction, killsRem
             ? `Fighter ${fighterHull === null ? '—' : formatPercent(fighterHull)}`
             : shipHull === null ? 'unknown since repairs' : 'ship'}
           title={[
-            shipHull === null ? 'Ship hull unknown: repair limpets don’t report how much of the hull they restored.' : `Ship hull as of ${formatDateTime(combat.hull.changedAt)}.`,
+            shipHull === null ? 'Ship hull unknown: repair limpets don\'t report how much of the hull they restored.' : `Ship hull as of ${formatDateTime(combat.hull.changedAt)}.`,
             fighter.state === 'deployed' && fighterHull !== null && `Fighter hull as of ${formatDateTime(combat.fighterHull.changedAt)}.`,
             HULL_NOTE,
           ].filter(Boolean).join('\n')}

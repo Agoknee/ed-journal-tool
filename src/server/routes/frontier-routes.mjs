@@ -126,7 +126,7 @@ export function createFrontierRoutes({ frontierApi, isLocal = isLocalRequest }) 
   router.get('/responses/:responseId', (request, response) => {
     const record = frontierApi.getResponse(Number(request.params.responseId));
     if (!record) {
-      response.status(404).json({ error: 'That answer isn’t kept any more.' });
+      response.status(404).json({ error: 'That answer isn\'t kept any more.' });
       return;
     }
     response.json(record);
@@ -160,7 +160,7 @@ export function createFrontierCallback({ frontierApi, isLocal = isLocalRequest }
   return async (request, response, next) => {
     const back = (parameters) => response.redirect(303, `/?${new URLSearchParams(parameters)}#/settings/frontier`);
     if (!isLocal(request) && !isProxyCallbackRequest(request, frontierApi.proxyCallbackHost, isLocal)) {
-      back({ frontier: 'error', message: 'Frontier sent the login back to an address that isn’t this computer’s. Paste the address into Settings → Frontier API instead.' });
+      back({ frontier: 'error', message: 'Frontier sent the login back to an address that isn\'t this computer\'s. Paste the address into Settings → Frontier API instead.' });
       return;
     }
     try {

@@ -35,13 +35,13 @@ export default function ReportingSection() {
           <dl className="reporting-service-list">
             {reporting.services.map((service) => (
               <Fragment key={service.name}>
-                <dt>{service.title}{!service.isSending && <Badge tone="neutral" title="It can be set up, but EDJT doesn’t send to it yet.">Not sending yet</Badge>}</dt>
+                <dt>{service.title}{!service.isSending && <Badge tone="neutral" title="It can be set up, but EDJT doesn't send to it yet.">Not sending yet</Badge>}</dt>
                 <dd className="muted small">{service.description}</dd>
               </Fragment>
             ))}
           </dl>
           <p className="muted small">
-            Don’t turn on a service here that another tool (EDMC, EDDiscovery, EDDI) already sends to for that commander, or everything
+            Don't turn on a service here that another tool (EDMC, EDDiscovery, EDDI) already sends to for that commander, or everything
             is sent twice. API keys are stored encrypted and never shown again.
           </p>
           {reporting.commanders.length === 0 ? <p className="muted">No commanders yet.</p> : (
@@ -157,7 +157,7 @@ function ServiceCell({ commander, service, canChange, isEditing, onEdit }) {
         </button>
       )}
       {state.error && <span className="text-danger small" title={state.error}>Stopped</span>}
-      {error && <span className="text-danger small" title={error}>Couldn’t save</span>}
+      {error && <span className="text-danger small" title={error}>Couldn't save</span>}
     </div>
   );
 }
@@ -209,7 +209,7 @@ function ServiceDetails({ commander, service, canChange, onClose }) {
         )}
         {service.needsApiKey && (
           <label>
-            <span>API key {state.hasApiKey ? <Badge tone="live">Set</Badge> : <Badge tone="neutral">Not set</Badge>}</span>
+            <span>API Key {state.hasApiKey ? <Badge tone="live">Set</Badge> : <Badge tone="neutral">Not Set</Badge>}</span>
             <input
               type="password"
               autoComplete="off"

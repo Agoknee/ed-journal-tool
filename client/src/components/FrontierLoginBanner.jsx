@@ -21,7 +21,7 @@ export function FrontierLoginBanner() {
     if (commander.status === 'login-needed') {
       notices.push(
         <div key={`ended-${commander.id}`} className="notice notice-warning" role="status">
-          CMDR {commander.name}’s Frontier API login has expired.{' '}
+          CMDR {commander.name}'s Frontier API login has expired.{' '}
           <a href={FRONTIER_SETTINGS_HREF} title={commander.loginNeeded?.reason}>Log in again</a>
         </div>,
       );
@@ -29,7 +29,7 @@ export function FrontierLoginBanner() {
       notices.push(
         <div key={`ending-${commander.id}`} className="notice notice-info frontier-callback-notice" role="status">
           <span>
-            CMDR {commander.name}’s Frontier login ends {formatRelativeTime(commander.login.endsAt)} (Frontier ends logins after 25 days).{' '}
+            CMDR {commander.name}'s Frontier login expires {formatRelativeTime(commander.login.endsAt)} (logins expire after 25 days).{' '}
             <a href={FRONTIER_SETTINGS_HREF}>Log in again</a> to keep it going.
           </span>
           <button type="button" className="link-button" onClick={() => setDismissedEndsAt((previous) => new Set(previous).add(commander.login.endsAt))}>Dismiss</button>

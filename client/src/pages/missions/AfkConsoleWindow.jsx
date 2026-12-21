@@ -46,7 +46,7 @@ export default function AfkConsoleWindow({ commanderId }) {
       {monitor?.hasConsole
         // A new monitor gets a new console.
         ? <TerminalView key={monitor.startedAt} commanderId={commanderId} columns={status.console.columns} rows={status.console.rows} />
-        : monitor && <div className="notice notice-info">AFK Monitor isn’t running hidden for this journal, so there’s no console to show. Start it from the combat panel.</div>}
+        : monitor && <div className="notice notice-info">AFK Monitor isn't running hidden for this journal, so there's no console to show. Start it from the combat panel.</div>}
     </div>
   );
 }

@@ -125,7 +125,7 @@ export function ReportingPanel({ reporting, commander, showSettingsLink = true }
 
       {commander.catchUp.count > 0 && (
         <div className="reporting-panel-block">
-          <p>{formatNumber(commander.catchUp.count)} from while EDJT wasn’t running (oldest {formatRelativeTime(commander.catchUp.oldest)}).</p>
+          <p>{formatNumber(commander.catchUp.count)} from while EDJT wasn't running (oldest {formatRelativeTime(commander.catchUp.oldest)}).</p>
           <div className="settings-actions">
             <button type="button" disabled={isBusy} onClick={() => run(`${commander.id}/catch-up`, { action: 'send' })}>Send</button>
             <button type="button" disabled={isBusy} onClick={() => run(`${commander.id}/catch-up`, { action: 'discard' })}>Discard</button>
@@ -167,7 +167,7 @@ export function ReportingPanel({ reporting, commander, showSettingsLink = true }
 function describeService(service) {
   if (service.stoppedReason) return service.stoppedReason;
   if (service.error) return `stopped: ${service.error}`;
-  if (!service.isSending) return 'turned on (sending isn’t built yet)';
+  if (!service.isSending) return 'turned on (sending isn\'t built yet)';
   const parts = [];
   if (service.pendingCount > 0) parts.push(`${formatNumber(service.pendingCount)} waiting`);
   if (service.sentTodayCount > 0) parts.push(`${formatNumber(service.sentTodayCount)} sent in the last day`);
@@ -184,7 +184,7 @@ function CatchUpNotice({ commander, waitsForCatchUp }) {
     <div className="notice notice-warning notice-with-action" role="status">
       <span>
         Reporting for CMDR {commander.name}: {formatNumber(commander.catchUp.count)} {commander.catchUp.count === 1 ? 'message' : 'messages'} from
-        while EDJT wasn’t running (oldest {formatRelativeTime(commander.catchUp.oldest)}) wait to be sent or discarded.
+        while EDJT wasn't running (oldest {formatRelativeTime(commander.catchUp.oldest)}) wait to be sent or discarded.
         {waitsForCatchUp && ' Inara and EDSM send nothing newer until then.'}
         {error && <span className="text-danger"> {error}</span>}
       </span>
@@ -207,7 +207,7 @@ function ResumeLink({ commander, commanders, commanderFilter }) {
   const isOnline = commanders.some((candidate) => candidate.id === commander.id && candidate.active_journal_count > 0);
   const isCardShown = commanderFilter === 'all' || commanderFilter === String(commander.id);
   if (isOnline && isCardShown) {
-    return <>the Reporting button on the <a href={commanderCardHref(commander.id)} onClick={(clickEvent) => showCommanderCard(clickEvent, commander.id)}>commander’s card</a></>;
+    return <>the Reporting button on the <a href={commanderCardHref(commander.id)} onClick={(clickEvent) => showCommanderCard(clickEvent, commander.id)}>commander's card</a></>;
   }
   return <><a href={REPORTING_SETTINGS_HREF} onClick={(clickEvent) => scrollToLinkTarget(clickEvent, REPORTING_SETTINGS_HREF, REPORTING_SETTINGS_ELEMENT_ID)}>Reporting settings</a></>;
 }

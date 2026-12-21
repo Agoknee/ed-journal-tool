@@ -129,7 +129,7 @@ function DatabaseSection({ needsPassword, isSecure, recordChat, onSettingsChange
     >
       {/* While EDJT can't be reached, the banner at the top says so; the last figures stay. */}
       {databaseRequest.error && !databaseRequest.error.isUnreachable && <div className="notice notice-error">{databaseRequest.error.message}</div>}
-      {!database && databaseRequest.error?.isUnreachable && <div className="notice">Not loaded yet: EDJT can’t be reached.</div>}
+      {!database && databaseRequest.error?.isUnreachable && <div className="notice">Not loaded yet: EDJT can't be reached.</div>}
       {database && (
         <>
           <StatGrid>
@@ -349,7 +349,7 @@ function UpdatesSection({ checkForUpdates, onChanged }) {
       <div className="settings-form">
         <label className="checkbox-label">
           <input type="checkbox" checked={checkForUpdates} disabled={isSaving} onChange={(changeEvent) => setCheckForUpdates(changeEvent.target.checked)} />
-          Automatically Check For Updates
+          Automatically Check for Updates
         </label>
         {status && (
           <KeyValueList items={[
@@ -407,11 +407,11 @@ function ChatRecordingSetting({ recordChat, onChanged }) {
           disabled={isSaving || isConfirmingOff}
           onChange={(changeEvent) => (changeEvent.target.checked ? setRecordChat(true) : setIsConfirmingOff(true))}
         />
-        Record chat messages
+        Record Chat Messages
       </label>
       <p className="muted small">
         Messages from other players and NPCs, and those you sent, for the Chat page. After long combat sessions, NPC chatter can be most of
-        the database; with this off, chat isn’t kept.
+        the database; with this off, chat isn't kept.
       </p>
       {isConfirmingOff && (
         <div className="notice notice-warning">
@@ -482,7 +482,7 @@ function PasswordSection({ hasPassword, isLocal, isSecure, onChanged }) {
   }
 
   function removePassword() {
-    if (!window.confirm('Remove the password? Other devices won’t be able to use EDJT until one is set again.')) return;
+    if (!window.confirm('Remove the password? Other devices won\'t be able to use EDJT until one is set again.')) return;
     run(
       () => fetchJson('/api/settings/password', { method: 'DELETE', body: needsCurrent ? { currentPassword } : {} }),
       'Password removed. Other devices can no longer use EDJT.',
@@ -502,7 +502,7 @@ function PasswordSection({ hasPassword, isLocal, isSecure, onChanged }) {
         <>
           {/* Outside the narrow form, so it spans the section like other sections' notices. */}
           <p className="notice notice-warning">
-            Your connection to EDJT isn’t encrypted. The password can only be changed on the computer running EDJT or over HTTPS.
+            Your connection to EDJT isn't encrypted. The password can only be changed on the computer running EDJT or over HTTPS.
           </p>
           <div className="settings-actions">
             <button type="button" onClick={logOut}>Log Out</button>

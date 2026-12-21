@@ -138,9 +138,9 @@ function OverviewCards({ combined, commanders }) {
       <StatGroupCard
         label="Credits"
         value={formatCredits(combined.credits)}
-        title="Each commander’s last known balance, added up"
+        title="Each commander's last known balance, added up"
         rows={[
-          { label: 'Total wealth', value: combined.currentWealth ? formatCredits(combined.currentWealth) : null, title: 'Credits and assets, per the game’s own statistics' },
+          { label: 'Total wealth', value: combined.currentWealth ? formatCredits(combined.currentWealth) : null, title: 'Credits and assets, per the game\'s own statistics' },
         ]}
       />
       <StatGroupCard
@@ -209,7 +209,7 @@ function CommanderCard({ profile, location, onShowShip, onShowCredits }) {
         {
           label: 'Ship',
           value: (
-            <button type="button" className="link-button link-button-plain" onClick={onShowShip} title="Show this ship’s loadout">
+            <button type="button" className="link-button link-button-plain" onClick={onShowShip} title="Show this ship's loadout">
               {formatShipName(currentShip?.shipTypeName, currentShip?.name)}
             </button>
           ),
@@ -217,7 +217,7 @@ function CommanderCard({ profile, location, onShowShip, onShowCredits }) {
         {
           label: 'Credits',
           value: (
-            <button type="button" className="link-button link-button-plain" onClick={onShowCredits} title="Show this commander’s credits">
+            <button type="button" className="link-button link-button-plain" onClick={onShowCredits} title="Show this commander's credits">
               {formatCredits(summary.credits)}
             </button>
           ),

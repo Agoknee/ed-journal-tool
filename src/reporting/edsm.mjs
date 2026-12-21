@@ -210,7 +210,7 @@ export async function sendEdsmMessages({ messages, commander, credentials, endpo
   for (const message of messages) {
     hasVersionChanged ||= Boolean(first) && (message.message.gameVersion !== first.message.gameVersion || message.message.gameBuild !== first.message.gameBuild);
     if (hasVersionChanged) results.push({ id: message.id, outcome: 'later' });
-    else if (discarded.has(message.event)) results.push({ id: message.id, outcome: 'skipped', reason: 'on EDSM’s discard list' });
+    else if (discarded.has(message.event)) results.push({ id: message.id, outcome: 'skipped', reason: 'on EDSM\'s discard list' });
     else batch.push(message);
   }
   if (batch.length === 0) return { results };

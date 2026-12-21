@@ -19,7 +19,7 @@ EDJT only ever *reads* your journal files. It never changes them.
 - [Combat](#combat)
 - [Mining](#mining): the live mining panel, sessions, cores and the core cycle, and commodities
 - [Chat](#chat)
-- [Settings](#settings): password, updates, reporting to EDDN, Inara, and EDSM, AFK Monitor, database, SQL, and stat modules
+- [Settings](#settings): password, updates, reporting to EDDN, Inara, and EDSM, Frontier API, AFK Monitor, database, SQL, and stat modules
 - [Journals](#journals)
 - [Using EDJT from Your Phone or Another Computer](#using-edjt-from-your-phone-or-another-computer)
 - [Where Your Data Is Kept](#where-your-data-is-kept)
@@ -239,6 +239,8 @@ Banners across the top of the page tell you when something is happening or needs
 | **Reporting for CMDR … : messages from while EDJT wasn't running wait to be sent or discarded** | Journal entries were written while EDJT wasn't running, and you choose whether to **Send** or **Discard** them. See [Reporting](#reporting). |
 | **Reporting for CMDR … is paused** | Some or all reporting is paused for a commander, with a link to where you can resume it. |
 | **Reporting to … has stopped** | A reporting service has stopped for a commander, usually because it refused the API key, with the reason. |
+| **CMDR …'s Frontier API login has expired** | A commander's [Frontier API](#frontier-api) login has ended, with a link to log in again. Hover over the link to see why it ended. |
+| **CMDR …'s Frontier login ends in 2 days** | A commander's Frontier API login ends within 3 days, with a link to log in again before it does. **Dismiss** hides it until the next login. |
 
 ### Tables
 
@@ -1237,7 +1239,7 @@ The filter bar searches messages and sender names, chooses the period, and choos
 
 ### Password
 
-Other devices (a phone, or another computer) need this password to use the dashboard. On the computer running EDJT, it's never asked. **Until you set a password, other devices can't use EDJT at all.** The badge at the top right of the section says whether one is set.
+Other devices (a phone, or another computer) need this password to use the dashboard. On the computer running EDJT, it's never asked. **Until you set a password, other devices can't use EDJT at all.** The badge at the top right of the section says **Password Set** or **Password Not Set**.
 
 - **Set Password** or **Change Password:** the password needs at least 8 characters. Changing it logs every other device out.
 - **Remove Password:** turns off access from other devices again (after asking).
@@ -1247,7 +1249,7 @@ The password can only be set, changed, or removed on the computer running EDJT, 
 
 ### Updates
 
-EDJT checks GitHub once an hour for a new release. When there's one, a banner appears at the top of every page, and this section shows a **Download** button and an **Update available** badge. The section lists:
+EDJT checks GitHub once an hour for a new release. When there's one, a banner appears at the top of every page, and this section shows a **Download** button and an **Update Available** badge. The section lists:
 
 - **This Version:** the version you're running
 - **Latest Release:** the newest release on GitHub, and whether you're up to date
@@ -1255,7 +1257,7 @@ EDJT checks GitHub once an hour for a new release. When there's one, a banner ap
 
 **Check Now** asks GitHub straight away, instead of waiting for the next hourly check. If GitHub can't be reached, it says why. EDJT never downloads or installs anything itself; see [Getting Started](#getting-started) for how to update.
 
-Untick **Automatically check for updates** to stop the hourly checks. **Check Now** still works then, since you've asked for it. Nothing is sent to GitHub besides the request itself.
+Untick **Automatically Check For Updates** to stop the hourly checks. **Check Now** still works then, since you've asked for it. Nothing is sent to GitHub besides the request itself.
 
 ![Settings](images/settings.png)
 
@@ -1288,12 +1290,50 @@ How sending works:
 
 The main [README](../../README.md#how-it-works) lists exactly what's sent to each service.
 
+### Frontier API
+
+Frontier's Companion API (CAPI) has information the journal doesn't, such as exactly what's in a fleet carrier's cargo hold. EDJT can log in to it for each commander. It's off until you log in. For now, nothing else on the dashboard uses it: the **API Explorer** at the bottom of the section shows what it gives.
+
+The table has a row for each commander:
+
+- **Status:**
+  - **Not Logged In**
+  - **Logged In:** not yet checked with Frontier since EDJT started.
+  - **Connected:** with what EDJT last asked and when.
+  - **Off:** logged in, but polling is turned off.
+  - **Login Needed:** the login has ended. The reason is shown underneath.
+  - **Frontier API Not Answering** or **Frontier API Under Maintenance**
+- **Login:** the kind of account (Frontier, Steam, Epic, Xbox, or PlayStation), and when the login expires.
+- **Polling:** whether EDJT uses Frontier's API for the commander. Logging in turns it on.
+- **Log In**, **Log In Again** (once the login has ended, or within 3 days of it ending), and **Log Out**.
+
+To log in:
+
+1. Click **Log In**. Frontier's login page opens in a new tab.
+2. Log in with that commander's Frontier account, and approve ED Journal Tool.
+3. On the computer running EDJT, Frontier sends the tab back to EDJT, and the login finishes by itself. You can close that tab.
+4. From another device (over HTTPS), the tab ends on a page that doesn't load, at an address starting with `http://localhost:4267/frontier/callback`. Copy that whole address from the address bar, paste it into **Address After Approving**, and click **Finish Login**.
+
+Finish logging in within 10 minutes. A login only counts for the commander whose account it is. EDJT checks it against the Frontier ID in the commander's journals, so a commander whose journals don't have one says **No Frontier ID in the journals** instead of offering **Log In**.
+
+Frontier ends a login after 25 days, or when you log in with EDJT somewhere else (on another computer, say). A banner reminds you 3 days before it ends, and another says when it has expired (see [Banners](#banners)). **Log Out** makes EDJT forget the login. Frontier still lists ED Journal Tool as approved for your account until you remove it on Frontier's site.
+
+EDJT keeps only your Frontier account number and the kind of account, never your name or email address. The login itself is stored encrypted, like the reporting services' API keys.
+
+Logging in, logging out, and turning polling on only work on the computer running EDJT, or over HTTPS. Turning polling off and the API Explorer work from any device.
+
+**API Explorer** (click it to expand it) sends a request to Frontier's API and shows exactly what comes back, headers included:
+
+- Pick a commander and an endpoint: `/profile`, `/market`, `/shipyard`, `/fleetcarrier`, `/squadron`, `/communitygoals`, or `/journal`. For `/journal`, pick a **Day**, or leave it empty for today.
+- Each endpoint can be asked once a minute for each commander, as Frontier asks. The button counts down until it can be asked again.
+- The responses (the last 30 for each commander) are listed below, until EDJT restarts. Click one to show it. **Copy Body** copies what came back.
+
 ### AFK Monitor
 
 Sets up the button on the [live combat panel](#starting-afk-monitor) that starts [Pab's AFK Monitor](https://github.com/PsiPab/ED-AFK-Monitor) for a commander's journal. AFK Monitor itself is a separate download (its standalone EXE, or its Python version).
 
-- **Run in:** the folder AFK Monitor is in. **Browse…** opens a picker for the folders on the computer running EDJT, or type or paste the path.
-- **Command:** the program, such as `afk_monitor.exe` (or `py afk_monitor.py` for the Python version), and any options of your own after it, such as `-p` and a profile name. **Browse…** picks the program, and fills in **Run in** too if it's empty. Leave out `-j`, `-s`, and `-f`: EDJT adds the journal itself (`-j` with its folder and `-s` with the file). Clear the command to stop offering AFK Monitor.
+- **Run In:** the folder AFK Monitor is in. **Browse…** opens a picker for the folders on the computer running EDJT, or type or paste the path.
+- **Command:** the program, such as `afk_monitor.exe` (or `py afk_monitor.py` for the Python version), and any options of your own after it, such as `-p` and a profile name. **Browse…** picks the program, and fills in **Run In** too if it's empty. Leave out `-j`, `-s`, and `-f`: EDJT adds the journal itself (`-j` with its folder and `-s` with the file). Clear the command to stop offering AFK Monitor.
 - **Window Mode** (Windows only): on, AFK Monitor opens in a terminal window of its own on the PC running EDJT, just as if you'd started it, and it keeps running if EDJT stops. Off (the default), it runs hidden, and the combat panel's **Show Console** shows its screen on any device. A hidden monitor stops when EDJT does. Either way, it stops when its [combat panel](#starting-afk-monitor) goes.
 
 This section only works on the computer running EDJT, or over HTTPS, since it names a program for EDJT to run. From another device it also asks for the password. Starting and stopping AFK Monitor from the combat panel works from any device that's logged in.
@@ -1430,6 +1470,8 @@ EDJT serves the dashboard over plain HTTP, so the password and everything else t
 
 - set, change, or remove the password
 - turn reporting services on or off, or enter API keys
+- log in to or out of the [Frontier API](#frontier-api), or turn its polling on
+- set up AFK Monitor
 - reset the database
 
 Use EDJT from other devices only on networks you trust.
@@ -1442,10 +1484,10 @@ To use EDJT over HTTPS, such as from outside your home network, put a reverse pr
 
 - **Database and settings:** `%LOCALAPPDATA%\edjt` on Windows (usually `C:\Users\<you>\AppData\Local\edjt`), or `~/.local/share/edjt` on Linux. This folder holds:
   - `journals.db`: everything read from your journals, plus your notes, BGS adjustments, and hauling projects, and the BGS tick history
-  - `settings.json`: your settings, the password's hash (never the password itself), and your encrypted API keys
+  - `settings.json`: your settings, the password's hash (never the password itself), and your encrypted API keys and Frontier logins
   - on Windows, `edjt.log` (EDJT's log, which the tray icon's **Show Log** opens) and the tray icon's small helper program
   - the rank, Powerplay, and engineer images downloaded from Inara
-- **The key for your API keys,** on Linux: `~/.config/edjt/secret.key`, readable only by you. On Windows, API keys are encrypted with Windows' own protected storage, which only your Windows account on that computer can decrypt. If you copy your data folder to another computer, everything works as before, except that you have to enter your API keys again.
+- **The key for your API keys,** on Linux: `~/.config/edjt/secret.key`, readable only by you. On Windows, API keys are encrypted with Windows' own protected storage, which only your Windows account on that computer can decrypt. The same goes for Frontier logins. If you copy your data folder to another computer, everything works as before, except that you have to enter your API keys and log in to Frontier again.
 - **Your journals** are only ever read, never changed. Once EDJT has read them, they can be deleted.
 
 To move or back up your data, quit EDJT and copy the data folder. To start completely afresh, quit EDJT and delete the folder.
@@ -1459,6 +1501,7 @@ Nothing about you or your journals is sent anywhere, except to the reporting ser
 - **The BGS tick tracker** ([tick.infomancer.uk](http://tick.infomancer.uk/)), every 5 minutes
 - **Inara,** to download the rank, Powerplay, and engineer pictures, the first time EDJT runs and whenever some are missing
 - **EDDN, Inara, and EDSM,** only for the commanders and services you've turned on (EDSM's list of events it doesn't want is also checked every 2 hours)
+- **Frontier's login server and Companion API,** only for commanders you've logged in: to check each login when EDJT starts, to keep it going, and for what you ask in the API Explorer
 
 Websites you open from the dashboard (such as Spansh, EDSY, Coriolis, and the Wanderer's Toolbox) are opened by your browser, not by EDJT.
 

@@ -96,7 +96,7 @@ function AfkMonitorForm({ settings, canShowWindow, needsPassword, savedMessage, 
         <label>
           <span>Run In</span>
           <span className="afk-monitor-path">
-            <input type="text" spellCheck={false} placeholder="The directory where the command should be run." value={runIn} onChange={(changeEvent) => setRunIn(changeEvent.target.value)} />
+            <input type="text" spellCheck={false} placeholder="The folder where the command should be run." value={runIn} onChange={(changeEvent) => setRunIn(changeEvent.target.value)} />
             <button type="button" onClick={() => setPicker('folder')}>Browse…</button>
           </span>
           {errors.runIn && <span className="text-danger small">{errors.runIn}</span>}

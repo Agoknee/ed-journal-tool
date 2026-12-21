@@ -36,7 +36,7 @@ export default function HaulingPage({ commanderFilter, commanders }) {
       <Section
         id="hauling-current"
         title="Current Projects"
-        description="Hauling going on now: found by EDJT when loads keep going to or from one place (a construction site, a carrier, a station), or a project of your own. A found project stays here until two days after its last trip (a community goal until it ends), or until it’s complete or you mark it finished."
+        description="Hauling going on now: found by EDJT when loads keep going to or from one place (a construction site, a carrier, a station), or a project of your own. A found project stays here until two days after its last trip (a community goal until it ends), or until it's complete or you mark it finished."
         actions={<button type="button" className="button-primary" onClick={() => setDialog({ project: null })}>New Project</button>}
       >
         <LoadingState requestState={projectsRequest}>
@@ -102,7 +102,7 @@ export default function HaulingPage({ commanderFilter, commanders }) {
                   <div id="hauling-selected" className="hauling-selected">
                     {selected
                       ? <ProjectCard project={selected} showCommander={showCommander} onEdit={openDialog} onShowProject={showProject} />
-                      : <div className="notice">That project isn’t listed{commanderFilter === 'all' ? '' : ' for this commander'}{showHidden ? '' : ', or it’s hidden'}.</div>}
+                      : <div className="notice">That project isn't listed{commanderFilter === 'all' ? '' : ' for this commander'}{showHidden ? '' : ', or it\'s hidden'}.</div>}
                   </div>
                 )}
               </>

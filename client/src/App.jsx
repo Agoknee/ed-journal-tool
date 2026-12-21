@@ -344,7 +344,7 @@ function useConnectionState(activeJournalCount) {
   if (isConnected || !disconnectedAt) return { statusTone: 'warning', statusText: 'Connecting…' };
   // Changes along with the banner: until then, it's most likely a restart.
   if (!isUnreachable) return { statusTone: 'warning', statusText: 'Reconnecting…' };
-  return { statusTone: 'danger', statusText: 'Can’t Reach EDJT' };
+  return { statusTone: 'danger', statusText: 'Can\'t Reach EDJT' };
 }
 
 /**
@@ -361,11 +361,11 @@ function ConnectionBanner() {
   const isLocal = statusRequest.data?.isLocal;
   return (
     <div className="notice notice-error connection-banner" role="status">
-      <strong>Can’t reach EDJT</strong> (since {since}).{' '}
+      <strong>Can't reach EDJT</strong> (since {since}).{' '}
       {isLocal === false
         ? 'Check that ED Journal Tool is running on its computer, and that this device is on the same network. '
         : 'Check that ED Journal Tool is running. '}
-      What’s shown is from before then and may be out of date. It catches up by itself as soon as EDJT is back.
+      What's shown is from before then and may be out of date. It catches up by itself as soon as EDJT is back.
     </div>
   );
 }

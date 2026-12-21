@@ -133,7 +133,7 @@ test('frontier: logging in keeps the refresh token encrypted and none of the acc
 test('frontier: a login with another account, a cancelled one, and an unknown or reused one aren’t kept', async () => {
   const setup = await createFrontierFixture();
   try {
-    await assert.rejects(logIn(setup, { customerId: '999' }), /That Frontier account is another commander’s, not CMDR TESTER’s/);
+    await assert.rejects(logIn(setup, { customerId: '999' }), /That Frontier account is another commander's, not CMDR TESTER's/);
     assert.equal(setup.summary().status, 'logged-out');
 
     await assert.rejects(logIn(setup, { decision: 'cancel' }), /cancelled at Frontier/);
@@ -141,14 +141,14 @@ test('frontier: a login with another account, a cancelled one, and an unknown or
     const { authorizeUrl } = setup.frontierApi.startLogin(setup.commanderId());
     const address = await approveInBrowser(authorizeUrl);
     await setup.frontierApi.completeLogin(readCallbackParameters(address));
-    await assert.rejects(setup.frontierApi.completeLogin(readCallbackParameters(address)), /isn’t one EDJT is waiting for/, 'a code works once');
-    await assert.rejects(setup.frontierApi.completeLogin({ code: 'x', state: 'made-up' }), /isn’t one EDJT is waiting for/);
+    await assert.rejects(setup.frontierApi.completeLogin(readCallbackParameters(address)), /isn't one EDJT is waiting for/, 'a code works once');
+    await assert.rejects(setup.frontierApi.completeLogin({ code: 'x', state: 'made-up' }), /isn't one EDJT is waiting for/);
 
     // Logins not finished in 10 minutes are dropped.
     const { authorizeUrl: lateUrl } = setup.frontierApi.startLogin(setup.commanderId());
     const lateAddress = await approveInBrowser(lateUrl);
     setup.clock.now += 11 * 60 * 1000;
-    await assert.rejects(setup.frontierApi.completeLogin(readCallbackParameters(lateAddress)), /isn’t one EDJT is waiting for/);
+    await assert.rejects(setup.frontierApi.completeLogin(readCallbackParameters(lateAddress)), /isn't one EDJT is waiting for/);
   } finally {
     await setup.close();
   }
@@ -171,7 +171,7 @@ test('frontier: queries refresh the access token, are kept, and can’t come mor
     assert.match(request.headers['user-agent'], /^EDCD-EDJournalTool-[.0-9]+$/);
 
     await assert.rejects(setup.frontierApi.query(setup.commanderId(), '/profile'), (error) => error.code === 'cooldown' && error.retryAfterSeconds === 60);
-    await assert.rejects(setup.frontierApi.query(setup.commanderId(), '/visitedstars'), /isn’t one of the endpoints/);
+    await assert.rejects(setup.frontierApi.query(setup.commanderId(), '/visitedstars'), /isn't one of the endpoints/);
 
     // The access token stops working: a new one is fetched (and a new refresh token kept).
     const refreshTokenBefore = await setup.frontierApi.frontierSettings.getRefreshToken('F1234567');
@@ -215,7 +215,7 @@ test('frontier: an ended login asks for a new one; maintenance is a problem, not
     await assert.rejects(setup.frontierApi.query(setup.commanderId(), '/shipyard'), (error) => error.kind === 'login-needed');
     const summary = setup.summary();
     assert.equal(summary.status, 'login-needed');
-    assert.match(summary.loginNeeded.reason, /Frontier ended this login/);
+    assert.match(summary.loginNeeded.reason, /Frontier API token expired/);
     setup.clock.now += 61 * 1000;
     await assert.rejects(setup.frontierApi.query(setup.commanderId(), '/shipyard'), (error) => error.kind === 'login-needed');
     assert.equal(setup.mockServers.requests.filter((record) => record.url.endsWith('/token')).length, 2, 'no refresh tried once the login is known to be over');
@@ -282,7 +282,7 @@ test('frontier: logging in and turning it on need a secure connection; the callb
     assert.equal(callback.headers.get('location'), `/?frontier=logged-in&commander=${setup.commanderId()}#/settings/frontier`);
 
     const failed = await fetch(`${base}/frontier/callback?code=x&state=unknown`, { redirect: 'manual' });
-    assert.match(new URL(failed.headers.get('location'), base).searchParams.get('message'), /isn’t one EDJT is waiting for/);
+    assert.match(new URL(failed.headers.get('location'), base).searchParams.get('message'), /isn't one EDJT is waiting for/);
     requestOrigin.isLocal = false;
     const remote = await fetch(`${base}/frontier/callback?code=x&state=y`, { redirect: 'manual' });
     assert.match(new URL(remote.headers.get('location'), base).searchParams.get('message'), /Paste the address/);
