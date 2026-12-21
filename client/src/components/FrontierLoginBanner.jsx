@@ -21,7 +21,7 @@ export function FrontierLoginBanner() {
     if (commander.status === 'login-needed') {
       notices.push(
         <div key={`ended-${commander.id}`} className="notice notice-warning" role="status">
-          CMDR {commander.name}’s Frontier login has ended, so EDJT has stopped asking Frontier’s API for them.{' '}
+          CMDR {commander.name}’s Frontier API login has expired.{' '}
           <a href={FRONTIER_SETTINGS_HREF} title={commander.loginNeeded?.reason}>Log in again</a>
         </div>,
       );
