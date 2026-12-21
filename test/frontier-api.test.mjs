@@ -3,11 +3,11 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import vm from 'node:vm';
 import express from 'express';
 import { EventHub } from '../src/events/event-hub.mjs';
-import { parseCommandLineOptions, parseFrontierCallbackHost } from '../src/cli.mjs';
 import { FrontierApi, normalizeQueryPath, readCallbackParameters } from '../src/frontier/frontier-api.mjs';
-import { mockFrontierEndpoints } from '../src/frontier/frontier-endpoints.mjs';
+import { FRONTIER_REDIRECT_URI, frontierEndpoints, mockFrontierEndpoints } from '../src/frontier/frontier-endpoints.mjs';
 import { FrontierSettings, withoutFrontierLogins } from '../src/frontier/frontier-settings.mjs';
 import { startMockReportingServers } from '../src/reporting/mock-servers.mjs';
 import { createFrontierCallback, createFrontierRoutes } from '../src/server/routes/frontier-routes.mjs';
@@ -17,9 +17,10 @@ import { createFixture, sessionStart } from './helpers/journal-fixture.mjs';
 
 // Nothing here reaches Frontier: the stand-in (frontier/mock-frontier.mjs) answers everything.
 
-const REDIRECT_URI = 'http://localhost:4269/frontier/callback';
+// Where a login started on this computer comes back to (frontier-endpoints.mjs frontierReturnAddress).
+const RETURN_ADDRESS = 'http://localhost:4269/frontier/callback';
 
-async function createFrontierFixture({ proxyCallbackHost = null } = {}) {
+async function createFrontierFixture() {
   const fixture = await createFixture();
   fixture.writeJournal(sessionStart({ commander: 'TESTER', fid: 'F1234567' }));
   await fixture.build();
@@ -34,8 +35,6 @@ async function createFrontierFixture({ proxyCallbackHost = null } = {}) {
     database: fixture.database,
     frontierSettings: new FrontierSettings({ settings: settingsStore, secrets }),
     endpoints,
-    redirectUri: REDIRECT_URI,
-    proxyCallbackHost,
     eventHub: new EventHub(),
     // The real clock moves on too, so a later query isn't refused for coming too soon.
     now: () => clock.now,
@@ -91,7 +90,7 @@ async function approveInBrowser(authorizeUrl, { customerId = '1234567', platform
 }
 
 async function logIn(setup, options) {
-  const { authorizeUrl } = setup.frontierApi.startLogin(setup.commanderId());
+  const { authorizeUrl } = setup.frontierApi.startLogin(setup.commanderId(), { returnAddress: RETURN_ADDRESS });
   return setup.frontierApi.completeLogin(readCallbackParameters(await approveInBrowser(authorizeUrl, options)));
 }
 
@@ -100,11 +99,13 @@ test('frontier: logging in keeps the refresh token encrypted and none of the acc
   try {
     assert.equal(setup.summary().status, 'logged-out');
     assert.equal(setup.summary().canLogIn, true);
-    const { authorizeUrl } = setup.frontierApi.startLogin(setup.commanderId());
+    const { authorizeUrl } = setup.frontierApi.startLogin(setup.commanderId(), { returnAddress: RETURN_ADDRESS });
     const query = new URL(authorizeUrl).searchParams;
     assert.equal(query.get('scope'), 'auth capi');
     assert.equal(query.get('code_challenge_method'), 'S256');
-    assert.equal(query.get('redirect_uri'), REDIRECT_URI);
+    // To the forwarding page, with where it's to send the browser on at the end of the state.
+    assert.equal(query.get('redirect_uri'), setup.endpoints.redirectUri);
+    assert.equal(Buffer.from(query.get('state').split('.')[1], 'base64url').toString(), RETURN_ADDRESS);
     assert.equal(query.has('audience'), false, 'every way to log in is offered');
     assert.equal(setup.summary().isLoggingIn, true);
 
@@ -138,14 +139,14 @@ test('frontier: a login with another account, a cancelled one, and an unknown or
 
     await assert.rejects(logIn(setup, { decision: 'cancel' }), /cancelled at Frontier/);
 
-    const { authorizeUrl } = setup.frontierApi.startLogin(setup.commanderId());
+    const { authorizeUrl } = setup.frontierApi.startLogin(setup.commanderId(), { returnAddress: RETURN_ADDRESS });
     const address = await approveInBrowser(authorizeUrl);
     await setup.frontierApi.completeLogin(readCallbackParameters(address));
     await assert.rejects(setup.frontierApi.completeLogin(readCallbackParameters(address)), /isn't one EDJT is waiting for/, 'a code works once');
     await assert.rejects(setup.frontierApi.completeLogin({ code: 'x', state: 'made-up' }), /isn't one EDJT is waiting for/);
 
     // Logins not finished in 10 minutes are dropped.
-    const { authorizeUrl: lateUrl } = setup.frontierApi.startLogin(setup.commanderId());
+    const { authorizeUrl: lateUrl } = setup.frontierApi.startLogin(setup.commanderId(), { returnAddress: RETURN_ADDRESS });
     const lateAddress = await approveInBrowser(lateUrl);
     setup.clock.now += 11 * 60 * 1000;
     await assert.rejects(setup.frontierApi.completeLogin(readCallbackParameters(lateAddress)), /isn't one EDJT is waiting for/);
@@ -255,10 +256,11 @@ test('frontier: logging in and turning it on need a secure connection; the callb
     assert.equal((await call('PUT', commanderPath, { enabled: true })).status, 403);
     assert.equal((await call('PUT', commanderPath, { enabled: false })).status, 200, 'off works anywhere');
 
-    // Another device over HTTPS: the browser can't come back to this computer, so the address is pasted.
-    const https = { 'X-Forwarded-Proto': 'https' };
+    // Another device over HTTPS through the proxy: it comes back to the proxy's address, or is pasted.
+    const https = { 'X-Forwarded-Proto': 'https', 'X-Forwarded-Host': 'edjt.example.com' };
     const started = await call('POST', `${commanderPath}/login`, undefined, https);
     assert.equal(started.status, 200);
+    assert.equal(started.body.returnAddress, 'https://edjt.example.com/frontier/callback');
     const address = await approveInBrowser(started.body.authorizeUrl);
     assert.equal((await call('POST', '/login/complete', { address })).status, 403, 'pasting needs a secure connection too');
     const completed = await call('POST', '/login/complete', { address }, https);
@@ -273,9 +275,17 @@ test('frontier: logging in and turning it on need a secure connection; the callb
     assert.equal(tooSoon.body.retryAfterSeconds, 60);
     assert.equal((await call('GET', `${commanderPath}/responses`)).body.responses.length, 1);
 
-    // On this computer, Frontier sends the browser straight back to EDJT.
+    // Through the proxy, the forwarding page passes it on to the proxy's /frontier/callback.
+    const proxied = await call('POST', `${commanderPath}/login`, undefined, https);
+    const proxiedAddress = new URL(await approveInBrowser(proxied.body.authorizeUrl));
+    const proxiedCallback = await fetch(`${base}/frontier/callback${proxiedAddress.search}`, { headers: https, redirect: 'manual' });
+    assert.equal(proxiedCallback.headers.get('location'), `/?frontier=logged-in&commander=${setup.commanderId()}#/settings/frontier`);
+
+    // On this computer, the forwarding page sends the browser back to localhost (whatever address
+    // the dashboard was opened at), on EDJT's own port.
     requestOrigin.isLocal = true;
     const local = await call('POST', `${commanderPath}/login`);
+    assert.equal(local.body.returnAddress, `http://localhost:${server.address().port}/frontier/callback`);
     const callbackAddress = new URL(await approveInBrowser(local.body.authorizeUrl));
     const callback = await fetch(`${base}/frontier/callback${callbackAddress.search}`, { redirect: 'manual' });
     assert.equal(callback.status, 303);
@@ -285,7 +295,7 @@ test('frontier: logging in and turning it on need a secure connection; the callb
     assert.match(new URL(failed.headers.get('location'), base).searchParams.get('message'), /isn't one EDJT is waiting for/);
     requestOrigin.isLocal = false;
     const remote = await fetch(`${base}/frontier/callback?code=x&state=y`, { redirect: 'manual' });
-    assert.match(new URL(remote.headers.get('location'), base).searchParams.get('message'), /Paste the address/);
+    assert.match(new URL(remote.headers.get('location'), base).searchParams.get('message'), /isn't encrypted/);
 
     assert.equal(JSON.stringify((await call('GET', '')).body).includes('mock-'), false, 'no tokens in the summary');
   } finally {
@@ -318,45 +328,65 @@ test('frontier: query paths and pasted addresses are read strictly', () => {
   assert.equal(readCallbackParameters('http://localhost:4267/frontier/callback?error=access_denied&state=s').error, 'access_denied');
 });
 
-test('frontier: with --frontier-callback-host, a login started through that HTTPS host comes back through it', async () => {
-  const setup = await createFrontierFixture({ proxyCallbackHost: 'edjt.example.com' });
-  let server;
-  try {
-    const app = express();
-    app.set('trust proxy', ['loopback']);
-    app.use(express.json());
-    // Every request here comes through the proxy, so none is local.
-    app.use('/api/frontier', createFrontierRoutes({ frontierApi: setup.frontierApi, isLocal: () => false }));
-    app.get('/frontier/callback', createFrontierCallback({ frontierApi: setup.frontierApi, isLocal: () => false }));
-    await new Promise((resolve) => { server = app.listen(0, '127.0.0.1', resolve); });
-    const base = `http://127.0.0.1:${server.address().port}`;
-    const throughProxy = (host) => ({ 'Content-Type': 'application/json', 'X-Forwarded-Proto': 'https', 'X-Forwarded-Host': host });
-    const startLogin = async (host) => (await fetch(`${base}/api/frontier/commanders/${setup.commanderId()}/login`, { method: 'POST', headers: throughProxy(host) })).json();
+/**
+ * Runs the forwarding page's script (pages/frontier-callback.html, as published on GitHub Pages)
+ * for a query, with stand-ins for the browser's location and document. Returns what it did: where
+ * it went, or which part of the page it showed and the confirm link's address.
+ */
+function runForwardingPage(query) {
+  const html = readFileSync(new URL('../pages/frontier-callback.html', import.meta.url), 'utf8');
+  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const elements = new Map();
+  const document = { getElementById: (id) => elements.get(id) ?? elements.set(id, { id, hidden: true, textContent: '', href: '' }).get(id) };
+  const result = { replacedWith: null };
+  const location = { search: `?${new URLSearchParams(query)}`, replace: (address) => { result.replacedWith = address; } };
+  vm.runInNewContext(script, { document, location, URL, URLSearchParams, atob });
+  result.shown = ['forwarding', 'confirming', 'unknown'].find((id) => elements.get(id)?.hidden === false) ?? null;
+  result.confirmHref = elements.get('confirming-link')?.href || null;
+  return result;
+}
 
-    // Through another host (or HTTPS elsewhere): back to this computer's localhost, as usual.
-    assert.equal((await startLogin('other.example.com')).redirectUri, REDIRECT_URI);
-    const started = await startLogin('edjt.example.com');
-    assert.equal(started.redirectUri, 'https://edjt.example.com/frontier/callback');
-    assert.equal(new URL(started.authorizeUrl).searchParams.get('redirect_uri'), 'https://edjt.example.com/frontier/callback');
+const stateFor = (address) => `secret.${Buffer.from(address).toString('base64url')}`;
 
-    const address = new URL(await approveInBrowser(started.authorizeUrl));
-    assert.equal(address.origin, 'https://edjt.example.com');
-    const wrongHost = await fetch(`${base}/frontier/callback${address.search}`, { headers: throughProxy('other.example.com'), redirect: 'manual' });
-    assert.match(new URL(wrongHost.headers.get('location'), base).searchParams.get('message'), /Paste the address/);
-    const callback = await fetch(`${base}/frontier/callback${address.search}`, { headers: throughProxy('edjt.example.com'), redirect: 'manual' });
-    assert.equal(callback.headers.get('location'), `/?frontier=logged-in&commander=${setup.commanderId()}#/settings/frontier`);
-    assert.equal(setup.summary().status, 'connected');
-  } finally {
-    if (server) await new Promise((resolve) => server.close(resolve));
-    await setup.close();
+test('frontier: the forwarding page sends logins on to this computer, asks before an HTTPS address, and refuses others', () => {
+  // This computer: straight there, with everything Frontier sent.
+  const local = runForwardingPage({ code: 'abc', state: stateFor('http://localhost:4267/frontier/callback') });
+  assert.equal(local.shown, 'forwarding');
+  const forwarded = new URL(local.replacedWith);
+  assert.equal(`${forwarded.origin}${forwarded.pathname}`, 'http://localhost:4267/frontier/callback');
+  assert.deepEqual(readCallbackParameters(local.replacedWith), { code: 'abc', state: stateFor('http://localhost:4267/frontier/callback'), error: null, errorDescription: null });
+  assert.equal(runForwardingPage({ error: 'access_denied', state: stateFor('http://127.0.0.1:4269/frontier/callback') }).shown, 'forwarding', 'a cancel goes back too');
+
+  // EDJT through an HTTPS proxy: only once the player says it's theirs.
+  const proxied = runForwardingPage({ code: 'abc', state: stateFor('https://edjt.example.com/frontier/callback') });
+  assert.equal(proxied.shown, 'confirming');
+  assert.equal(proxied.replacedWith, null);
+  assert.match(proxied.confirmHref, /^https:\/\/edjt\.example\.com\/frontier\/callback\?code=abc&state=/);
+
+  // Anything else, or no address at all: not sent anywhere; the address can be pasted instead.
+  for (const state of [
+    stateFor('http://192.168.1.20:4267/frontier/callback'),
+    stateFor('https://evil.example.com/steal'),
+    stateFor('https://user:pass@edjt.example.com/frontier/callback'),
+    stateFor('javascript:alert(1)//frontier/callback'),
+    'secret.not base64!',
+    'no-address',
+  ]) {
+    const refused = runForwardingPage({ code: 'abc', state });
+    assert.deepEqual([refused.shown, refused.replacedWith, refused.confirmHref], ['unknown', null, null], state);
   }
+  assert.equal(runForwardingPage({ code: 'abc' }).shown, 'unknown');
 });
 
-test('frontier: --frontier-callback-host takes a bare host name', () => {
-  assert.equal(parseFrontierCallbackHost('EDJT.Example.com'), 'edjt.example.com');
-  for (const value of ['https://edjt.example.com', 'edjt.example.com/frontier', 'edjt.example.com:443', '']) {
-    assert.throws(() => parseFrontierCallbackHost(value), /--frontier-callback-host/, value);
+test('frontier: the stand-in serves the forwarding page as its redirect address', async () => {
+  const setup = await createFrontierFixture();
+  try {
+    const page = await fetch(setup.endpoints.redirectUri);
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /function readForwarding/);
+    assert.equal(frontierEndpoints({ useMocks: false }).redirectUri, FRONTIER_REDIRECT_URI);
+    assert.match(FRONTIER_REDIRECT_URI, /^https:\/\//, 'Frontier only accepts HTTPS');
+  } finally {
+    await setup.close();
   }
-  const argv = (...options) => ['node', 'edjt', ...options];
-  assert.equal(parseCommandLineOptions(argv('--trust-proxy', 'loopback', '--frontier-callback-host', 'edjt.example.com')).frontierCallbackHost, 'edjt.example.com');
 });

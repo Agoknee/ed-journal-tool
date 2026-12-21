@@ -1311,8 +1311,8 @@ To log in:
 
 1. Click **Log In**. Frontier's login page opens in a new tab.
 2. Log in with that commander's Frontier account, and approve ED Journal Tool.
-3. On the computer running EDJT, Frontier sends the tab back to EDJT, and the login finishes by itself. You can close that tab.
-4. From another device (over HTTPS), the tab ends on a page that doesn't load, at an address starting with `http://localhost:4267/frontier/callback`. Copy that whole address from the address bar, paste it into **Address After Approving**, and click **Finish Login**.
+3. Frontier sends the tab to ED Journal Tool's login page on GitHub (`agoknee.github.io`), which passes it straight back to EDJT, and the login finishes by itself. You can close that tab. From another device over HTTPS, the page first asks you to confirm the address it's sending you to is your own EDJT: only continue if it is.
+4. If the tab doesn't come back to EDJT, copy the whole address it ends on from the address bar, paste it into **Address After Approving**, and click **Finish Login**.
 
 Finish logging in within 10 minutes. A login only counts for the commander whose account it is. EDJT checks it against the Frontier ID in the commander's journals, so a commander whose journals don't have one says **No Frontier ID in the journals** instead of offering **Log In**.
 
@@ -1501,7 +1501,7 @@ Nothing about you or your journals is sent anywhere, except to the reporting ser
 - **The BGS tick tracker** ([tick.infomancer.uk](http://tick.infomancer.uk/)), every 5 minutes
 - **Inara,** to download the rank, Powerplay, and engineer pictures, the first time EDJT runs and whenever some are missing
 - **EDDN, Inara, and EDSM,** only for the commanders and services you've turned on (EDSM's list of events it doesn't want is also checked every 2 hours)
-- **Frontier's login server and Companion API,** only for commanders you've logged in: to check each login when EDJT starts, to keep it going, and for what you ask in the API Explorer
+- **Frontier's login server and Companion API,** only for commanders you've logged in: to check each login when EDJT starts, to keep it going, and for what you ask in the API Explorer. Logging in also passes through ED Journal Tool's page on GitHub, in your browser.
 
 Websites you open from the dashboard (such as Spansh, EDSY, Coriolis, and the Wanderer's Toolbox) are opened by your browser, not by EDJT.
 

@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 
 /**
  * A stand-in for Frontier's login server and API, served by the reporting stand-ins' server
@@ -18,6 +19,8 @@ import { createHash, randomBytes } from 'node:crypto';
  *   makes the API answer as if under maintenance (418) or broken (500).
  * - GET  /frontier/companion/<endpoint> (and legacy-companion): made-up answers, 401 without a
  *   working access token.
+ * - GET  /frontier/forwarding/frontier-callback.html: the forwarding page from pages/, the stand-in's
+ *   redirect address, in place of the one on GitHub Pages.
  */
 
 const DEFAULT_ACCESS_SECONDS = 4 * 60 * 60;
@@ -28,6 +31,20 @@ const PLATFORMS = ['frontier', 'steam', 'epic'];
 
 function base64Url(bytes) {
   return Buffer.from(bytes).toString('base64url');
+}
+
+/**
+ * The page on GitHub Pages that Frontier sends logins to, read from the repository so the
+ * development server and the tests go through the very page that's published. Only there when
+ * running from the source.
+ */
+function forwardingPage() {
+  try {
+    const page = readFileSync(new URL('../../pages/frontier-callback.html', import.meta.url), 'utf8');
+    return { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' }, body: page };
+  } catch {
+    return { status: 404, body: 'The forwarding page (pages/frontier-callback.html) is only served when running from the source.' };
+  }
 }
 
 function escapeHtml(text) {
@@ -234,6 +251,7 @@ ${['redirect_uri', 'state', 'code_challenge', 'code_challenge_method', 'client_i
       const pathName = `/${rest.join('/')}`;
       if (area === 'auth-server') return handleAuthServer(record, pathName, url.searchParams);
       if (area === 'companion' || area === 'legacy-companion') return handleCompanion(record, pathName);
+      if (area === 'forwarding' && pathName === '/frontier-callback.html') return forwardingPage();
       return { status: 404, body: 'Not found' };
     },
   };

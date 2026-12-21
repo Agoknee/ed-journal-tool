@@ -22,7 +22,7 @@ import { Reporter } from './reporting/reporter.mjs';
 import { ReportingSettings } from './reporting/reporting-settings.mjs';
 import { SecretStore } from './settings/secret-store.mjs';
 import { FrontierApi } from './frontier/frontier-api.mjs';
-import { frontierEndpoints, frontierRedirectUri } from './frontier/frontier-endpoints.mjs';
+import { frontierEndpoints } from './frontier/frontier-endpoints.mjs';
 import { FrontierSettings } from './frontier/frontier-settings.mjs';
 import { getChatRecording, reloadChatRecording, removeStoredChat, setChatRecording } from './journals/chat-recording.mjs';
 import { JournalIngester } from './journals/journal-ingester.mjs';
@@ -181,8 +181,6 @@ export async function startApp() {
     database,
     frontierSettings: new FrontierSettings({ settings, secrets }),
     endpoints: frontierEndpoints({ useMocks: options.mockReporting }),
-    redirectUri: frontierRedirectUri(options.port),
-    proxyCallbackHost: options.frontierCallbackHost ?? null,
     eventHub,
     killSwitches,
   });

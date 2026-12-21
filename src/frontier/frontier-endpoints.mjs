@@ -28,34 +28,46 @@ export const LIVE_FRONTIER_ENDPOINTS = Object.freeze({
   legacyCompanion: 'https://legacy-companion.orerve.net',
 });
 
-/** The stand-ins' addresses, on the reporting stand-ins' server. */
+/**
+ * Where Frontier sends the browser after logging in: the address registered for EDJT. Frontier
+ * only accepts HTTPS addresses, and EDJT runs on the player's computer, so it's a page on GitHub
+ * Pages (pages/frontier-callback.html) that passes the login on to the EDJT named in its state
+ * (frontier-auth.mjs createLoginSecrets).
+ */
+export const FRONTIER_REDIRECT_URI = 'https://agoknee.github.io/ed-journal-tool/frontier-callback.html';
+
+/**
+ * The stand-ins' addresses, on the reporting stand-ins' server. Its redirect address is the same
+ * forwarding page, served by the stand-in from pages/.
+ */
 export function mockFrontierEndpoints(port = MOCK_REPORTING_PORT) {
   const base = `http://127.0.0.1:${port}/frontier`;
-  return Object.freeze({ authServer: `${base}/auth-server`, liveCompanion: `${base}/companion`, legacyCompanion: `${base}/legacy-companion` });
+  return Object.freeze({
+    authServer: `${base}/auth-server`,
+    liveCompanion: `${base}/companion`,
+    legacyCompanion: `${base}/legacy-companion`,
+    redirectUri: `${base}/forwarding/frontier-callback.html`,
+  });
 }
 
 /**
  * @param {{ useMocks: boolean, mockPort?: number }} options
- * @returns {{ authServer: string, liveCompanion: string, legacyCompanion: string, isMock: boolean }}
+ * @returns {{ authServer: string, liveCompanion: string, legacyCompanion: string, redirectUri: string, isMock: boolean }}
  */
 export function frontierEndpoints({ useMocks, mockPort }) {
   if (useMocks) return { ...mockFrontierEndpoints(mockPort), isMock: true };
-  return { ...LIVE_FRONTIER_ENDPOINTS, isMock: false };
+  return { ...LIVE_FRONTIER_ENDPOINTS, redirectUri: FRONTIER_REDIRECT_URI, isMock: false };
 }
 
 /** EDCD-EDJT-0.10.0: the version's digits and dots only (Frontier's pattern allows nothing else). */
 export const FRONTIER_USER_AGENT = `EDCD-${FRONTIER_APPLICATION_NAME}-${String(appVersion).match(/^[.0-9]+/)?.[0] ?? '0'}`;
 
 /**
- * Where Frontier sends the browser back after logging in: this EDJT's own address on this
- * computer. Frontier only accepts addresses registered for the application, so the usual ports
- * are: 4267 (EDJT's default) and 4269 (the development server).
+ * Where the forwarding page sends a login back to: this EDJT's /frontier/callback. On the computer
+ * running EDJT that's always localhost (the forwarding page only passes logins on to localhost by
+ * itself); over HTTPS through a proxy it's the address the browser used.
+ * @param {{ isLocal: boolean, port: number, origin?: string }} where  origin: e.g. https://edjt.example.com
  */
-export function frontierRedirectUri(port) {
-  return `http://localhost:${port}/frontier/callback`;
-}
-
-/** The same through an HTTPS reverse proxy (--frontier-callback-host; frontier-routes.mjs). */
-export function frontierProxyRedirectUri(host) {
-  return `https://${host}/frontier/callback`;
+export function frontierReturnAddress({ isLocal, port, origin }) {
+  return isLocal ? `http://localhost:${port}/frontier/callback` : `${origin}/frontier/callback`;
 }

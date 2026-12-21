@@ -50,11 +50,18 @@ function base64Url(bytes) {
 
 /**
  * A new login's secrets: the verifier (kept by EDJT), its challenge (sent to Frontier) and the
- * state that comes back with the code.
+ * state that comes back with the code. The state ends with the address to come back to
+ * (<random>.<address, base64url>), which the forwarding page Frontier sends the browser to reads
+ * (pages/frontier-callback.html). Only the random part is secret; the address is no secret.
+ * @param {string} returnAddress  this EDJT's /frontier/callback (frontier-endpoints.mjs frontierReturnAddress)
  */
-export function createLoginSecrets() {
+export function createLoginSecrets(returnAddress) {
   const verifier = base64Url(randomBytes(32));
-  return { verifier, challenge: base64Url(createHash('sha256').update(verifier).digest()), state: base64Url(randomBytes(32)) };
+  return {
+    verifier,
+    challenge: base64Url(createHash('sha256').update(verifier).digest()),
+    state: `${base64Url(randomBytes(32))}.${base64Url(Buffer.from(returnAddress))}`,
+  };
 }
 
 /** The address of Frontier's login page for a new login. */

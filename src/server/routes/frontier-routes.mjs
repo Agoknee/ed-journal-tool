@@ -1,7 +1,7 @@
 import express from 'express';
 import { FrontierError } from '../../frontier/frontier-auth.mjs';
 import { readCallbackParameters } from '../../frontier/frontier-api.mjs';
-import { frontierProxyRedirectUri } from '../../frontier/frontier-endpoints.mjs';
+import { frontierReturnAddress } from '../../frontier/frontier-endpoints.mjs';
 import { isLocalRequest, isSecureRequest } from '../auth.mjs';
 
 const MAX_PASTED_ADDRESS_LENGTH = 4000;
@@ -14,11 +14,11 @@ const MAX_PASTED_ADDRESS_LENGTH = 4000;
  *
  * GET    /api/frontier                               -> summary (FrontierApi.getSummary), isLocal and isSecure
  * PUT    /api/frontier/commanders/:id                { enabled }  (turning on: secure connections only)
- * POST   /api/frontier/commanders/:id/login          -> { authorizeUrl, redirectUri }  (secure connections only)
+ * POST   /api/frontier/commanders/:id/login          -> { authorizeUrl, returnAddress }  (secure connections only)
  * DELETE /api/frontier/commanders/:id/login          stops a login under way
  * POST   /api/frontier/commanders/:id/logout         (secure connections only)
- * POST   /api/frontier/login/complete                { address }  the address Frontier sent the browser back to,
- *        pasted in from a device that couldn't reach this computer (secure connections only)
+ * POST   /api/frontier/login/complete                { address }  the address the browser ended on after
+ *        approving, pasted in when it didn't come back by itself (secure connections only)
  * POST   /api/frontier/commanders/:id/query          { path }  -> the answer, kept for the explorer
  * GET    /api/frontier/commanders/:id/responses      -> the kept answers, newest first (no bodies)
  * GET    /api/frontier/responses/:responseId         -> one kept answer, with its headers and body
@@ -28,7 +28,6 @@ const MAX_PASTED_ADDRESS_LENGTH = 4000;
  * @param {(request: import('express').Request) => boolean} [options.isLocal]  (for tests)
  */
 export function createFrontierRoutes({ frontierApi, isLocal = isLocalRequest }) {
-  const isThroughCallbackProxy = (request) => isProxyCallbackRequest(request, frontierApi.proxyCallbackHost, isLocal);
   const router = express.Router();
 
   function sendSummary(request, response) {
@@ -69,9 +68,9 @@ export function createFrontierRoutes({ frontierApi, isLocal = isLocalRequest }) 
   router.post('/commanders/:id/login', (request, response, next) => {
     if (refuseInsecure(request, response)) return;
     try {
-      // Started through the proxy host Frontier knows (--frontier-callback-host), it comes back that way.
-      const redirectUri = isThroughCallbackProxy(request) ? frontierProxyRedirectUri(frontierApi.proxyCallbackHost) : undefined;
-      response.json(frontierApi.startLogin(Number(request.params.id), { redirectUri }));
+      // Back to this EDJT as the browser reaches it: localhost here, the proxy's address over HTTPS.
+      const returnAddress = frontierReturnAddress({ isLocal: isLocal(request), port: request.socket.localPort, origin: `${request.protocol}://${request.host}` });
+      response.json(frontierApi.startLogin(Number(request.params.id), { returnAddress }));
     } catch (error) {
       sendError(response, error, next);
     }
@@ -136,20 +135,9 @@ export function createFrontierRoutes({ frontierApi, isLocal = isLocalRequest }) 
 }
 
 /**
- * Whether a request came over HTTPS through the trusted proxy, addressed to the host given with
- * --frontier-callback-host. That host, registered with Frontier as one of EDJT's redirect
- * addresses, lets a login started on another device come straight back instead of being pasted.
- * It's not documented for users: only EDJT's maintainer can register a host for EDJT's client.
- */
-export function isProxyCallbackRequest(request, proxyCallbackHost, isLocal = isLocalRequest) {
-  return Boolean(proxyCallbackHost) && !isLocal(request) && request.secure === true && request.hostname?.toLowerCase() === proxyCallbackHost;
-}
-
-/**
- * GET /frontier/callback: where Frontier sends the browser after logging in (the redirect address
- * registered for EDJT). It's this computer's localhost, so only a browser on this computer gets
- * here; from anywhere else the address is pasted into the dashboard instead (or it comes through
- * the proxy, with --frontier-callback-host). Finishes the login and goes back to Settings, saying
+ * GET /frontier/callback: where the forwarding page Frontier sends the browser to passes the login
+ * on (pages/frontier-callback.html). It came from a secure connection, so it's only taken from one:
+ * this computer, or HTTPS through the proxy. Finishes the login and goes back to Settings, saying
  * how it went. A login can only be finished with its state, which only the browser that was sent
  * to Frontier has, and its code is useless without the verifier EDJT keeps.
  * @param {object} options
@@ -159,8 +147,8 @@ export function isProxyCallbackRequest(request, proxyCallbackHost, isLocal = isL
 export function createFrontierCallback({ frontierApi, isLocal = isLocalRequest }) {
   return async (request, response, next) => {
     const back = (parameters) => response.redirect(303, `/?${new URLSearchParams(parameters)}#/settings/frontier`);
-    if (!isLocal(request) && !isProxyCallbackRequest(request, frontierApi.proxyCallbackHost, isLocal)) {
-      back({ frontier: 'error', message: 'Frontier sent the login back to an address that isn\'t this computer\'s. Paste the address into Settings → Frontier API instead.' });
+    if (!isSecureRequest(request, isLocal)) {
+      back({ frontier: 'error', message: 'The login came back over a connection that isn\'t encrypted. Paste the address into Settings → Frontier API on the computer running EDJT, or over HTTPS.' });
       return;
     }
     try {

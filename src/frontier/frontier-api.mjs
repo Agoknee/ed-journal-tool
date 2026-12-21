@@ -88,26 +88,21 @@ export class FrontierApi {
    * @param {object} options
    * @param {import('node:sqlite').DatabaseSync} options.database
    * @param {import('./frontier-settings.mjs').FrontierSettings} options.frontierSettings
-   * @param {{ authServer: string, liveCompanion: string, legacyCompanion: string, isMock: boolean }} options.endpoints
-   * @param {string} options.redirectUri  this EDJT's /frontier/callback on this computer (frontier-endpoints.mjs)
-   * @param {string | null} [options.proxyCallbackHost]  the HTTPS proxy's host Frontier may send logins back through
-   *   (--frontier-callback-host; frontier-routes.mjs)
+   * @param {{ authServer: string, liveCompanion: string, legacyCompanion: string, redirectUri: string, isMock: boolean }} options.endpoints
    * @param {import('../events/event-hub.mjs').EventHub} [options.eventHub]
    * @param {{ check: (service: string, event?: string | null) => { isOff: boolean, reason: string | null } }} [options.killSwitches]
    * @param {typeof fetch} [options.fetchFunction]  (for tests)
    * @param {() => number} [options.now]  (for tests)
    */
-  constructor({ database, frontierSettings, endpoints, redirectUri, proxyCallbackHost = null, eventHub = null, killSwitches = null, fetchFunction = fetch, now = Date.now }) {
+  constructor({ database, frontierSettings, endpoints, eventHub = null, killSwitches = null, fetchFunction = fetch, now = Date.now }) {
     this.database = database;
     this.frontierSettings = frontierSettings;
     this.endpoints = endpoints;
-    this.redirectUri = redirectUri;
-    this.proxyCallbackHost = proxyCallbackHost;
     this.eventHub = eventHub;
     this.killSwitches = killSwitches;
     this.fetchFunction = fetchFunction;
     this.now = now;
-    /** Logins under way, by state: { commanderId, verifier, redirectUri, startedAt }. */
+    /** Logins under way, by state: { commanderId, verifier, returnAddress, startedAt }. */
     this.pendingLogins = new Map();
     /** Access tokens by commander key: { accessToken, tokenType, expiresAt (ms) }. */
     this.accessTokens = new Map();
@@ -148,7 +143,6 @@ export class FrontierApi {
     const killSwitch = this.killSwitches?.check('frontier') ?? { isOff: false, reason: null };
     return {
       isMock: this.endpoints.isMock === true,
-      redirectUri: this.redirectUri,
       stoppedReason: killSwitch.isOff ? killSwitch.reason : null,
       queryPaths: FRONTIER_QUERY_PATHS,
       queryCooldownSeconds: QUERY_COOLDOWN_MS / 1000,
@@ -192,30 +186,31 @@ export class FrontierApi {
   // Logging in --------------------------------------------------------------------------------------
 
   /**
-   * Starts a login for a commander: the address of Frontier's login page to open, and where
-   * Frontier will send the browser back to (this computer's, unless given another).
+   * Starts a login for a commander: the address of Frontier's login page to open. Frontier sends
+   * the browser to the forwarding page (endpoints.redirectUri), which passes it on to returnAddress.
    * @param {number} commanderId
-   * @param {{ redirectUri?: string }} [options]
-   * @returns {{ authorizeUrl: string, redirectUri: string }}
+   * @param {{ returnAddress: string }} options  this EDJT's /frontier/callback, as the browser
+   *   reaches it (frontier-endpoints.mjs frontierReturnAddress)
+   * @returns {{ authorizeUrl: string, returnAddress: string }}
    */
-  startLogin(commanderId, { redirectUri = this.redirectUri } = {}) {
+  startLogin(commanderId, { returnAddress }) {
     const commander = this.requireCommander(commanderId);
     if (!commander.fid) throw new FrontierError(`CMDR ${commander.name}'s journals don't give a Frontier ID, so a login can't be matched to them.`, { kind: 'refused' });
     this.dropExpiredLogins();
     // One login at a time per commander: starting again replaces the last.
     for (const [state, pending] of this.pendingLogins) if (pending.commanderId === commanderId) this.pendingLogins.delete(state);
-    const secrets = createLoginSecrets();
-    this.pendingLogins.set(secrets.state, { commanderId, verifier: secrets.verifier, redirectUri, startedAt: this.now() });
+    const secrets = createLoginSecrets(returnAddress);
+    this.pendingLogins.set(secrets.state, { commanderId, verifier: secrets.verifier, returnAddress, startedAt: this.now() });
     const authorizeUrl = buildAuthorizeUrl({
       authServer: this.endpoints.authServer,
-      redirectUri,
+      redirectUri: this.endpoints.redirectUri,
       challenge: secrets.challenge,
       state: secrets.state,
       // The stand-in's login page offers the commander's own account first.
       extraParameters: this.endpoints.isMock ? { mock_customer_id: commander.fid.replace(/^F/, '') } : {},
     });
     this.publish();
-    return { authorizeUrl, redirectUri };
+    return { authorizeUrl, returnAddress };
   }
 
   /** Stops a login under way (the dialog closed). */
@@ -241,7 +236,7 @@ export class FrontierApi {
         throw new FrontierError(error === 'access_denied' ? 'The login was cancelled at Frontier.' : `Frontier didn't log in: ${errorDescription ?? error}.`, { kind: 'refused' });
       }
       if (!code) throw new FrontierError('That address has no login code in it. Paste the whole address the browser went to after approving.', { kind: 'refused' });
-      const tokens = await exchangeCode({ authServer: this.endpoints.authServer, code, verifier: pending.verifier, redirectUri: pending.redirectUri, fetchFunction: this.fetchFunction });
+      const tokens = await exchangeCode({ authServer: this.endpoints.authServer, code, verifier: pending.verifier, redirectUri: this.endpoints.redirectUri, fetchFunction: this.fetchFunction });
       const account = await decodeToken({ authServer: this.endpoints.authServer, accessToken: tokens.accessToken, tokenType: tokens.tokenType, fetchFunction: this.fetchFunction });
       if (`F${account.customerId}` !== commander.fid) {
         const other = this.database.prepare('SELECT name FROM commanders WHERE fid = ?').get(`F${account.customerId}`);

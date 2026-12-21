@@ -70,20 +70,8 @@ export function parseTrustedProxies(values) {
 }
 
 /**
- * The --frontier-callback-host value: a host name (as the HTTPS proxy serves EDJT), lower case.
- * @param {string} value
- */
-export function parseFrontierCallbackHost(value) {
-  const host = String(value ?? '').trim().toLowerCase();
-  if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/.test(host)) {
-    throw new Error(`--frontier-callback-host: "${value}" isn't a host name (give it without https:// or a path)`);
-  }
-  return host;
-}
-
-/**
  * Parses command-line options.
- * @returns {{ port: number, bind: string, trustProxy?: string[], frontierCallbackHost?: string, debug: boolean, journaldir: string[], isJournalDirAutomatic: boolean, database: string, devClient: boolean, rebuildStats: boolean, downloadImages: boolean, chat?: boolean, mockReporting: boolean, tray?: boolean, logFile?: string, console: boolean }}
+ * @returns {{ port: number, bind: string, trustProxy?: string[], debug: boolean, journaldir: string[], isJournalDirAutomatic: boolean, database: string, devClient: boolean, rebuildStats: boolean, downloadImages: boolean, chat?: boolean, mockReporting: boolean, tray?: boolean, logFile?: string, console: boolean }}
  */
 export function parseCommandLineOptions(argv = process.argv) {
   const options = yargs(hideBin(argv))
@@ -106,13 +94,6 @@ export function parseCommandLineOptions(argv = process.argv) {
       array: true,
       describe: 'A reverse proxy serving EDJT over HTTPS, whose X-Forwarded-Proto and X-Forwarded-For are believed: an IP address, a range (10.0.0.0/8), or loopback when it runs on this computer. Repeatable. Over HTTPS, other devices can then change reporting services and API keys',
       coerce: parseTrustedProxies,
-    })
-    // Not in --help or the README: it only works where the host is registered as a redirect address
-    // for EDJT's Frontier client, which only EDJT's maintainer can do (frontier-routes.mjs).
-    .option('frontier-callback-host', {
-      type: 'string',
-      hidden: true,
-      coerce: parseFrontierCallbackHost,
     })
     .option('debug', {
       alias: 'd',
@@ -174,7 +155,6 @@ export function parseCommandLineOptions(argv = process.argv) {
       describe: 'Windows executable: keep running in this console window, instead of in the background with only the tray icon',
     })
     .check((options) => {
-      if (options.frontierCallbackHost && !options.trustProxy) throw new Error('--frontier-callback-host needs --trust-proxy: Frontier\'s logins only come back through the HTTPS proxy');
       if (!Number.isInteger(options.port) || options.port < 1 || options.port > 65535) {
         throw new Error('Port must be an integer between 1 and 65535');
       }

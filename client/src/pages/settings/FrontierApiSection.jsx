@@ -164,7 +164,7 @@ function CommanderRow({ commander, canChange, isLoggingInHere, onLoginStarted })
     const loginTab = window.open('', '_blank');
     setIsBusy(true);
     try {
-      const { authorizeUrl, redirectUri } = await postJson(`/api/frontier/commanders/${commander.id}/login`);
+      const { authorizeUrl, returnAddress } = await postJson(`/api/frontier/commanders/${commander.id}/login`);
       if (loginTab) {
         loginTab.opener = null;
         loginTab.location.href = authorizeUrl;
@@ -172,7 +172,7 @@ function CommanderRow({ commander, canChange, isLoggingInHere, onLoginStarted })
       onLoginStarted({
         commanderId: commander.id,
         authorizeUrl,
-        redirectUri,
+        returnAddress,
         wasTabOpened: Boolean(loginTab),
         previousLoggedInAt: commander.login?.loggedInAt ?? null,
         previousActivityAt: commander.lastActivity?.at ?? null,
@@ -250,13 +250,13 @@ function CommanderRow({ commander, canChange, isLoggingInHere, onLoginStarted })
 }
 
 /**
- * A login under way: what to do in Frontier's tab, and, for another device, where to paste the
- * address it ends on. Closes itself once the summary shows the new login.
+ * A login under way: what to do in Frontier's tab, and where to paste the address it ends on if it
+ * doesn't come back by itself. Closes itself once the summary shows the new login.
  */
 function LoginPanel({ commander, flow, onClose }) {
-  const { redirectUri } = flow;
-  // Through the HTTPS proxy Frontier knows (--frontier-callback-host), it comes back from any device.
-  const comesBackThroughProxy = redirectUri.startsWith('https://');
+  const returnHost = new URL(flow.returnAddress).host;
+  // The forwarding page only sends a login on to localhost by itself; anywhere else, it asks first.
+  const isThisComputer = new URL(flow.returnAddress).hostname === 'localhost';
   const [address, setAddress] = useState('');
   const [error, setError] = useState(null);
   const [isSending, setIsSending] = useState(false);
@@ -302,25 +302,16 @@ function LoginPanel({ commander, flow, onClose }) {
           (<a href={flow.authorizeUrl} target="_blank" rel="noopener noreferrer">{flow.wasTabOpened ? 'open it again' : 'open it'}</a>).
           Log in with CMDR {commander.name}'s account and approve EDJT.
         </li>
-        {comesBackThroughProxy ? (
-          <li>
-            Frontier sends that tab back to EDJT (<code>{new URL(redirectUri).host}</code>) and the login finishes by itself. If it
-            doesn't, paste the whole address that tab ends on here:
-          </li>
-        ) : (
-          <>
-            <li>On this computer, Frontier sends that tab back to EDJT and the login finishes by itself.</li>
-            <li>
-              On another device, the tab ends on a page that doesn't load (<code>{redirectUri}</code>, this computer's own address).
-              Copy that page's whole address from the address bar and paste it here:
-            </li>
-          </>
-        )}
+        <li>
+          Frontier sends that tab to EDJT's login page on GitHub, which passes it back to EDJT (<code>{returnHost}</code>)
+          {isThisComputer ? '' : ' once you confirm that\'s your EDJT'}, and the login finishes by itself.
+        </li>
+        <li>If it doesn't, copy the whole address that tab ends on from its address bar, and paste it here:</li>
       </ol>
       <div className="reporting-fields">
         <label className="frontier-paste-field">
           <span>Address After Approving</span>
-          <input type="text" value={address} spellCheck={false} placeholder={`${redirectUri}?code=…&state=…`} disabled={isSending} onChange={(changeEvent) => setAddress(changeEvent.target.value)} />
+          <input type="text" value={address} spellCheck={false} placeholder="https://…?code=…&state=…" disabled={isSending} onChange={(changeEvent) => setAddress(changeEvent.target.value)} />
         </label>
       </div>
       {(error ?? failure) && <div className="notice notice-error">{error ?? failure}</div>}
