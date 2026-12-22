@@ -303,7 +303,7 @@ A commander with [reporting](#reporting) turned on has a **Reporting** button wi
 - each service turned on for the commander (EDDN, Inara, or EDSM), with how many messages are waiting, how many were sent in the last day, and how many failed
 - **Pause** (or **Resume**) for each kind of data: **Exploration data** (scans, discoveries, and codex entries), **Market data** (commodities, outfitting, and shipyard), and **Everything else** (location, flight log, ships, ranks, and the rest of your profile)
 - **Pause Everything** and **Resume Everything**
-- a catch-up's **Send** and **Discard** buttons, when there's one waiting
+- a catch-up's **Send All**, **Choose…**, and **Discard** buttons, when there's one waiting
 
 While data is paused, the panel shows how much is being held. When you resume, you choose whether to send what was held (**Resume & Send**) or throw it away (**Resume & Discard**). Paused market data isn't held at all, because it would be out of date by the time it was sent. Pausing and resuming work from any device. See [Reporting](#reporting) for more.
 
@@ -1325,7 +1325,7 @@ Turning services on and entering API keys only works on the computer running EDJ
 How sending works:
 
 - **Pausing:** use the **Reporting** button on a commander's card (while they're playing), or the **Paused** column here (any time). You can pause exploration data, market data, everything else, or everything at once. Paused exploration data and everything else is held until you resume, and then you choose whether to send it or discard it. Paused market data is dropped, since it would be stale.
-- **Catching up:** journal entries written while EDJT wasn't running (or read more than 10 minutes after they were written) aren't sent straight away. Waiting on the main menu doesn't count: EDJT only reads a journal once you load in, so its menu entries count from then. A banner asks whether to **Send** or **Discard** them. Inara and EDSM send nothing newer until you choose. Market data from then is always dropped.
+- **Catching up:** journal entries written while EDJT wasn't running (or read more than 10 minutes after they were written) aren't sent straight away. Waiting on the main menu doesn't count: EDJT only reads a journal once you load in, so its menu entries count from then. A banner asks whether to **Send All** or **Discard** them, or **Choose…** what to send: a grid of the commander's services by exploration data and everything else, all ticked to start with. **Send Selected** sends the ticked ones and discards the rest. New events keep being sent meanwhile. Market data from then is always dropped, and Inara leaves out older updates that newer data has already replaced (materials, cargo, ships, location, and so on).
 - **What's never sent:** nothing from the game's beta or the Legacy client is sent, and nothing is sent while you're crewing on another commander's ship.
 
 ![Reporting](images/settings-reporting.png)

@@ -8,6 +8,7 @@ import { mockEndpoints } from '../src/reporting/endpoints.mjs';
 import { startMockReportingServers } from '../src/reporting/mock-servers.mjs';
 import { Reporter } from '../src/reporting/reporter.mjs';
 import { ReportingSettings } from '../src/reporting/reporting-settings.mjs';
+import { inaraStateKeys } from '../src/reporting/inara.mjs';
 import { REPORTING_SERVICES } from '../src/reporting/services.mjs';
 import { SecretStore } from '../src/settings/secret-store.mjs';
 import { SettingsStore } from '../src/settings/settings-store.mjs';
@@ -384,4 +385,15 @@ test('Inara: an empty answer or a server error is tried again later', async () =
   } finally {
     await setup.close();
   }
+});
+
+test('Inara: what an event sets, for skipping a catch-up\'s older updates', () => {
+  assert.deepEqual(inaraStateKeys({ eventName: 'setCommanderInventoryMaterials', eventData: [], collapseKey: 'materials' }), ['materials']);
+  assert.deepEqual(inaraStateKeys({ eventName: 'setCommanderTravelLocation', eventData: { starsystemName: 'Sol' }, collapseKey: null }), ['location']);
+  assert.deepEqual(inaraStateKeys({ eventName: 'setCommanderShip', eventData: { shipType: 'sidewinder', shipGameID: 3, isCurrentShip: true }, collapseKey: null }), ['ship/3', 'current-ship']);
+  assert.deepEqual(inaraStateKeys({ eventName: 'delCommanderShip', eventData: { shipType: 'sidewinder', shipGameID: 3 }, collapseKey: null }), ['ship/3']);
+  assert.deepEqual(inaraStateKeys({ eventName: 'delCommanderSuitLoadout', eventData: { loadoutGameID: 7 }, collapseKey: null }), ['suit-loadout/7']);
+  // Ranks and log events are kept by their time on Inara.
+  assert.deepEqual(inaraStateKeys({ eventName: 'setCommanderRankPilot', eventData: [], collapseKey: null }), []);
+  assert.deepEqual(inaraStateKeys({ eventName: 'addCommanderTravelFSDJump', eventData: {}, collapseKey: null }), []);
 });

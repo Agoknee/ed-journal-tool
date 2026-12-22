@@ -30,7 +30,6 @@ function createFakeService(overrides = {}) {
     description: '',
     needsApiKey: false,
     serviceNameLabel: null,
-    waitsForCatchUp: false,
     maxMessageAgeMs: null,
     batchSize: 10,
     minSendIntervalMs: 0,
@@ -111,8 +110,8 @@ test('reporting: turning a service on starts from the newest entry; later entrie
   }
 });
 
-test('reporting: entries from before EDJT started wait for a send-or-discard; market data is dropped', async () => {
-  const setup = await createReportingFixture({ services: [createFakeService({ waitsForCatchUp: true })] });
+test('reporting: entries from before EDJT started wait for a send-or-discard; newer ones go meanwhile; market data is dropped', async () => {
+  const setup = await createReportingFixture();
   try {
     setup.fixture.writeJournal(sessionStart());
     await setup.fixture.build();
@@ -122,15 +121,70 @@ test('reporting: entries from before EDJT started wait for a send-or-discard; ma
     // Written while EDJT was closed (before it started), then read.
     await playLive(setup, [event('Music', {}, '2026-01-01T00:10:00Z'), event('Market', {}, '2026-01-01T00:11:00Z')]);
     assert.deepEqual(setup.outbox().map((row) => [row.event, row.state, row.reason]), [['Music', 'held', 'catch-up'], ['Market', 'skipped', 'catch-up']]);
-    assert.equal(setup.reporter.getSummary().commanders[0].catchUp.count, 1);
+    const { catchUp } = setup.reporter.getSummary().commanders[0];
+    assert.equal(catchUp.count, 1);
+    assert.deepEqual(catchUp.byService.fake, { exploration: 0, other: 1 });
 
     await playLive(setup, [event('Scan', {}, '2026-01-01T01:00:00Z')]);
     await setup.reporter.sendDue();
-    assert.equal(setup.services[0].sent.length, 0, 'newer messages wait while a catch-up is undecided');
+    assert.deepEqual(setup.services[0].sent.map((message) => message.message.event), ['Scan'], 'newer messages don\'t wait for the catch-up');
 
     setup.reporter.resolveCatchUp(setup.commander(), 'send');
     await setup.reporter.sendDue();
-    assert.deepEqual(setup.services[0].sent.map((message) => message.message.event), ['Music', 'Scan'], 'oldest first');
+    assert.deepEqual(setup.services[0].sent.map((message) => message.message.event), ['Scan', 'Music']);
+  } finally {
+    await setup.close();
+  }
+});
+
+test('reporting: a catch-up can be sent in part, by service and category; the rest is discarded', async () => {
+  const setup = await createReportingFixture({ services: [createFakeService(), createFakeService({ name: 'other', title: 'Other' })] });
+  try {
+    setup.fixture.writeJournal(sessionStart());
+    await setup.fixture.build();
+    setup.reporter.start();
+    setup.reporter.setServiceEnabled(setup.commander(), 'fake', true);
+    setup.reporter.setServiceEnabled(setup.commander(), 'other', true);
+    await playLive(setup, [event('Music', {}, '2026-01-01T00:10:00Z'), event('Scan', {}, '2026-01-01T00:11:00Z')]);
+    const outboxByService = () => setup.fixture.database.prepare('SELECT service, event, state, reason FROM report_outbox ORDER BY service, id').all().map((row) => [row.service, row.event, row.state, row.reason]);
+    assert.deepEqual(setup.reporter.getSummary().commanders[0].catchUp.byService, { fake: { exploration: 1, other: 1 }, other: { exploration: 1, other: 1 } });
+
+    setup.reporter.resolveCatchUp(setup.commander(), 'send', [{ service: 'fake', category: 'exploration' }, { service: 'other', category: 'other' }]);
+    assert.deepEqual(outboxByService(), [
+      ['fake', 'Music', 'skipped', 'discarded'],
+      ['fake', 'Scan', 'pending', null],
+      ['other', 'Music', 'pending', null],
+      ['other', 'Scan', 'skipped', 'discarded'],
+    ]);
+    assert.equal(setup.reporter.getSummary().commanders[0].catchUp.count, 0);
+  } finally {
+    await setup.close();
+  }
+});
+
+test('reporting: a catch-up\'s message is skipped when a newer one sent since set the same thing', async () => {
+  // Inara-like: a message sets what its event is (services.mjs stateKeys).
+  const service = createFakeService({ stateKeys: (message) => [message.event] });
+  const setup = await createReportingFixture({ services: [service] });
+  try {
+    setup.fixture.writeJournal(sessionStart());
+    await setup.fixture.build();
+    setup.reporter.start();
+    setup.reporter.setServiceEnabled(setup.commander(), 'fake', true);
+    await playLive(setup, [event('Music', {}, '2026-01-01T00:10:00Z'), event('Scan', {}, '2026-01-01T00:11:00Z')]);
+    await playLive(setup, [event('Music', {}, '2026-01-01T01:00:00Z')]);
+    await setup.reporter.sendDue();
+    assert.deepEqual(service.sent.map((message) => message.message.at), ['2026-01-01T01:00:00Z']);
+
+    // A week on, the sent message is still kept to compare with.
+    setup.clock.now += 8 * 24 * 60 * 60 * 1000;
+    setup.reporter.prune();
+    setup.reporter.resolveCatchUp(setup.commander(), 'send');
+    assert.deepEqual(setup.outbox().map((row) => [row.event, row.state, row.reason]), [
+      ['Music', 'skipped', 'replaced by a newer update'],
+      ['Scan', 'pending', null],
+      ['Music', 'sent', null],
+    ]);
   } finally {
     await setup.close();
   }
@@ -155,7 +209,7 @@ test('reporting: a journal read long after it was written counts as a catch-up t
 });
 
 test('reporting: entries from a long wait in the main menu go by the login, so they stay live', async () => {
-  const setup = await createReportingFixture({ services: [createFakeService({ waitsForCatchUp: true })] });
+  const setup = await createReportingFixture();
   try {
     setup.fixture.writeJournal(sessionStart());
     await setup.fixture.build();
