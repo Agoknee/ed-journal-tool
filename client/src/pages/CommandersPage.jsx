@@ -7,7 +7,7 @@ import { Badge, KeyValueList, LoadingState, Section, StatGrid, StatGroupCard } f
 import { useApi } from '../hooks/use-api.js';
 import { STORED_ID, useStoredState } from '../hooks/use-stored-state.js';
 import {
-  formatCredits, formatDuration, formatNumber, formatRankTitle, formatRelativeTime, formatShipName,
+  formatCredits, formatDateTime, formatDuration, formatNumber, formatRankTitle, formatRelativeTime, formatShipName,
   formatSystemName,
 } from '../format.js';
 import { ReportingStatusButton } from '../components/ReportingControls.jsx';
@@ -167,6 +167,21 @@ function OverviewCards({ combined, commanders }) {
   );
 }
 
+/** Whether a commander has any Merc Coin to show: some now, or some ever earned (operations' rewards). */
+const hasMercCoins = (mercCoins) => Boolean(mercCoins && (mercCoins.current > 0 || mercCoins.earned > 0));
+
+/** The Merc Coin hover: only the game's statistics give it, once per login, so it can be behind. */
+function describeMercCoins(mercCoins) {
+  const lines = [
+    `As of the last login, ${formatDateTime(mercCoins.at)} (the game's statistics). Earning or spending some shows at the next login.`,
+    mercCoins.earned !== null && `Earned in all: ${formatNumber(mercCoins.earned)}`,
+    mercCoins.spent !== null && `Spent in all: ${formatNumber(mercCoins.spent)}`,
+    mercCoins.spentOnGear !== null && `On Merc gear: ${formatNumber(mercCoins.spentOnGear)}`,
+    mercCoins.spentOnEngineering !== null && `On engineering: ${formatNumber(mercCoins.spentOnEngineering)}`,
+  ];
+  return lines.filter(Boolean).join('\n');
+}
+
 function CommanderCard({ profile, location, onShowShip, onShowCredits }) {
   const { summary } = profile;
   const currentShip = summary.currentShip;
@@ -223,6 +238,10 @@ function CommanderCard({ profile, location, onShowShip, onShowCredits }) {
               {formatCredits(summary.credits)}
             </button>
           ),
+        },
+        hasMercCoins(summary.mercCoins) && {
+          label: 'Merc Coin',
+          value: <span title={describeMercCoins(summary.mercCoins)}>{formatNumber(summary.mercCoins.current)}</span>,
         },
         { label: 'Fleet', value: `${formatNumber(summary.shipCount)} ships · ${formatCredits(summary.fleetValue)}` },
         isOnline && { label: 'Game mode', value: profile.game_mode ? `${profile.game_mode}${profile.game_group ? ` (${profile.game_group})` : ''}` : null },

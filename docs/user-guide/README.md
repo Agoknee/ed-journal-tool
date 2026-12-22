@@ -289,6 +289,7 @@ Below the overview, each commander has a card. Commanders playing right now come
 - **Location:** the system they're in, and either the station they're **Docked at** (with its type) or the body they're **Near**. A fleet carrier shows its name and callsign, such as *N.A.C. Slurm Factory (1R9-9JP)*, once EDJT has learned its name from the carrier's own stats or from its signal in a system. Until then, it shows only the callsign.
 - **Ship:** the ship they're flying. Click it to jump to that ship's loadout in [Fleet](#fleet).
 - **Credits:** their balance. Click it to jump to their [Credits](#credits).
+- **Merc Coin,** once they have some or have ever earned some: how much they have, from the game's own statistics. The game only writes those when you log in, so it's as of the last login; hover over it to see when, and how much they've earned and spent in all (on Merc gear and on engineering). Accounts without Odyssey don't have Merc Coin.
 - **Fleet:** how many ships they own, and what the ships are worth
 - **Game mode,** while they're online: Open, Solo, or Private Group (with the group's name)
 - **Squadron:** their squadron and their rank in it

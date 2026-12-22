@@ -110,6 +110,36 @@ test('credits: the Statistics smuggling totals, before 4.5 and since', async () 
   }
 });
 
+test('credits: Merc Coin from Statistics, on the commander summary (none before journals had it)', async () => {
+  const fixture = await createFixture();
+  try {
+    fixture.writeJournal([
+      ...sessionStart({ at: T(0) }),
+      event('Statistics', { Bank_Account: { Current_Wealth: 5_000 } }, T(1)),
+      event('Shutdown', {}, T(2)),
+    ]);
+    await fixture.build();
+    const commanderId = fixture.commanderId();
+    const getMercCoins = async () => (await fixture.get(`/api/stats/commanders?commander=${commanderId}`)).body.commanders[0].summary.mercCoins;
+    assert.equal(await getMercCoins(), null, 'a Statistics entry from before Merc Coin');
+
+    fixture.writeJournal([
+      ...sessionStart({ at: T(3) }),
+      event('Statistics', {
+        Bank_Account: {
+          Current_Wealth: 5_000, MercCoins_Current: 120, MercCoins_Total_Earned: 300, MercCoins_Total_Spent: 180,
+          MercCoins_Spent_On_MercGear: 100, MercCoins_Spent_On_Engineering: 80,
+        },
+      }, T(4)),
+      event('Shutdown', {}, T(5)),
+    ], { fileName: 'Journal.260101000300.01.log' });
+    await fixture.build();
+    assert.deepEqual(await getMercCoins(), { current: 120, earned: 300, spent: 180, spentOnGear: 100, spentOnEngineering: 80, at: T(4) });
+  } finally {
+    await fixture.close();
+  }
+});
+
 test('stats leave out journals from the Legacy (3.x) game client', async () => {
   const fixture = await createFixture();
   try {
