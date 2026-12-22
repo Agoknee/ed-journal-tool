@@ -11,6 +11,12 @@ import {
 const CARRIER_RELATIONSHIPS = { FleetCarrier: 'owner', SquadronCarrier: 'squadron' };
 const CARRIER_TYPE_LABELS = { FleetCarrier: 'FC', SquadronCarrier: 'SFC' };
 
+/**
+ * What Carrier History's search box matches in all three of its tables (jumps, bank transfers, trade
+ * orders): the carrier and the commander. Each table adds its own (a jump's system, an order's commodity).
+ */
+const CARRIER_HISTORY_SEARCH_COLUMNS = ['carriers.name', 'carriers.callsign', 'directory.carrier_name', 'directory.callsign', 'commanders.name'];
+
 /** Events that end a commander's squadron membership (and so their squadron carrier link). */
 const SQUADRON_CHANGE_EVENTS = new Set(['JoinedSquadron', 'LeftSquadron', 'KickedFromSquadron', 'DisbandedSquadron']);
 const CURRENT_SQUADRON_STATE_KEY = 'currentSquadron';
@@ -592,7 +598,7 @@ export default defineStatModule({
     router.get('/jumps', (request, response) => {
       const sqlFilter = addStandardFilters(new SqlFilter(), request.query, {
         timestampColumn: 'history.timestamp',
-        searchColumns: ['history.star_system', 'carriers.name', 'carriers.callsign', 'directory.carrier_name', 'directory.callsign'],
+        searchColumns: ['history.star_system', ...CARRIER_HISTORY_SEARCH_COLUMNS],
       });
       if (request.query.carrier) sqlFilter.add('history.carrier_id = ?', Number(request.query.carrier));
       const commanderIdFilter = getCommanderIdFilter(request.query);
@@ -614,11 +620,13 @@ export default defineStatModule({
       }));
     });
 
-    // GET /api/stats/carriers/transactions?carrier=&commander=&period=&limit=&offset=
+    // GET /api/stats/carriers/transactions?carrier=&commander=&period=&search=&limit=&offset=
     router.get('/transactions', (request, response) => {
       const sqlFilter = addStandardFilters(new SqlFilter(), request.query, {
         commanderColumn: 'transactions.commander_id',
         timestampColumn: 'transactions.timestamp',
+        // Its type too ("deposit", "withdraw"), as the table shows it.
+        searchColumns: ['transactions.transaction_type', ...CARRIER_HISTORY_SEARCH_COLUMNS],
       });
       if (request.query.carrier) sqlFilter.add('transactions.carrier_id = ?', Number(request.query.carrier));
 
@@ -641,7 +649,7 @@ export default defineStatModule({
     router.get('/orders', (request, response) => {
       const sqlFilter = addStandardFilters(new SqlFilter(), request.query, {
         timestampColumn: 'history.timestamp',
-        searchColumns: ['history.commodity_name', 'carriers.name', 'carriers.callsign', 'directory.carrier_name', 'directory.callsign'],
+        searchColumns: ['history.commodity_name', ...CARRIER_HISTORY_SEARCH_COLUMNS],
       });
       if (request.query.carrier) sqlFilter.add('history.carrier_id = ?', Number(request.query.carrier));
       const commanderIdFilter = getCommanderIdFilter(request.query);

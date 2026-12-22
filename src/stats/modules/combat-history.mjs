@@ -670,6 +670,7 @@ export default defineStatModule({
         kills: {
           kinds: killChoices('kind').map((choice) => ({ ...choice, label: choice.value })),
           factions: killChoices('victim_faction').map((choice) => ({ ...choice, label: choice.value })).sort(byLabel),
+          ships: killChoices('ship_type').map((choice) => ({ ...choice, label: getShipTypeName(choice.value) })).sort(byLabel),
           // By name, as the Victims table shows them: several journal ship types can share one.
           targets: [...killChoices('target_type').reduce((byName, choice) => {
             const name = getCombatantName(choice.value) ?? choice.value;
@@ -681,6 +682,7 @@ export default defineStatModule({
           causes: deathChoices('cause').map((choice) => ({ ...choice, label: choice.value })),
           killers: deathChoices('killer_name').map((choice) => ({ ...choice, label: choice.value })).sort(byLabel),
           systems: deathChoices('star_system').map((choice) => ({ ...choice, label: choice.value })).sort(byLabel),
+          ships: deathChoices('ship_type').map((choice) => ({ ...choice, label: getShipTypeName(choice.value) })).sort(byLabel),
         },
       });
     });
@@ -714,7 +716,8 @@ export default defineStatModule({
       response.json({ sessions: rows.map(describeSession) });
     });
 
-    // GET /api/stats/combat-history/deaths?commander=&period=&search=&cause=&killer=&system=&sort=&order=&limit=&offset=
+    // GET /api/stats/combat-history/deaths?commander=&period=&search=&cause=&killer=&system=&ship=&sort=&order=&limit=&offset=
+    // ?ship is your ship's type, as the filters' choices give it.
     router.get('/deaths', (request, response) => {
       const sqlFilter = filterFor(request.query, {
         commanderColumn: 'combat_deaths.commander_id',
@@ -724,6 +727,7 @@ export default defineStatModule({
       if (request.query.cause) sqlFilter.add('cause = ?', String(request.query.cause));
       if (request.query.killer) sqlFilter.add('killer_name = ?', String(request.query.killer));
       if (request.query.system) sqlFilter.add('combat_deaths.star_system = ?', String(request.query.system));
+      if (request.query.ship) sqlFilter.add('combat_deaths.ship_type = ?', String(request.query.ship));
       const result = runPaginatedQuery(database, {
         selectSql: `
           SELECT combat_deaths.*, commanders.name AS commander_name, combat_sessions.location AS session_location
@@ -753,9 +757,9 @@ export default defineStatModule({
 
     const selectTargetTypes = database.prepare('SELECT DISTINCT target_type FROM combat_kills WHERE target_type IS NOT NULL');
 
-    // GET /api/stats/combat-history/kills?commander=&period=&search=&kind=&faction=&target=&sort=&order=&limit=&offset=
+    // GET /api/stats/combat-history/kills?commander=&period=&search=&kind=&faction=&target=&ship=&sort=&order=&limit=&offset=
     // Every kill, with the session it was in. ?target is a victim's name ("Cyclops Interceptor"),
-    // matching every journal ship type shown by that name.
+    // matching every journal ship type shown by that name; ?ship is your ship's type.
     router.get('/kills', (request, response) => {
       const sqlFilter = filterFor(request.query, {
         commanderColumn: 'combat_kills.commander_id',
@@ -764,6 +768,7 @@ export default defineStatModule({
       });
       if (request.query.kind) sqlFilter.add('combat_kills.kind = ?', String(request.query.kind));
       if (request.query.faction) sqlFilter.add('victim_faction = ?', String(request.query.faction));
+      if (request.query.ship) sqlFilter.add('combat_kills.ship_type = ?', String(request.query.ship));
       if (request.query.target) {
         const types = selectTargetTypes.all().map((row) => row.target_type).filter((type) => getCombatantName(type) === String(request.query.target));
         if (types.length > 0) sqlFilter.add(`target_type IN (${types.map(() => '?').join(', ')})`, ...types);

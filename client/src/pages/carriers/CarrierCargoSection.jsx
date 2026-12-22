@@ -10,16 +10,16 @@ import { getCarrierLabel, toTitleCase } from './carrier-display.jsx';
 /** Where what's left on the orders came from, by snapshot source (carrier-snapshots.mjs). */
 const ORDERS_LEFT_SOURCES = {
   market: 'the carrier\'s market, opened in the game',
-  'capi-market': 'Frontier\'s API, on docking at the carrier',
-  'capi-carrier': 'Frontier\'s copy of the carrier',
-  'capi-squadron': 'Frontier\'s copy of the squadron\'s carrier',
+  'capi-market': 'Frontier API, on docking at the carrier',
+  'capi-carrier': 'Frontier API',
+  'capi-squadron': 'Frontier API, through your squadron',
 };
 
 /** A carrier's name with its callsign, as Carrier History shows them: names can repeat. */
 const describeCarrier = (carrier) => (carrier.name && carrier.callsign ? `${carrier.name} (${carrier.callsign})` : getCarrierLabel(carrier));
 
 /** The hover text for an order only Frontier's API lists: no journal entry says how much or when. */
-const FRONTIER_ONLY_TITLE = 'Only Frontier\'s API lists this order: none of your commanders set it (another squadron member, say), so how much it was set to and when aren\'t known.';
+const FRONTIER_ONLY_TITLE = 'Only Frontier API lists this order: none of your commanders set it (another squadron member, say), so how much it was set to and when aren\'t known.';
 
 /** Rows per page in both tables, until changed in a table's settings. */
 const PAGE_SIZE = 10;
@@ -109,7 +109,7 @@ export function CarrierCargoSection({ carriers, carrierId, onCarrierChange }) {
     key: 'takenAt',
     label: 'As Of',
     render: (row) => (
-      <span title={row.isGroup && row.carrierCount > 1 ? `The oldest of these ${row.carrierCount} carriers' copies. ${describeCopy(row.takenAt)}` : describeCopy(row.takenAt)}>
+      <span title={row.isGroup && row.carrierCount > 1 ? `The oldest of these ${row.carrierCount} carriers' updates. ${describeCopy(row.takenAt)}` : describeCopy(row.takenAt)}>
         {formatRelativeTime(row.takenAt)}
       </span>
     ),
@@ -174,7 +174,7 @@ export function CarrierCargoSection({ carriers, carrierId, onCarrierChange }) {
       </div>
       {holdCarriers.length === 0 ? (
         <div className="notice">
-          {'The journal can\'t say what other players bought from or sold to a carrier, so its cargo by commodity comes from Frontier\'s API: log in to it for the carrier\'s owner (or a member of its squadron) under Settings → Frontier API.'}
+          {'The journal can\'t say what other players bought from or sold to a carrier, so its cargo by commodity comes from Frontier API: log in to it for the carrier\'s owner (or a member of its squadron) under Settings → Frontier API.'}
         </div>
       ) : isGrouped ? (
         // Its own table settings: its columns and sort aren't the ungrouped table's.
@@ -218,14 +218,14 @@ const COPY_SERVED_MS = 60 * 60 * 1000;
 const COPY_MARGIN_MS = 30 * 1000;
 
 /** The hover text for a copy's time: what it is, and when the next one comes. */
-const describeCopy = (takenAt) => `Frontier's copy of the carrier, made ${formatDateTime(takenAt)}. Other players' trades on your orders show in the next one: EDJT asks for one every 2 hours.`;
+const describeCopy = (takenAt) => `From Frontier API, ${formatDateTime(takenAt)}. Other players' trades on your orders show at the next update: EDJT checks every 2 hours.`;
 
 /** One carrier's hold under the Cargo heading: its total, the copy's age, and the moves added since. */
 function HoldMeta({ hold }) {
   return (
     <p className="muted small">
       {`${formatNumber(hold.totalTonnes)} t · `}
-      <span title={describeCopy(hold.takenAt)}>{`from Frontier's API, ${formatRelativeTime(hold.takenAt)}`}</span>
+      <span title={describeCopy(hold.takenAt)}>{`from Frontier API, ${formatRelativeTime(hold.takenAt)}`}</span>
       {hold.movesSince > 0 && (
         <>
           {' · '}
@@ -257,7 +257,7 @@ function CarrierRefresh({ carrier }) {
     setResult({ message: null, copyKey: null });
     try {
       const answer = await postJson(`/api/frontier/carriers/${carrier.carrier_id}/refresh`);
-      if (!answer.isRefreshed) setResult({ message: 'Frontier sent the same copy back.', copyKey });
+      if (!answer.isRefreshed) setResult({ message: 'Frontier API had nothing newer.', copyKey });
     } catch (error) {
       setResult({ message: error.message, copyKey });
     } finally {
@@ -267,7 +267,7 @@ function CarrierRefresh({ carrier }) {
 
   const title = isWaiting
     ? `Frontier sends the same copy for an hour after making it: a new one can be had from ${formatDateTime(new Date(freshFromMs).toISOString())}.`
-    : 'Ask Frontier for a new copy of the carrier now';
+    : 'Get this carrier\'s latest data from Frontier API now';
   return (
     <div className="carrier-refresh">
       {message && <span className="muted small">{message}</span>}
@@ -287,7 +287,7 @@ const formatWait = (remainingMs) => `${Math.max(1, Math.ceil(remainingMs / 60000
  */
 function describeOrdersLeft(carrier) {
   if (!carrier.market_seen_at) {
-    return 'how much of each order is still unfilled. It shows once you open this carrier\'s market while docked there, or dock there with Frontier\'s API on (Settings).';
+    return 'how much of each order is still unfilled. It shows once you open this carrier\'s market while docked there, or dock there with Frontier API on (Settings).';
   }
   const source = ORDERS_LEFT_SOURCES[carrier.market_seen_source] ?? ORDERS_LEFT_SOURCES.market;
   return `how much of each order is still unfilled, as of ${formatRelativeTime(carrier.market_seen_at)} (from ${source}).`;

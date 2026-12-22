@@ -422,7 +422,7 @@ export class FrontierApi {
     const stored = this.frontierSettings.getCommander(commander.key);
     if (!stored.enabled) throw new FrontierError(`The Frontier API is off for CMDR ${commander.name}.`, { kind: 'refused' });
     const killSwitch = this.killSwitches?.check('frontier', target.base) ?? { isOff: false };
-    if (killSwitch.isOff) throw new FrontierError(`Polling Frontier's API is switched off: ${killSwitch.reason}`, { kind: 'refused' });
+    if (killSwitch.isOff) throw new FrontierError(`Polling Frontier API is switched off: ${killSwitch.reason}`, { kind: 'refused' });
     const cooldownKey = `${commander.key} ${target.base}`;
     const sinceLast = this.now() - (this.lastQueryAt.get(cooldownKey) ?? -Infinity);
     if (sinceLast < QUERY_COOLDOWN_MS) {
@@ -442,7 +442,7 @@ export class FrontierApi {
         token = await this.getAccessToken(commander, { forceRefresh: true });
         result = await this.request(host, target.path, token, timeoutMs);
         if (result.response.status === 401 || result.response.status === 422) {
-          this.endLogin(commander, new FrontierError('Frontier\'s API refused the login even after refreshing it.', { kind: 'login-needed', httpStatus: result.response.status }));
+          this.endLogin(commander, new FrontierError('Frontier API refused the login even after refreshing it.', { kind: 'login-needed', httpStatus: result.response.status }));
         }
       }
       // Before it's kept or shown anywhere.
@@ -450,14 +450,14 @@ export class FrontierApi {
       const record = await this.keepResponse(commander, target.path, result);
       const status = result.response.status;
       if (status === 418) {
-        this.recordActivity(commander.key, { action: 'query', path: target.path, ok: false, httpStatus: status, error: new FrontierError('Frontier\'s API is down for maintenance.', { kind: 'maintenance', httpStatus: status }) });
+        this.recordActivity(commander.key, { action: 'query', path: target.path, ok: false, httpStatus: status, error: new FrontierError('Frontier API is down for maintenance.', { kind: 'maintenance', httpStatus: status }) });
       } else if (status >= 500) {
-        this.recordActivity(commander.key, { action: 'query', path: target.path, ok: false, httpStatus: status, error: new FrontierError(`Frontier's API had a problem (${status}).`, { kind: 'unreachable', httpStatus: status }) });
+        this.recordActivity(commander.key, { action: 'query', path: target.path, ok: false, httpStatus: status, error: new FrontierError(`Frontier API had a problem (${status}).`, { kind: 'unreachable', httpStatus: status }) });
       } else if (status >= 400 && status !== 404) {
         // Refused, with the login working: an Epic account once got 400 "Please visit the store to
         // purchase Elite: Dangerous" (HTML) for every endpoint, the morning after it worked.
         const said = result.bodyText.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim().slice(0, 200);
-        this.recordActivity(commander.key, { action: 'query', path: target.path, ok: false, httpStatus: status, error: new FrontierError(`Frontier's API refused ${target.path} (${status})${said ? `: "${said}"` : '.'}`, { kind: 'refused', httpStatus: status }) });
+        this.recordActivity(commander.key, { action: 'query', path: target.path, ok: false, httpStatus: status, error: new FrontierError(`Frontier API refused ${target.path} (${status})${said ? `: "${said}"` : '.'}`, { kind: 'refused', httpStatus: status }) });
       } else {
         // Anything else is Frontier answering: the login works, whatever the answer says.
         this.recordActivity(commander.key, { action: 'query', path: target.path, ok: true, httpStatus: status });

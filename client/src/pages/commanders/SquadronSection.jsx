@@ -24,7 +24,7 @@ export default function SquadronSection({ commanderId, picker, journalSquadronNa
             return (
               <div className="notice">
                 {journalSquadronName
-                  ? <>{`The journal only gives ${journalSquadronName}'s name and your rank in it. Its members, perks, bank, and applications come from Frontier's API: `}<a href={FRONTIER_SETTINGS_HREF}>log in to it</a> for this commander.</>
+                  ? <>{`The journal only gives ${journalSquadronName}'s name and your rank in it. Its members, perks, bank, and applications come from Frontier API: `}<a href={FRONTIER_SETTINGS_HREF}>log in to it</a> for this commander.</>
                   : 'This commander isn\'t in a squadron.'}
               </div>
             );
@@ -52,7 +52,7 @@ function SquadronDetails({ squadron, commanderId }) {
         <Badge tone={details.isAcceptingNewMembers && !details.isFull ? 'live' : 'neutral'}>
           {details.isFull ? 'Full' : details.isAcceptingNewMembers ? 'Accepting Members' : 'Not Accepting Members'}
         </Badge>
-        <span className="muted small" title={formatDateTime(squadron.takenAt)}>{`From Frontier's API, ${formatRelativeTime(squadron.takenAt)}`}</span>
+        <span className="muted small" title={formatDateTime(squadron.takenAt)}>{`From Frontier API, ${formatRelativeTime(squadron.takenAt)}`}</span>
       </div>
       {details.motto && <p className="squadron-motto">{details.motto}</p>}
       {details.description && <p className="muted small">{details.description}</p>}

@@ -39,7 +39,7 @@ export default function FrontierApiSection() {
       {frontier && (
         <>
           {frontier.isMock && <p className="notice notice-info">This is a test copy: it logs in to a local stand-in for Frontier, not the real one. Its login page lets you pick how long logins last.</p>}
-          {frontier.stoppedReason && <p className="notice notice-error">EDJT has stopped polling Frontier's API: {frontier.stoppedReason}</p>}
+          {frontier.stoppedReason && <p className="notice notice-error">EDJT has stopped polling Frontier API: {frontier.stoppedReason}</p>}
           {!frontier.isSecure && <p className="notice notice-warning">Your connection to EDJT isn't encrypted. Changing the Frontier API configuration can only be done on the computer running EDJT or over HTTPS.</p>}
           {frontier.commanders.length === 0 ? <p className="muted">No commanders yet.</p> : (
             <div className="table-scroll">
@@ -240,7 +240,7 @@ function CommanderRow({ commander, canChange, isLoggingInHere, onLoginStarted })
       </td>
       <td>
         {commander.login ? (
-          <label className="checkbox-label" title={!commander.enabled && !canChange ? loginTitle : `EDJT ${commander.enabled ? 'polls' : 'doesn\'t poll'} Frontier's API for CMDR ${commander.name}`}>
+          <label className="checkbox-label" title={!commander.enabled && !canChange ? loginTitle : `EDJT ${commander.enabled ? 'polls' : 'doesn\'t poll'} Frontier API for CMDR ${commander.name}`}>
             <input
               type="checkbox"
               checked={isSaving ? chosenEnabled : commander.enabled}
@@ -394,7 +394,7 @@ function ApiExplorer({ frontier }) {
     <details className="details frontier-explorer">
       <summary>API Explorer</summary>
       <p className="muted small">
-        Sends a request to Frontier's API directly and shows the exact response, headers included. Each endpoint can be requested once a minute per
+        Sends a request to Frontier API directly and shows the exact response, headers included. Each endpoint can be requested once a minute per
         commander. Responses are kept until EDJT restarts.
       </p>
       {usable.length === 0 ? <p className="muted">Log in to Frontier API for a commander to use the explorer.</p> : (

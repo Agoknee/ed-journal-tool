@@ -179,7 +179,7 @@ function PauseIcon() {
 function FromFrontier({ at, children }) {
   if (!at) return children;
   return (
-    <span title={`From Frontier's API, ${formatDateTime(at)}: newer than the journal's`}>
+    <span title={`From Frontier API, ${formatDateTime(at)}: newer than the journal's`}>
       {children}
       <span className="muted"> · Frontier</span>
     </span>

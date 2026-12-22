@@ -101,6 +101,27 @@ test('carrier orders: the history keeps every order set, changed and cancelled, 
   });
 });
 
+test('carrier history: the search box filters jumps, bank transfers, and trade orders alike', async () => {
+  await withCarrier([
+    event('CarrierBankTransfer', { CarrierID: CARRIER_ID, Deposit: 1_000_000, PlayerBalance: 5_000_000, CarrierBalance: 9_000_000 }, T(1)),
+    event('CarrierBankTransfer', { CarrierID: CARRIER_ID, Withdraw: 500_000, PlayerBalance: 5_500_000, CarrierBalance: 8_500_000 }, T(2)),
+    event('CarrierJumpRequest', { CarrierID: CARRIER_ID, CarrierType: 'FleetCarrier', SystemName: 'HIP 57784', SystemAddress: 1, DepartureTime: T(3, 15) }, T(3)),
+    order('tritium', { SaleOrder: 100, Price: 50_000 }, T(4)),
+  ], null, async (getCarrier, fixture) => {
+    const count = async (table, search) => (await fixture.get(`/api/stats/carriers/${table}?commander=${fixture.commanderId()}&search=${encodeURIComponent(search)}`)).body.total;
+    // The carrier (by name or callsign) and the commander are in every table.
+    for (const table of ['jumps', 'transactions', 'orders']) {
+      assert.ok(await count(table, 'N8N-09L') > 0, `${table} by callsign`);
+      assert.ok(await count(table, 'test carrier') > 0, `${table} by carrier name`);
+      assert.ok(await count(table, 'tester') > 0, `${table} by commander (sessionStart's)`);
+      assert.equal(await count(table, 'nothing like it'), 0, `${table} with no match`);
+    }
+    assert.equal(await count('transactions', 'withdraw'), 1, 'a bank transfer by its type');
+    assert.equal(await count('jumps', 'HIP 57784'), 1, 'a jump by its system');
+    assert.equal(await count('orders', 'tritium'), 1, 'an order by its commodity');
+  });
+});
+
 test('carrier orders: stats with no space reserved mean the buy orders set before them are filled', async () => {
   const ordersBefore = [
     order('wine', { PurchaseOrder: 22_520, Price: 10_432 }, T(1)),

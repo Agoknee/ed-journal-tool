@@ -67,6 +67,10 @@ test('combat history: sessions with their kills, ship, place, rate and how they 
     const choices = await get('/filters');
     assert.deepEqual(choices.sessions.systems, [{ value: 'Anana', count: 2, label: 'Anana' }]);
     assert.deepEqual(choices.sessions.ships, [{ value: 'anaconda', count: 2, label: 'Anaconda' }]);
+    // And kills by your ship.
+    assert.deepEqual(choices.kills.ships, [{ value: 'anaconda', count: 4, label: 'Anaconda' }]);
+    assert.equal((await get('/kills?ship=anaconda')).total, 4);
+    assert.equal((await get('/kills?ship=python')).total, 0);
 
     const victims = await get('/victims');
     assert.deepEqual(victims.byVictim.map((row) => [row.name, row.kills, row.isThargoid]), [['Imperial Eagle', 3, false], ['Thargon', 1, true]]);
@@ -108,6 +112,10 @@ test('combat history: dying forfeits unclaimed bounties and bonds, but not Tharg
     assert.equal(byPlayer.ship_name, 'Big Stick');
     assert.equal(selfDestruct.cause, 'self_destruct');
     assert.equal(selfDestruct.vouchers_lost, 500);
+    // Filtering deaths by your ship, with the choices to filter by.
+    assert.deepEqual((await get('/filters')).deaths.ships, [{ value: 'anaconda', count: 2, label: 'Anaconda' }]);
+    assert.equal((await get('/deaths?ship=anaconda')).total, 2);
+    assert.equal((await get('/deaths?ship=python')).total, 0);
     const summary = await get('/summary');
     assert.equal(summary.deaths.vouchersLost, 7_500);
     assert.deepEqual(summary.deaths.byCause.map((cause) => cause.cause).sort(), ['player', 'self_destruct']);

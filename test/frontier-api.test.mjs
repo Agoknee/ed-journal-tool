@@ -259,7 +259,7 @@ test('frontier: an ended login asks for a new one; maintenance is a problem, not
     await setup.control('refusing');
     assert.equal((await setup.frontierApi.query(setup.commanderId(), '/profile')).httpStatus, 400);
     assert.deepEqual([setup.summary().status, setup.summary().lastActivity.kind], ['problem', 'refused']);
-    assert.equal(setup.summary().lastActivity.message, 'Frontier\'s API refused /profile (400): "Please Visit the store to purchase Elite: Dangerous."');
+    assert.equal(setup.summary().lastActivity.message, 'Frontier API refused /profile (400): "Please Visit the store to purchase Elite: Dangerous."');
     // Not an Epic login: still asked (a refusal there isn't known to pass by itself).
     assert.equal(setup.summary().isWaitingForGame, false);
     assert.equal(setup.frontierApi.canAsk(setup.frontierApi.findCommander(setup.commanderId())), true);

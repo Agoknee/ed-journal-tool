@@ -209,7 +209,7 @@ export class FrontierCarrierPolling {
     if (waiting) {
       throw Object.assign(new FrontierError(`Frontier only answers for an Epic account while the game is running on it, and for about an hour after: play CMDR ${waiting.name} to refresh this carrier.`, { kind: 'refused' }), { code: 'waiting-for-game' });
     }
-    if (!asker) throw Object.assign(new FrontierError('No commander who owns this carrier, or is in its squadron, is logged in to Frontier\'s API.', { kind: 'login-needed' }), { code: 'no-login' });
+    if (!asker) throw Object.assign(new FrontierError('No commander who owns this carrier, or is in its squadron, is logged in to Frontier API.', { kind: 'login-needed' }), { code: 'no-login' });
     if (member) return this.refreshSquadronCarrier(carrierId, member);
     const freshFrom = (copyTime) => {
       const at = copyTime ? Date.parse(copyTime) + FLEET_CARRIER_COPY_MS + COPY_MARGIN_MS : -Infinity;

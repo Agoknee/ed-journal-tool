@@ -590,7 +590,7 @@ EDJT asks Frontier for a new copy of the carrier every 2 hours. In between, EDJT
 
 ### Carrier History
 
-The search box and period menu at the top of *Carrier History* filter its tables by carrier, system, or commodity, and by time.
+The search box and period menu at the top of *Carrier History* filter all three of its tables. The search matches the carrier (name or callsign) and the commander in each, plus a jump's system, a bank transfer's type (deposit or withdraw), and a trade order's commodity.
 
 **Jumps** lists every jump requested, cancelled, or completed (*arrived*), with the time, the carrier, the system and body, the departure time, and the commander who scheduled it.
 
@@ -1132,7 +1132,7 @@ Click a session's start time to see only that session on the whole page: the til
 
 ![One session](images/combat-session.png)
 
-**Kills** lists every kill with its time, commander, kind (**Bounty**, **Combat Bond**, or **Capital Ship** bond), the victim, its faction, the reward, your ship, and where it was. The victim is the ship you destroyed, with the pilot's name and rank underneath when you'd scanned them. Filter the kills by kind, victim, and faction.
+**Kills** lists every kill with its time, commander, kind (**Bounty**, **Combat Bond**, or **Capital Ship** bond), the victim, its faction, the reward, your ship, and where it was. The victim is the ship you destroyed, with the pilot's name and rank underneath when you'd scanned them. Filter the kills by kind, victim, faction, and your ship.
 
 Thargoid kills are named by variant, such as **Cyclops Interceptor** or **Hydra Interceptor**. The journal logs a Thargoid bond without the ship, but each variant pays a fixed amount, so EDJT works it out from the reward. A reward that doesn't match a known variant shows as **Thargoid (unidentified)**.
 
@@ -1149,7 +1149,7 @@ Thargoid kills are named by variant, such as **Cyclops Interceptor** or **Hydra 
 - **Overheated:** heat damage just before the death
 - **No killer logged:** a crash, the environment, or something else the journal doesn't name
 
-Filter the deaths by cause, killer, and system. The table lists each death with its time, commander, cause, killer (with their rank, and how many others took part), the killer's ship, your ship, the system, and the vouchers lost.
+Filter the deaths by cause, killer, system, and your ship. The table lists each death with its time, commander, cause, killer (with their rank, and how many others took part), the killer's ship, your ship, the system, and the vouchers lost.
 
 ![Deaths](images/combat-deaths.png)
 
@@ -1347,7 +1347,7 @@ The table has a row for each commander:
   - **Frontier API Refused:** Frontier turned the request away with the login still working. **Log In Again** shows, as a new login may fix it.
   - **Waiting for the Game:** an Epic account. Frontier only answers for one while the game is running on it, and for about an hour after, so EDJT stops asking until that commander plays again. Logging in again doesn't help.
 - **Login:** the kind of account (Frontier, Steam, Epic, Xbox, or PlayStation), and when the login expires.
-- **Polling:** whether EDJT uses Frontier's API for the commander. Logging in turns it on.
+- **Polling:** whether EDJT uses Frontier API for the commander. Logging in turns it on.
 - **Log In**, **Log In Again** (once the login has ended, within 3 days of it ending, or when Frontier refused it), and **Log Out**.
 
 To log in:
@@ -1365,7 +1365,7 @@ EDJT keeps only your Frontier account number and the kind of account, never your
 
 Logging in, logging out, and turning polling on only work on the computer running EDJT, or over HTTPS. Turning polling off and the API Explorer work from any device.
 
-**API Explorer** (click it to expand it) sends a request to Frontier's API and shows exactly what comes back, headers included:
+**API Explorer** (click it to expand it) sends a request to Frontier API and shows exactly what comes back, headers included:
 
 - Pick a commander and an endpoint: `/profile`, `/market`, `/shipyard`, `/fleetcarrier`, `/squadron`, `/communitygoals`, `/journal`, or `/decode`. For `/journal`, pick a **Day**, or leave it empty for today. `/decode` shows what Frontier's login server says about the login, showing values only for fields known to be safe. Everything else, such as your name, email address, and your Steam or Epic login, says *removed by EDJT*.
 - Each endpoint can be asked once a minute for each commander, as Frontier asks. The button counts down until it can be asked again.

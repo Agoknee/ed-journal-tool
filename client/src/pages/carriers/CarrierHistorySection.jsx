@@ -19,7 +19,7 @@ export function CarrierHistorySection({ commanderFilter }) {
 
   return (
     <Section title="Carrier History">
-      <FilterBar filters={filters} updateFilter={updateFilter} searchPlaceholder="Search carrier, system or commodity…" />
+      <FilterBar filters={filters} updateFilter={updateFilter} searchPlaceholder="Search carrier, commander, system or commodity…" />
       <h3 id="carrier-jump-history" className="subheading">Jumps</h3>
       <DataTable
         tableId="carriers.jumps"

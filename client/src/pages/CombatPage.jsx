@@ -52,7 +52,7 @@ const KILL_KINDS = {
   bond: { label: 'Combat bond', plural: 'Combat Bonds', tone: 'accent' },
   capship: { label: 'Capital ship', plural: 'Capital Ship Bonds', tone: 'warning' },
 };
-const NO_KILL_FILTERS = { kind: '', faction: '', target: '' };
+const NO_KILL_FILTERS = { kind: '', faction: '', target: '', ship: '' };
 const LOST_VOUCHERS_NOTE = 'Bounties and combat bonds earned since the last hand-in, at face value (hand-ins often pay a bonus on top). Thargoid bonds aren\'t lost on death, so they aren\'t counted.';
 
 export default function CombatPage({ commanderFilter }) {
@@ -303,6 +303,7 @@ function KillsSection({ rangeParams, listParams, commanderFilter, killFilters, s
         />
         <ChoiceSearch label="All Victims" value={killFilters.target} choices={choicesRequest.data?.kills.targets} onChange={(value) => updateKillFilter('target', value)} />
         <ChoiceSearch label="All Factions" value={killFilters.faction} choices={choicesRequest.data?.kills.factions} onChange={(value) => updateKillFilter('faction', value)} />
+        <ChoiceSelect label="All Ships" value={killFilters.ship} choices={choicesRequest.data?.kills.ships} onChange={(value) => updateKillFilter('ship', value)} />
       </div>
       <DataTable
         tableId="combat.kills"
@@ -369,7 +370,7 @@ function SessionScatter({ sessions }) {
 }
 
 function DeathsSection({ listParams, commanderFilter }) {
-  const [deathFilters, setDeathFilters] = useState({ cause: '', killer: '', system: '' });
+  const [deathFilters, setDeathFilters] = useState({ cause: '', killer: '', system: '', ship: '' });
   const filterParams = { ...listParams, ...deathFilters };
   const tableState = useTableState({ tableId: 'combat.deaths', defaultSort: 'timestamp', pageSize: 10, resetKey: JSON.stringify(filterParams) });
   const deathsRequest = useApi('/api/stats/combat-history/deaths', { ...filterParams, ...tableState.queryParams });
@@ -409,6 +410,7 @@ function DeathsSection({ listParams, commanderFilter }) {
         <ChoiceSelect label="All Causes" value={deathFilters.cause} choices={causeChoices} onChange={(value) => updateDeathFilter('cause', value)} />
         <ChoiceSearch label="All Killers" value={deathFilters.killer} choices={choicesRequest.data?.deaths.killers} onChange={(value) => updateDeathFilter('killer', value)} />
         <ChoiceSearch label="All Systems" value={deathFilters.system} choices={choicesRequest.data?.deaths.systems} onChange={(value) => updateDeathFilter('system', value)} formatLabel={formatSystemName} />
+        <ChoiceSelect label="All Ships" value={deathFilters.ship} choices={choicesRequest.data?.deaths.ships} onChange={(value) => updateDeathFilter('ship', value)} />
       </div>
       <DataTable
         tableId="combat.deaths"
