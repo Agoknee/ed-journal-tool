@@ -271,6 +271,14 @@ button.last-tick:hover { border-color: var(--color-border); }
 .data-table tbody tr:hover { background: rgba(255, 255, 255, 0.025); }
 .align-right { text-align: right !important; }
 .clickable-row { cursor: pointer; }
+/* Rows that open (DataTable getSubRows): the ▸ before the first cell, and the rows under an opened one. */
+.row-toggle { background: none; border: none; padding: 0; margin-right: 6px; width: 1em; color: var(--color-text-muted); font: inherit; line-height: 1; }
+.row-toggle:hover { color: var(--color-text); }
+.row-toggle-placeholder { display: inline-block; width: 1em; margin-right: 6px; }
+/* A sub-row's first cell starts a little further in than its row's text. */
+.row-toggle-spacer { display: inline-block; width: calc(1em + 12px); margin-right: 6px; }
+.data-table tr.open-row td { border-bottom-color: transparent; }
+.data-table tr.sub-row td { background: rgba(255, 255, 255, 0.02); color: var(--color-text-muted); }
 .empty-cell { text-align: center !important; color: var(--color-text-muted); padding: 18px !important; }
 .sort-button { background: none; border: none; padding: 0; color: inherit; font: inherit; text-transform: inherit; letter-spacing: inherit; white-space: nowrap; text-align: inherit; }
 .sort-indicator { margin-left: 4px; color: var(--color-accent); }

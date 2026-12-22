@@ -85,6 +85,13 @@ export const shots = [
     await page.waitForTimeout(800);
     await scrollToSection('carrier-cargo-hold', 60)(page);
   } },
+  // After carrier-cargo: the switch is remembered for the rest of the run (the browser's storage).
+  { name: 'carrier-cargo-grouped', page: 'carriers', action: async (page) => {
+    await page.getByLabel('Group by Commodity').check();
+    await page.waitForTimeout(500);
+    await page.locator('#carrier-cargo .row-toggle').first().click();
+    await scrollToSection('carrier-cargo-hold', 60)(page);
+  } },
   section('carrier-jumps', 'carriers', 'carrier-jump-history'),
   section('carrier-bank', 'carriers', 'carrier-bank-history'),
   section('carrier-orders', 'carriers', 'carrier-order-history'),

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { postJson } from '../../api.js';
 import DataTable from '../../components/DataTable.jsx';
 import { useNow } from '../../hooks/use-now.js';
+import { STORED_BOOLEAN, useStoredState } from '../../hooks/use-stored-state.js';
 import { Badge, Section } from '../../components/ui.jsx';
 import { formatDateTime, formatFullCredits, formatNumber, formatRelativeTime } from '../../format.js';
 import { getCarrierLabel, toTitleCase } from './carrier-display.jsx';
@@ -26,6 +27,60 @@ const PAGE_SIZE = 10;
 /** An order with nothing left: a sold-out sell order (the game keeps those open) or a filled buy order. */
 const isDone = (order) => order.left === 0;
 
+/** Whether all carriers' cargo is grouped by commodity (remembered). */
+const GROUP_CARGO_STORAGE_KEY = 'carriers.groupCargoByCommodity';
+
+/**
+ * The commodity an order is for, as the hold's rows key it: an order's key is the commodity's, or
+ * "frontier:<commodity>:<type>" for one only Frontier lists (carriers.mjs).
+ */
+const getOrderCommodity = (orderKey) => (orderKey.startsWith('frontier:') ? orderKey.split(':')[1] : orderKey);
+
+/**
+ * All carriers' cargo as one row per commodity: its total and how many carriers hold it, opening to
+ * the same per-carrier rows the ungrouped table shows. Open orders are summed up per commodity too.
+ * @param {object[]} cargo the per-carrier rows (each with carrierId and commodity)
+ * @param {object[]} orders every chosen carrier's orders (each with carrierId and commodityKey)
+ */
+function groupCargoByCommodity(cargo, orders) {
+  const openOrders = orders.filter((order) => !isDone(order));
+  const ordersFor = (row) => openOrders.filter((order) => order.commodityKey === row.commodity && order.carrierId === row.carrierId);
+  const groups = new Map();
+  for (const row of cargo) {
+    const group = groups.get(row.commodity) ?? { rowKey: `commodity:${row.commodity}`, commodity: row.commodity, name: row.name, tonnes: 0, carrierRows: [] };
+    group.tonnes += row.tonnes;
+    group.carrierRows.push({ ...row, openOrders: ordersFor(row) });
+    groups.set(row.commodity, group);
+  }
+  return [...groups.values()].map((group) => {
+    const carrierRows = group.carrierRows.sort((first, second) => second.tonnes - first.tonnes);
+    // The oldest copy among them: the total is only as current as that.
+    const takenAt = carrierRows.map((row) => row.takenAt).sort()[0];
+    return {
+      ...group,
+      carrierRows,
+      takenAt,
+      carrierCount: carrierRows.length,
+      carrierLabel: carrierRows.length === 1 ? carrierRows[0].carrierLabel : `${carrierRows.length} carriers`,
+      openOrders: carrierRows.flatMap((row) => row.openOrders),
+      isGroup: true,
+    };
+  });
+}
+
+/** A grouped row's open orders ("Sell ×2 · Buy"), or a carrier's under it ("Sell, 12,450 left"). */
+function renderOpenOrders(row) {
+  if (row.openOrders.length === 0) return <span className="muted">—</span>;
+  if (!row.isGroup || row.carrierCount === 1) {
+    return row.openOrders.map((order) => `${toTitleCase(order.orderType)}${order.left > 0 ? `, ${formatNumber(order.left)} left` : ''}`).join(' · ');
+  }
+  return ['sell', 'buy']
+    .map((orderType) => [orderType, row.openOrders.filter((order) => order.orderType === orderType).length])
+    .filter(([, count]) => count > 0)
+    .map(([orderType, count]) => `${toTitleCase(orderType)}${count > 1 ? ` ×${count}` : ''}`)
+    .join(' · ');
+}
+
 /**
  * The carriers' trade orders and cargo in two tables, all carriers together or one chosen (the
  * cards' summary line chooses one). Kept off the cards so their heights don't change.
@@ -37,13 +92,28 @@ export function CarrierCargoSection({ carriers, carrierId, onCarrierChange }) {
   const isOneCarrier = chosenCarriers.length === 1;
   // Keyed by the order's own key: one only Frontier lists can share a commodity's name with another kind.
   const orders = chosenCarriers.flatMap((carrier) => Object.entries(carrier.trade_orders ?? {})
-    .map(([orderKey, order]) => ({ ...order, carrierId: carrier.carrier_id, carrierLabel: describeCarrier(carrier), rowKey: `${carrier.carrier_id}:${orderKey}` })))
+    .map(([orderKey, order]) => ({
+      ...order, carrierId: carrier.carrier_id, carrierLabel: describeCarrier(carrier), commodityKey: getOrderCommodity(orderKey), rowKey: `${carrier.carrier_id}:${orderKey}`,
+    })))
     // Open orders first, then done ones; each newest first.
     .sort((first, second) => Number(isDone(first)) - Number(isDone(second)) || String(second.updatedAt ?? '').localeCompare(String(first.updatedAt ?? '')));
   const holdCarriers = chosenCarriers.filter((carrier) => carrier.hold);
   const cargo = holdCarriers.flatMap((carrier) => carrier.hold.commodities
-    .map((row) => ({ ...row, carrierLabel: describeCarrier(carrier), takenAt: carrier.hold.takenAt, rowKey: `${carrier.carrier_id}:${row.commodity}` })));
+    .map((row) => ({ ...row, carrierId: carrier.carrier_id, carrierLabel: describeCarrier(carrier), takenAt: carrier.hold.takenAt, rowKey: `${carrier.carrier_id}:${row.commodity}` })));
   const carrierColumn = { key: 'carrierLabel', label: 'Carrier' };
+  const [isGroupedSetting, changeIsGrouped] = useStoredState(GROUP_CARGO_STORAGE_KEY, false, STORED_BOOLEAN);
+  // Grouping only means something with several carriers' cargo.
+  const canGroup = !isOneCarrier && holdCarriers.length > 1;
+  const isGrouped = canGroup && isGroupedSetting;
+  const asOfColumn = {
+    key: 'takenAt',
+    label: 'As Of',
+    render: (row) => (
+      <span title={row.isGroup && row.carrierCount > 1 ? `The oldest of these ${row.carrierCount} carriers' copies. ${describeCopy(row.takenAt)}` : describeCopy(row.takenAt)}>
+        {formatRelativeTime(row.takenAt)}
+      </span>
+    ),
+  };
 
   return (
     <Section
@@ -95,11 +165,36 @@ export function CarrierCargoSection({ carriers, carrierId, onCarrierChange }) {
             : <p className="muted small">Choose a carrier above to refresh its cargo.</p>)}
         </div>
         {isOneCarrier && holdCarriers.length === 1 && <CarrierRefresh carrier={holdCarriers[0]} />}
+        {canGroup && (
+          <label className="checkbox">
+            <input type="checkbox" checked={isGroupedSetting} onChange={(changeEvent) => changeIsGrouped(changeEvent.target.checked)} />
+            Group by Commodity
+          </label>
+        )}
       </div>
       {holdCarriers.length === 0 ? (
         <div className="notice">
           {'The journal can\'t say what other players bought from or sold to a carrier, so its cargo by commodity comes from Frontier\'s API: log in to it for the carrier\'s owner (or a member of its squadron) under Settings → Frontier API.'}
         </div>
+      ) : isGrouped ? (
+        // Its own table settings: its columns and sort aren't the ungrouped table's.
+        <DataTable
+          tableId="carriers.cargoByCommodity"
+          pageSize={PAGE_SIZE}
+          pageResetKey={carrierId}
+          rowKey="rowKey"
+          rows={groupCargoByCommodity(cargo, orders)}
+          getSubRows={(row) => (row.carrierCount > 1 ? row.carrierRows : null)}
+          defaultSort={{ value: 'tonnes', order: 'desc' }}
+          columns={[
+            // A carrier's row under a commodity leaves the commodity out: it's the one above.
+            { key: 'name', label: 'Commodity', render: (row) => (row.isGroup ? row.name : '') },
+            { key: 'tonnes', label: 'Tonnes', align: 'right', render: (row) => formatNumber(row.tonnes) },
+            { ...carrierColumn, sortValue: (row) => (row.isGroup ? row.carrierCount : null) },
+            asOfColumn,
+            { key: 'openOrders', label: 'Open Orders', sortValue: (row) => row.openOrders.length, render: renderOpenOrders },
+          ]}
+        />
       ) : (
         <DataTable
           tableId="carriers.cargo"
@@ -108,10 +203,7 @@ export function CarrierCargoSection({ carriers, carrierId, onCarrierChange }) {
           rowKey="rowKey"
           rows={cargo}
           columns={[
-            ...(isOneCarrier ? [] : [
-              carrierColumn,
-              { key: 'takenAt', label: 'As Of', render: (row) => <span title={describeCopy(row.takenAt)}>{formatRelativeTime(row.takenAt)}</span> },
-            ]),
+            ...(isOneCarrier ? [] : [carrierColumn, asOfColumn]),
             { key: 'name', label: 'Commodity' },
             { key: 'tonnes', label: 'Tonnes', align: 'right', render: (row) => formatNumber(row.tonnes) },
           ]}

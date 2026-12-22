@@ -13,6 +13,9 @@ import TableSettingsDialog from './TableSettingsDialog.jsx';
  *   width instead of sharing the table's spare width. sortKey sorts on the server (with `sorting`);
  *   without `sorting`, rows are sorted here by sortValue(row), or by row[key] when that's a plain value.
  * rowClassName?(row): extra class names for a row
+ * getSubRows?(row): rows shown under a row once it's opened (clicking it, or its ▸), in the same
+ *   columns. Only the rows themselves are sorted and paged; their sub-rows stay in the order given.
+ *   Rows with none (null or empty) don't open.
  * Server-side: pagination: { total, limit, offset, onOffsetChange }, sorting from useTableState
  * Client-side: pageSize pages the rows here; pageResetKey returns to the first page when it changes;
  *   defaultSort ({ value: column key, order }) applies until a sort is chosen
@@ -31,6 +34,7 @@ export default function DataTable({
   rows,
   rowKey = 'id',
   rowClassName,
+  getSubRows,
   pagination,
   sorting,
   pageSize: defaultPageSize,
@@ -45,6 +49,13 @@ export default function DataTable({
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [clientPage, setClientPage] = useState({ offset: 0, resetKey: pageResetKey });
   if (clientPage.resetKey !== pageResetKey) setClientPage({ offset: 0, resetKey: pageResetKey });
+  // Opened rows (getSubRows), by row key: they stay open across live refreshes, which bring new row objects.
+  const [openRowKeys, setOpenRowKeys] = useState(() => new Set());
+  const toggleRow = (key) => setOpenRowKeys((currentKeys) => {
+    const nextKeys = new Set(currentKeys);
+    if (!nextKeys.delete(key)) nextKeys.add(key);
+    return nextKeys;
+  });
 
   useEffect(() => {
     const handleSettingsChange = (changeEvent) => {
@@ -233,26 +244,60 @@ export default function DataTable({
                 </td>
               </tr>
             )}
-            {displayedRows.map((row, rowIndex) => (
-              <tr
-                key={row[rowKey] ?? rowIndex}
-                className={[
-                  onRowClick && 'clickable-row',
-                  rowClassName?.(row),
-                  !isRowOnPage(rowIndex) && 'collapsed-row',
-                  // The last row on the page has no bottom border (the table's own border is below it).
-                  rowIndex === displayedRows.length - collapsedRowCountAfter - 1 && 'last-page-row',
-                ].filter(Boolean).join(' ') || undefined}
-                aria-hidden={isRowOnPage(rowIndex) ? undefined : true}
-                onClick={onRowClick ? () => onRowClick(row) : undefined}
-              >
-                {visibleColumns.map((column) => (
-                  <td key={column.key} className={getCellClassName(column)}>
-                    {column.render ? column.render(row) : formatCellValue(row[column.key])}
-                  </td>
-                ))}
-              </tr>
-            ))}
+            {displayedRows.flatMap((row, rowIndex) => {
+              const key = row[rowKey] ?? rowIndex;
+              const subRows = getSubRows?.(row) ?? [];
+              const canOpen = subRows.length > 0;
+              const isOpen = canOpen && openRowKeys.has(key) && isRowOnPage(rowIndex);
+              // The last row on the page has no bottom border (the table's own border is below it): an
+              // opened row's last sub-row, if it's open.
+              const isLastOnPage = rowIndex === displayedRows.length - collapsedRowCountAfter - 1;
+              const handleClick = onRowClick ? () => onRowClick(row) : canOpen ? () => toggleRow(key) : undefined;
+              const renderCells = (cellRow, isSubRow) => visibleColumns.map((column, columnIndex) => (
+                <td key={column.key} className={getCellClassName(column)}>
+                  {columnIndex === 0 && canOpen && !isSubRow && (
+                    <button
+                      type="button"
+                      className="row-toggle"
+                      aria-expanded={isOpen}
+                      aria-label={isOpen ? 'Close row' : 'Open row'}
+                      onClick={(clickEvent) => { clickEvent.stopPropagation(); toggleRow(key); }}
+                    >
+                      {isOpen ? '▾' : '▸'}
+                    </button>
+                  )}
+                  {columnIndex === 0 && isSubRow && <span className="row-toggle-spacer" aria-hidden="true" />}
+                  {/* Rows that don't open line up with those that do. */}
+                  {columnIndex === 0 && getSubRows && !canOpen && !isSubRow && <span className="row-toggle-placeholder" aria-hidden="true" />}
+                  {column.render ? column.render(cellRow) : formatCellValue(cellRow[column.key])}
+                </td>
+              ));
+              const rowElement = (
+                <tr
+                  key={key}
+                  className={[
+                    (onRowClick || canOpen) && 'clickable-row',
+                    rowClassName?.(row),
+                    isOpen && 'open-row',
+                    !isRowOnPage(rowIndex) && 'collapsed-row',
+                    isLastOnPage && !isOpen && 'last-page-row',
+                  ].filter(Boolean).join(' ') || undefined}
+                  aria-hidden={isRowOnPage(rowIndex) ? undefined : true}
+                  onClick={handleClick}
+                >
+                  {renderCells(row, false)}
+                </tr>
+              );
+              if (!isOpen) return [rowElement];
+              return [rowElement, ...subRows.map((subRow, subRowIndex) => (
+                <tr
+                  key={`${key}:${subRow[rowKey] ?? subRowIndex}`}
+                  className={['sub-row', rowClassName?.(subRow), isLastOnPage && subRowIndex === subRows.length - 1 && 'last-page-row'].filter(Boolean).join(' ')}
+                >
+                  {renderCells(subRow, true)}
+                </tr>
+              ))];
+            })}
           </tbody>
         </table>
       </div>

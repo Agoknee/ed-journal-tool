@@ -584,6 +584,10 @@ EDJT asks Frontier for a new copy of the carrier every 2 hours. In between, EDJT
 
 ![A carrier's cargo by commodity, from the Frontier API](images/carrier-cargo.png)
 
+**Group by Commodity** (with every carrier shown, once more than one carrier's cargo is known) lists each commodity once instead: its total **Tonnes** across your carriers, which **Carrier** holds it (or how many), **As Of** (the oldest of their copies, since the total is only as current as that), and **Open Orders** on it ("Sell ×2 · Buy"). Click a commodity held by more than one carrier, or its **▸**, to open it to each carrier's tonnes, copy age, and orders (with what's left on them). EDJT remembers whether it's on.
+
+![Every carrier's cargo grouped by commodity, one opened](images/carrier-cargo-grouped.png)
+
 ### Carrier History
 
 The search box and period menu at the top of *Carrier History* filter its tables by carrier, system, or commodity, and by time.
