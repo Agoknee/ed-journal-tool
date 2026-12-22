@@ -41,6 +41,34 @@ const SIMULATED_COMMANDER = 'BENDER';
 /** The hauling project whose card is shown: a colonisation build, with several carriers and materials. */
 const HAULING_PROJECT = 'Rabinowitz Works';
 
+/**
+ * Every shot's API answers, before names are replaced: the Frontier API logins as they usually look,
+ * whatever the logins in the copy of your data are doing (a copy's logins end once you log in again
+ * with your own EDJT, and every page would show their banners). Logged-in commanders show connected,
+ * an Epic one waiting for the game, one with polling off; commanders not logged in stay so.
+ */
+export function rewriteApiJson(url, value) {
+  if (!new URL(url).pathname.endsWith('/api/frontier')) return value;
+  const minutesAgoIso = (minutes) => new Date(Date.now() - minutes * 60 * 1000).toISOString();
+  const loggedIn = value.commanders.filter((commander) => commander.login);
+  const commanders = value.commanders.map((commander) => {
+    const index = loggedIn.indexOf(commander);
+    if (index === -1) return commander;
+    const query = (path, minutes) => ({ action: 'query', path, ok: true, at: minutesAgoIso(minutes), httpStatus: 200, kind: null, message: null });
+    const base = {
+      ...commander, enabled: true, status: 'connected', loginNeeded: null, isWaitingForGame: false,
+      login: { ...commander.login, endsAt: new Date(Date.now() + (24 - index * 3) * 24 * 60 * 60 * 1000).toISOString() },
+      lastActivity: query(index % 2 ? '/squadron' : '/fleetcarrier', 12 + index * 7),
+    };
+    if (commander.login.platform === 'epic') {
+      return { ...base, status: 'problem', isWaitingForGame: true, lastActivity: { ...base.lastActivity, ok: false, httpStatus: 422, kind: 'refused', message: 'Frontier API refused the request.' } };
+    }
+    if (index === loggedIn.length - 1) return { ...base, enabled: false };
+    return base;
+  });
+  return { ...value, commanders };
+}
+
 const section = (name, page, targetId, extra = {}) => ({ name, page, action: targetId ? scrollToSection(targetId) : undefined, ...extra });
 
 export const shots = [
@@ -197,6 +225,8 @@ export const shots = [
 
   section('settings', 'settings'),
   section('settings-reporting', 'settings', 'settings-reporting'),
+  // From the copy of your data (the simulated session has no Frontier logins), shown as usual (rewriteApiJson).
+  section('settings-frontier-api', 'settings', 'settings-frontier'),
   section('settings-afk-monitor', 'settings', 'settings-afk-monitor'),
   section('settings-database', 'settings', 'settings-database'),
   { name: 'settings-sql', page: 'settings', settle: 2500, action: async (page) => {
@@ -225,4 +255,12 @@ export const shots = [
     await page.locator('button[aria-label*="menu" i]').first().click();
   } },
   { name: 'mobile-missions', page: 'missions', viewport: PHONE_VIEWPORT },
+
+  // Last: a catch-up written into the simulated session (simulated-session.mjs writeCatchUp) stays
+  // waiting, so every simulated page after it would show its banner. Choose… opened on it.
+  { name: 'reporting-catch-up', page: 'commanders', isSimulated: true, prepare: (simulation) => simulation.writeCatchUp(), action: async (page) => {
+    const notice = page.locator('.notice', { hasText: 'wait to be sent or discarded' }).first();
+    await notice.getByRole('button', { name: 'Choose…' }).click();
+    await notice.locator('.catch-up-grid').waitFor();
+  } },
 ];

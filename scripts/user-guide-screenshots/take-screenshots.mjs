@@ -20,7 +20,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { chromium } from 'playwright-core';
 import { buildAnonymizer } from './anonymizer.mjs';
-import { shots, viewport } from './shots.mjs';
+import { rewriteApiJson, shots, viewport } from './shots.mjs';
 import { startSimulatedEdjt } from './simulated-session.mjs';
 
 const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
@@ -73,7 +73,8 @@ await context.route('**/api/**', async (route) => {
   const response = await route.fetch({ url }).catch(() => route.fetch({ url })).catch(() => null);
   if (!response) return route.abort().catch(() => {});
   if (!(response.headers()['content-type'] ?? '').includes('json')) return route.fulfill({ response });
-  const body = JSON.stringify(rewriteValue(await response.json()));
+  // Pages shown as they usually are, where the copy of your data isn't (shots.mjs rewriteApiJson).
+  const body = JSON.stringify(rewriteValue(rewriteApiJson(url, await response.json())));
   return route.fulfill({ response, body, headers: { ...response.headers(), 'content-length': String(Buffer.byteLength(body)) } });
 });
 
@@ -93,6 +94,8 @@ for (const shot of selectedShots) {
   const page = await context.newPage();
   try {
     if (shot.viewport) await page.setViewportSize(shot.viewport);
+    // Something written into the simulated session first (shots.mjs: the catch-up).
+    if (shot.prepare) await shot.prepare(simulation);
     const origin = shot.isSimulated ? simulation.origin : shot.isFromAnotherDevice ? findLanOrigin() : options.base;
     if (!origin) throw new Error('no LAN address found');
     await page.goto(`${origin}/#/${shot.page}`);
