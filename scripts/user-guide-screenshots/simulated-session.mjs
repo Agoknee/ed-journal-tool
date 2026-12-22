@@ -25,6 +25,9 @@
  * Reporting button on his card is green with something sent. It goes to the local stand-ins
  * (--mock-reporting): the development server's, or this EDJT's own.
  *
+ * For the last shots, writeCatchUp adds a finished journal from yesterday (an exploration trip),
+ * held as a catch-up and left waiting: the banner, and choosing what of it to send.
+ *
  * startSimulatedEdjt runs a separate EDJT from source on those journals alone, with its own data
  * folder in %TEMP%, so it goes through the real ingester and stats like a real session, and neither
  * your EDJT, its database nor the test copy is touched. Systems, stations and factions are made up.
@@ -343,6 +346,50 @@ function buildHaulingJournal() {
   });
 }
 
+/** Made-up systems for the catch-up's exploration trip: [name, address, position, bodies scanned]. */
+const CATCH_UP_SYSTEMS = [
+  ['Vergon 6', 9_000_101, [131.4, -28.7, 70.2], 4],
+  ['Chapek 9', 9_000_102, [148.9, -25.3, 77.6], 3],
+  ['Amphibios 9', 9_000_103, [163.2, -21.8, 85.1], 5],
+];
+
+/**
+ * A finished session from yesterday, while EDJT wasn't running: an exploration trip out from the
+ * origin, jumping and scanning bodies, and back. Read now, it's held as a catch-up.
+ */
+function buildCatchUpEvents() {
+  const startMinutes = 26 * 60;
+  let minutes = startMinutes;
+  const next = (step = 1) => (minutes -= step);
+  const events = [
+    entry(minutes, 'Fileheader', { part: 1, language: 'English/UK', Odyssey: true, gameversion: '4.2.1.0', build: 'r310000/r0 ' }),
+    entry(minutes, 'Commander', { FID: COMMANDER.fid, Name: COMMANDER.name }),
+    entry(minutes, 'LoadGame', { FID: COMMANDER.fid, Commander: COMMANDER.name, Horizons: true, Odyssey: true, Ship: 'federation_corvette', Ship_Localised: 'Federal Corvette', ShipID: 7, ShipName: 'Bending Unit', ShipIdent: 'BR-22', FuelLevel: FUEL_CAPACITY, FuelCapacity: FUEL_CAPACITY, GameMode: 'Solo', Credits: CREDITS, Loan: 0 }),
+    entry(next(), 'Location', { Docked: true, StationName: ORIGIN.station, StationType: 'Orbis', MarketID: ORIGIN.marketId, StarSystem: ORIGIN.system, SystemAddress: ORIGIN.address, StarPos: ORIGIN.starPos }),
+    entry(next(), 'Undocked', { StationName: ORIGIN.station, MarketID: ORIGIN.marketId }),
+  ];
+  for (const [system, address, starPos, bodyCount] of CATCH_UP_SYSTEMS) {
+    events.push(
+      entry(next(3), 'FSDJump', { StarSystem: system, SystemAddress: address, StarPos: starPos, JumpDist: 16.2, FuelUsed: 3.4, FuelLevel: 58.2, SystemAllegiance: '', SystemEconomy: '$economy_None;', SystemGovernment: '$government_None;', SystemSecurity: '$GAlAXY_MAP_INFO_state_anarchy;', Population: 0, Body: `${system} A`, BodyID: 1, BodyType: 'Star' }),
+      entry(next(), 'FSSDiscoveryScan', { Progress: 1, BodyCount: bodyCount, NonBodyCount: 0, SystemName: system, SystemAddress: address }),
+    );
+    for (let body = 1; body <= bodyCount; body += 1) {
+      events.push(entry(next(), 'Scan', {
+        ScanType: 'Detailed', BodyName: `${system} ${body}`, BodyID: body + 1, Parents: [{ Star: 1 }], StarSystem: system, SystemAddress: address,
+        DistanceFromArrivalLS: 220 * body, TidalLock: false, TerraformState: '', PlanetClass: body % 2 ? 'Icy body' : 'Rocky body', Atmosphere: '',
+        Volcanism: '', MassEM: 0.12 * body, Radius: 2_100_000 * body, SurfaceGravity: 3.1, SurfaceTemperature: 140, Landable: true,
+        WasDiscovered: false, WasMapped: false,
+      }));
+    }
+  }
+  events.push(
+    entry(next(3), 'FSDJump', { StarSystem: ORIGIN.system, SystemAddress: ORIGIN.address, StarPos: ORIGIN.starPos, JumpDist: 16.2, FuelUsed: 3.4, FuelLevel: 48.1, SystemAllegiance: 'Independent', SystemEconomy: '$economy_Industrial;', SystemGovernment: '$government_Democracy;', SystemSecurity: '$SYSTEM_SECURITY_medium;', Population: 4_200_000 }),
+    entry(next(5), 'Docked', { StationName: ORIGIN.station, StationType: 'Orbis', MarketID: ORIGIN.marketId, StarSystem: ORIGIN.system, SystemAddress: ORIGIN.address }),
+    entry(next(), 'Shutdown'),
+  );
+  return events;
+}
+
 /** The game names a journal by when it was started, in UTC. */
 function journalFileName(events) {
   return `Journal.${events[0].timestamp.replace(/[-:]/g, '').replace('Z', '').replace(/^(\d{4})(\d{2})(\d{2})/, '$1-$2-$3')}.01.log`;
@@ -451,9 +498,7 @@ export async function startSimulatedEdjt() {
       return scan && scan.totalFiles > 0 && !scan.isScanning;
     });
     await wait(WATCHER_SETTLE_MS);
-    // By name: the miner joins once the session under way is read.
-    const findCommander = (reporting) => reporting?.commanders?.find((candidate) => candidate.name === COMMANDER.name);
-    const commander = await waitFor('the commander', async () => findCommander(await readJson(`${origin}/api/reporting`)));
+    const commander = await waitFor('the commander', async () => findCommanderByName(await readJson(`${origin}/api/reporting`)));
     const commanderUrl = `${origin}/api/reporting/commanders/${commander.id}`;
     await turnOnReporting(commanderUrl);
     writeLiveSession(journalDirectory);
@@ -463,7 +508,7 @@ export async function startSimulatedEdjt() {
     // The session is from before it was read, so it's held as a catch-up: sent here, as the user would.
     let hasSentCatchUp = false;
     await waitFor('the reports sent', async () => {
-      const current = findCommander(await readJson(`${origin}/api/reporting`));
+      const current = findCommanderByName(await readJson(`${origin}/api/reporting`));
       const services = Object.values(current?.services ?? {});
       const errors = services.map((service) => service.error).filter(Boolean);
       if (errors.length > 0) throw new Error(`Reporting stopped for the simulated commander: ${errors.join('; ')}`);
@@ -478,8 +523,30 @@ export async function startSimulatedEdjt() {
     stop();
     throw error;
   }
-  return { origin, stop };
+
+  /**
+   * Writes yesterday's exploration trip (buildCatchUpEvents) and waits until it's held as a
+   * catch-up, left undecided. For the last shots only: every page shows its banner from then on.
+   */
+  async function writeCatchUp() {
+    writeJournal(journalDirectory, buildCatchUpEvents());
+    const catchUpDeadline = Date.now() + READY_TIMEOUT_MS;
+    while (Date.now() < catchUpDeadline) {
+      const current = findCommanderByName(await readJson(`${origin}/api/reporting`));
+      if (current?.catchUp.count > 0) {
+        // The rest of the file read too, before the counts are shown.
+        await wait(3000);
+        return;
+      }
+      await wait(1000);
+    }
+    throw new Error(`The simulated EDJT didn't hold the catch-up within ${READY_TIMEOUT_MS / 1000} s; see ${logPath}`);
+  }
+  return { origin, stop, writeCatchUp };
 }
+
+/** The simulated commander in the reporting summary, by name: the miner joins once the session under way is read. */
+const findCommanderByName = (reporting) => reporting?.commanders?.find((candidate) => candidate.name === COMMANDER.name);
 
 const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 

@@ -1137,6 +1137,8 @@ Click a session's start time to see only that session on the whole page: the til
 
 Thargoid kills are named by variant, such as **Cyclops Interceptor** or **Hydra Interceptor**. The journal logs a Thargoid bond without the ship, but each variant pays a fixed amount, so EDJT works it out from the reward. A reward that doesn't match a known variant shows as **Thargoid (unidentified)**.
 
+Filter the kills by kind, victim, faction, and your ship.
+
 ![Kills](images/combat-kills.png)
 
 **Deaths** starts with a button for each cause of death, with how many deaths and the vouchers lost to them. Click a cause to list only those deaths, and click it again to list them all. The causes are:
@@ -1330,6 +1332,8 @@ How sending works:
 
 ![Reporting](images/settings-reporting.png)
 
+![A catch-up waiting, with Choose… open](images/reporting-catch-up.png)
+
 The main [README](../../README.md#how-it-works) lists exactly what's sent to each service.
 
 ### Frontier API
@@ -1350,6 +1354,8 @@ The table has a row for each commander:
 - **Login:** the kind of account (Frontier, Steam, Epic, Xbox, or PlayStation), and when the login expires.
 - **Polling:** whether EDJT uses Frontier API for the commander. Logging in turns it on.
 - **Log In**, **Log In Again** (once the login has ended, within 3 days of it ending, or when Frontier refused it), and **Log Out**.
+
+![Frontier API](images/settings-frontier-api.png)
 
 To log in:
 
