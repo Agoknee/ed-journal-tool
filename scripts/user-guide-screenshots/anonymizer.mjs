@@ -7,8 +7,10 @@
  * - Your own names (commanders, carriers, ships, squadrons) come from names.local.mjs, which git
  *   ignores: the real names in it are what the screenshots hide.
  * - Other players are found in the database: carrier names (from the market directory and carrier
- *   signals), chat senders, player interdictors and killers. They get names made from Futurama ones.
- * - Player chat messages are replaced with stock lines: other people's words aren't ours to publish.
+ *   signals), chat senders, player interdictors and killers, and squadron applicants. They get names
+ *   made from Futurama ones.
+ * - Player chat messages, and squadrons' mottos and descriptions, are replaced with stock lines: other
+ *   people's words aren't ours to publish.
  * - FIDs, carrier IDs (market IDs), callsigns and the Windows/Linux user name in paths are replaced
  *   by rule, wherever they appear.
  * NPCs, stations, systems and factions keep their game names, apart from staging in names.local.mjs:
@@ -46,6 +48,8 @@ const CHAT_LINES = ['o7', 'Good news, everyone!', 'Shut up and take my credits!'
   'Slurm run, anyone?', 'stack is done, handing in', 'Neat', 'Not sure if docking or just crashing', 'fly safe',
   'Wing up?', 'carrier jumping in 15', 'I am the Delivery Boy', 'Sweet zombie Jesus, that was close',
   'Hooray, a happy ending for the rich people', 'ok', 'lol', 'gg'];
+const SQUADRON_MOTTO = 'We deliver!';
+const SQUADRON_DESCRIPTION = 'The finest delivery crew this side of the Neutral Planet. New crew welcome: bring your own ship.';
 
 // The same real name always gets the same made-up one, so a player or carrier reads the same on every page.
 function makePersonName(realName) {
@@ -110,6 +114,13 @@ export async function buildAnonymizer(runQuery, names) {
   const playerKillers = (await runQuery(`SELECT DISTINCT killer_name FROM combat_deaths
       WHERE cause IN (${PLAYER_CAUSES.map((cause) => `'${cause}'`).join(', ')}) AND killer_name IS NOT NULL`)).map(([name]) => name);
   for (const name of playerKillers) knownPlayerNames.add(name);
+  // Commanders applying to your squadrons (the Squadron section), from Frontier's answers.
+  const applicantNames = [];
+  // A database from before schema 7 has no frontier_squadrons table, and no applicants to hide.
+  const squadronRows = await runQuery('SELECT details FROM frontier_squadrons').catch(() => []);
+  for (const [details] of squadronRows) {
+    for (const application of JSON.parse(details ?? '{}').applications ?? []) applicantNames.push(application.name);
+  }
 
   // Staging (see names.example.mjs): systems shown under other names, and where commanders are shown.
   const systemRenames = (names.systemRenames ?? []).map(({ from, to, keepFor = [] }) => ({
@@ -216,6 +227,11 @@ export async function buildAnonymizer(runQuery, names) {
         result[childKey] = CHAT_LINES[hashText(child) % CHAT_LINES.length];
       } else if (isNpc && PERSON_KEYS.has(childKey) && !knownPlayerNames.has(child)) {
         result[childKey] = child;
+      } else if (key === 'applications' && childKey === 'name' && typeof child === 'string') {
+        result[childKey] = makePersonName(child);
+      } else if ((childKey === 'motto' || childKey === 'description') && 'memberCount' in value) {
+        // A squadron's own words, written by its leaders: stock lines instead.
+        result[childKey] = childKey === 'motto' ? SQUADRON_MOTTO : SQUADRON_DESCRIPTION;
       } else if (PERSON_KEYS.has(key) && (childKey === 'value' || childKey === 'label') && knownPlayerNames.has(child)) {
         // A filter's options ("killers": [{ value, label }]): NPCs stay, players are renamed.
         result[childKey] = makePersonName(child);
@@ -240,7 +256,7 @@ export async function buildAnonymizer(runQuery, names) {
     ...commanders.map(([name]) => name), ...fakeFids.keys(), userName,
     ...ownReplacements.map(([real]) => real).filter((real) => real.length > 5),
     ...[...otherCarrierNames.keys()].filter((name) => name.length > 4),
-    ...[...knownPlayerNames, ...playerKillers].filter((name) => name.length > 5),
+    ...[...knownPlayerNames, ...playerKillers, ...applicantNames].filter((name) => name.length > 5),
     ...(await runQuery('SELECT callsign FROM carriers WHERE callsign IS NOT NULL')).map(([callsign]) => callsign),
     ...Object.keys(shortCallsigns),
     ...(names.leakChecks ?? []),

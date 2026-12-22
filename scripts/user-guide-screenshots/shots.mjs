@@ -67,6 +67,8 @@ export const shots = [
   section('ranks', 'commanders', 'commanders-ranks'),
   section('credits', 'commanders', 'commanders-credits'),
   section('engineers', 'commanders', 'commanders-engineers'),
+  // From the copy of your data: the simulated session has no Frontier API, so no squadron details.
+  section('squadron', 'commanders', 'commanders-squadron'),
 
   section('carriers', 'carriers'),
   section('carrier-cards', 'carriers', 'carrier-details'),
@@ -79,7 +81,7 @@ export const shots = [
   } },
   // From the copy of your data: the simulated session has no Frontier API, so no cargo by commodity.
   { name: 'carrier-cargo', page: 'carriers', action: async (page) => {
-    await page.locator('.carrier-cargo-summary', { hasText: 'Hold' }).first().click();
+    await page.locator('.carrier-cargo-summary', { hasText: 'Cargo' }).first().click();
     await page.waitForTimeout(800);
     await scrollToSection('carrier-cargo-hold', 60)(page);
   } },

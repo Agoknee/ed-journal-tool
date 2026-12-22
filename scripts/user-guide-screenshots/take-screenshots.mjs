@@ -68,7 +68,10 @@ await context.route('**/api/**', async (route) => {
   const url = restoreRealIds(route.request().url());
   // The live-update stream is left alone: it only says what changed, and never finishes.
   if (url.includes('/api/events')) return route.continue({ url });
-  const response = await route.fetch({ url });
+  // A kept-alive connection the server has closed fails with ECONNRESET: asked once more. Uncaught, a
+  // failure here would end the whole run, not just this shot.
+  const response = await route.fetch({ url }).catch(() => route.fetch({ url })).catch(() => null);
+  if (!response) return route.abort().catch(() => {});
   if (!(response.headers()['content-type'] ?? '').includes('json')) return route.fulfill({ response });
   const body = JSON.stringify(rewriteValue(await response.json()));
   return route.fulfill({ response, body, headers: { ...response.headers(), 'content-length': String(Buffer.byteLength(body)) } });

@@ -495,6 +495,8 @@ The commander's squadron, from the [Frontier API](#frontier-api): the journal on
 
 Of the squadron's members, EDJT keeps only those with an open application, and only their names: Frontier lists everyone in the squadron, but other players' details aren't EDJT's to keep.
 
+![Squadron](images/squadron.png)
+
 ---
 
 ## Carriers
