@@ -266,7 +266,7 @@ function CarrierRefresh({ carrier }) {
   }
 
   const title = isWaiting
-    ? `Frontier sends the same copy for an hour after making it: a new one can be had from ${formatDateTime(new Date(freshFromMs).toISOString())}.`
+    ? `Frontier API sends the same carrier data for an hour: new data is available from ${formatDateTime(new Date(freshFromMs).toISOString())}.`
     : 'Get this carrier\'s latest data from Frontier API now';
   return (
     <div className="carrier-refresh">
