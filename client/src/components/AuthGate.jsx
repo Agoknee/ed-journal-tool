@@ -34,7 +34,7 @@ export default function AuthGate({ children }) {
       })
       .catch(() => {
         if (!isCurrent) return;
-        setProblem('Can’t reach EDJT. Check that ED Journal Tool is running (and, on another device, that it’s on the same network). This page carries on by itself once it’s back.');
+        setProblem('Can\'t reach EDJT. Check that ED Journal Tool is running (and, on another device, that it\'s on the same network). This page carries on by itself once it\'s back.');
         // Tried again until it answers. (A dashboard already shown stays, with its own banner.)
         retryTimer = setTimeout(() => setCheckCount((count) => count + 1), STATUS_RETRY_MS);
       });

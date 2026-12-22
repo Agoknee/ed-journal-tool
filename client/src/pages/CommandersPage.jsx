@@ -7,7 +7,7 @@ import { Badge, KeyValueList, LoadingState, Section, StatGrid, StatGroupCard } f
 import { useApi } from '../hooks/use-api.js';
 import { STORED_ID, useStoredState } from '../hooks/use-stored-state.js';
 import {
-  formatCredits, formatDuration, formatNumber, formatRankTitle, formatRelativeTime, formatShipName,
+  formatCredits, formatDateTime, formatDuration, formatNumber, formatRankTitle, formatRelativeTime, formatShipName,
   formatSystemName,
 } from '../format.js';
 import { ReportingStatusButton } from '../components/ReportingControls.jsx';
@@ -18,6 +18,7 @@ import FleetSection from './commanders/FleetSection.jsx';
 import InventorySection from './commanders/InventorySection.jsx';
 import RanksSection from './commanders/RanksSection.jsx';
 import ShipRouteButtons from './commanders/ShipRouteButtons.jsx';
+import SquadronSection from './commanders/SquadronSection.jsx';
 import './commanders/commanders.css';
 
 // The ranks on each commander card, as small insignia with the rank name and type, in rows: the
@@ -107,6 +108,7 @@ export default function CommandersPage({ commanderFilter }) {
       <RanksSection commanderId={detailCommanderId} picker={picker} />
       <CreditsSection commanderId={detailCommanderId} picker={picker} focusRequest={focusRequest} />
       <EngineersSection commanderId={detailCommanderId} picker={picker} />
+      <SquadronSection commanderId={detailCommanderId} picker={picker} journalSquadronName={profiles.find((profile) => profile.id === detailCommanderId)?.squadron_name ?? null} />
     </>
   );
 }
@@ -138,9 +140,9 @@ function OverviewCards({ combined, commanders }) {
       <StatGroupCard
         label="Credits"
         value={formatCredits(combined.credits)}
-        title="Each commander’s last known balance, added up"
+        title="Each commander's last known balance, added up"
         rows={[
-          { label: 'Total wealth', value: combined.currentWealth ? formatCredits(combined.currentWealth) : null, title: 'Credits and assets, per the game’s own statistics' },
+          { label: 'Total wealth', value: combined.currentWealth ? formatCredits(combined.currentWealth) : null, title: 'Credits and assets, per the game\'s own statistics' },
         ]}
       />
       <StatGroupCard
@@ -163,6 +165,21 @@ function OverviewCards({ combined, commanders }) {
       />
     </StatGrid>
   );
+}
+
+/** Whether a commander has any Merc Coin to show: some now, or some ever earned (operations' rewards). */
+const hasMercCoins = (mercCoins) => Boolean(mercCoins && (mercCoins.current > 0 || mercCoins.earned > 0));
+
+/** The Merc Coin hover: only the game's statistics give it, once per login, so it can be behind. */
+function describeMercCoins(mercCoins) {
+  const lines = [
+    `As of the last login, ${formatDateTime(mercCoins.at)} (the game's statistics). Earning or spending some shows at the next login.`,
+    mercCoins.earned !== null && `Earned in all: ${formatNumber(mercCoins.earned)}`,
+    mercCoins.spent !== null && `Spent in all: ${formatNumber(mercCoins.spent)}`,
+    mercCoins.spentOnGear !== null && `On Merc gear: ${formatNumber(mercCoins.spentOnGear)}`,
+    mercCoins.spentOnEngineering !== null && `On engineering: ${formatNumber(mercCoins.spentOnEngineering)}`,
+  ];
+  return lines.filter(Boolean).join('\n');
 }
 
 function CommanderCard({ profile, location, onShowShip, onShowCredits }) {
@@ -209,7 +226,7 @@ function CommanderCard({ profile, location, onShowShip, onShowCredits }) {
         {
           label: 'Ship',
           value: (
-            <button type="button" className="link-button link-button-plain" onClick={onShowShip} title="Show this ship’s loadout">
+            <button type="button" className="link-button link-button-plain" onClick={onShowShip} title="Show this ship's loadout">
               {formatShipName(currentShip?.shipTypeName, currentShip?.name)}
             </button>
           ),
@@ -217,10 +234,14 @@ function CommanderCard({ profile, location, onShowShip, onShowCredits }) {
         {
           label: 'Credits',
           value: (
-            <button type="button" className="link-button link-button-plain" onClick={onShowCredits} title="Show this commander’s credits">
+            <button type="button" className="link-button link-button-plain" onClick={onShowCredits} title="Show this commander's credits">
               {formatCredits(summary.credits)}
             </button>
           ),
+        },
+        hasMercCoins(summary.mercCoins) && {
+          label: 'Merc Coin',
+          value: <span title={describeMercCoins(summary.mercCoins)}>{formatNumber(summary.mercCoins.current)}</span>,
         },
         { label: 'Fleet', value: `${formatNumber(summary.shipCount)} ships · ${formatCredits(summary.fleetValue)}` },
         isOnline && { label: 'Game mode', value: profile.game_mode ? `${profile.game_mode}${profile.game_group ? ` (${profile.game_group})` : ''}` : null },

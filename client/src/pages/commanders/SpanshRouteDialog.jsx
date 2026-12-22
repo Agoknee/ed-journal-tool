@@ -76,26 +76,26 @@ export default function SpanshRouteDialog({ request, onClose }) {
           </header>
           {isCarrier ? (
             <p className="muted small">
-              Spansh’s Fleet Carrier Router can’t be filled in from a link on its own. A small userscript fixes that: it
-              fills in the carrier’s system, whether it’s a fleet or squadron carrier, and its used capacity from the link the
+              Spansh's Fleet Carrier Router can't be filled in from a link on its own. A small userscript fixes that: it
+              fills in the carrier's system, whether it's a fleet or squadron carrier, and its used capacity from the link the
               dashboard opens, and does nothing else.
             </p>
           ) : isWaypoints ? (
             <p className="muted small">
-              The Wanderer’s Toolbox Multi Waypoint Planner can’t be filled in from a link on its own. A small userscript
-              fixes that: it adds the ship’s system as the start, opens Add Multiple Systems, and adds the list of systems
+              The Wanderer's Toolbox Multi Waypoint Planner can't be filled in from a link on its own. A small userscript
+              fixes that: it adds the ship's system as the start, opens Add Multiple Systems, and adds the list of systems
               you paste (one per line). It does nothing else.
             </p>
           ) : (
             <p className="muted small">
-              Spansh’s Galaxy Plotter can’t be filled in from a link on its own. A small userscript fixes that: it reads the
-              ship’s build and starting system from the link the dashboard opens, fills in the form, and does nothing else.
+              Spansh's Galaxy Plotter can't be filled in from a link on its own. A small userscript fixes that: it reads the
+              ship's build and starting system from the link the dashboard opens, fills in the form, and does nothing else.
             </p>
           )}
 
           {request.isOutdated && (
             <p className="small spansh-problem">
-              The userscript installed in this browser is an older version that doesn’t fill in {isCarrier ? 'the Fleet Carrier Router' : 'the waypoint planner'}.
+              The userscript installed in this browser is an older version that doesn't fill in {isCarrier ? 'the Fleet Carrier Router' : 'the waypoint planner'}.
               Install it again from step 2 below to update it, then reload this page.
             </p>
           )}
@@ -106,7 +106,7 @@ export default function SpanshRouteDialog({ request, onClose }) {
               Install a userscript extension in this browser, such as{' '}
               <a href="https://violentmonkey.github.io/get-it/" target="_blank" rel="noreferrer">Violentmonkey</a> or{' '}
               <a href="https://www.tampermonkey.net/" target="_blank" rel="noreferrer">Tampermonkey</a>.
-              Chrome and Edge also need the extension’s “Allow user scripts” setting (or developer mode) turned on.
+              Chrome and Edge also need the extension's “Allow user scripts” setting (or developer mode) turned on.
             </li>
             <li>
               <a href={SPANSH_USERSCRIPT_PATH} target="_blank" rel="noreferrer">Install the ED Journal Tool userscript</a>.
@@ -115,7 +115,7 @@ export default function SpanshRouteDialog({ request, onClose }) {
             <li>Reload this page. The route buttons then go straight to Spansh or the waypoint planner with everything filled in.</li>
           </ol>
           <p className="muted small">
-            The dashboard spots the script when it’s opened on this computer (localhost) or by its LAN address
+            The dashboard spots the script when it's opened on this computer (localhost) or by its LAN address
             (e.g. 192.168.x.x). On another address, such as a computer name, auto-fill still
             works, but this window shows each time; use the button below.
           </p>
@@ -124,7 +124,7 @@ export default function SpanshRouteDialog({ request, onClose }) {
           {isCarrier ? (
             <>
               <p className="muted small">
-                Opens the router and copies the carrier’s system{sourceName ? <> (<strong>{sourceName}</strong>)</> : null} to the
+                Opens the router and copies the carrier's system{sourceName ? <> (<strong>{sourceName}</strong>)</> : null} to the
                 clipboard. Without the userscript, paste it as the Source System, choose{' '}
                 {request.carrierType === 'squadron' ? 'Squadron Carrier' : 'Player Carrier'}
                 {Number.isFinite(request.usedCapacity) ? <> and enter <strong>{formatNumber(request.usedCapacity)}</strong> as Used Capacity</> : null}.
@@ -149,12 +149,12 @@ export default function SpanshRouteDialog({ request, onClose }) {
           ) : (
             <>
               <p className="muted small">
-                Opens the plotter{sourceName ? <> (start: <strong>{sourceName}</strong>)</> : null} and copies {request.label}’s
+                Opens the plotter{sourceName ? <> (start: <strong>{sourceName}</strong>)</> : null} and copies {request.label}'s
                 build to the clipboard. Without the userscript, paste the build into Ship Build and type in the source system.
               </p>
               <div className="table-settings-footer">
                 <span className={`small ${copyStatus === 'failed' || exportFailed ? 'spansh-problem' : 'muted'}`}>
-                  {exportFailed ? 'Couldn’t load this ship’s build.' : copyStatus === 'copied' ? 'Build copied.' : copyStatus === 'failed' ? 'Copy failed.' : ''}
+                  {exportFailed ? 'Couldn\'t load this ship\'s build.' : copyStatus === 'copied' ? 'Build copied.' : copyStatus === 'failed' ? 'Copy failed.' : ''}
                 </span>
                 <button type="button" onClick={openAnyway} disabled={!slef}>
                   {slef || exportFailed ? 'Open Spansh and copy build' : 'Loading build…'}

@@ -17,7 +17,10 @@ import { DROPPED_WHEN_PAUSED, REPORTING_SERVICES } from './services.mjs';
  * New entries (the monitor's "journals" updates) are turned into messages in report_outbox:
  * - "pending": to be sent;
  * - "held" for a catch-up: entries from before EDJT started, or older than LIVE_MAX_AGE_MS when
- *   read (a journal synced from another computer later, say). The user sends or discards them.
+ *   read (a journal synced from another computer later, say). The user sends or discards them, all
+ *   or by service and category; newer messages go meanwhile. Sent late, a message whose service
+ *   keeps only the newest of the thing it sets (Inara's ships, location, ...) is skipped when a
+ *   newer one went (skipReplaced).
  *   Entries before a file's first Commander event (the game's main menu: Friends, mostly) are only
  *   stored once it comes (journal-ingester.mjs), so they go by that event's time: a long wait in
  *   the menu is still live, and a journal synced late still a catch-up;
@@ -25,9 +28,7 @@ import { DROPPED_WHEN_PAUSED, REPORTING_SERVICES } from './services.mjs';
  *   commander. Market data is dropped instead ("skipped"), as it goes stale, also in a catch-up.
  *
  * Sending: every few seconds, each service sends a batch of a commander's pending messages, oldest
- * first, no more often than its minSendIntervalMs. A service that's confused by older messages
- * arriving after newer ones (Inara, EDSM) sends nothing newer while a catch-up is waiting. A
- * failed send is tried again after a minute, doubling up to an hour, at most MAX_ATTEMPTS times;
+ * first, no more often than its minSendIntervalMs. A failed send is tried again after a minute, doubling up to an hour, at most MAX_ATTEMPTS times;
  * what the service says not to retry isn't. Messages older than a service accepts are skipped.
  * Switched off remotely (github/kill-switches.mjs): nothing goes, or an event is skipped.
  */
@@ -317,19 +318,58 @@ export class Reporter {
     this.publish();
   }
 
-  /** Sends or discards what was held as a catch-up for a commander. */
-  resolveCatchUp(commander, action) {
-    runInTransaction(this.database, () => this.releaseHeld({ commanderId: commander.id, reason: 'catch-up' }, action));
+  /**
+   * Sends or discards what was held as a catch-up for a commander. With a selection ([{ service,
+   * category }]), sending sends only those and discards the rest.
+   */
+  resolveCatchUp(commander, action, selection = null) {
+    runInTransaction(this.database, () => {
+      if (action === 'send' && selection) {
+        for (const { service, category } of selection) this.releaseHeld({ commanderId: commander.id, serviceName: service, category, reason: 'catch-up' }, 'send');
+        this.releaseHeld({ commanderId: commander.id, reason: 'catch-up' }, 'discard');
+      } else {
+        this.releaseHeld({ commanderId: commander.id, reason: 'catch-up' }, action);
+      }
+    });
     this.publish();
   }
 
-  releaseHeld({ commanderId, category = null, reason }, action) {
+  releaseHeld({ commanderId, serviceName = null, category = null, reason }, action) {
     const now = new Date(this.now()).toISOString();
+    if (action === 'send') this.skipReplaced({ commanderId, serviceName, category, reason }, now);
     const [state, newReason] = action === 'send' ? ['pending', null] : ['skipped', 'discarded'];
     this.database.prepare(`
       UPDATE report_outbox SET state = ?, reason = ?, updated_at = ?
-      WHERE commander_id = ? AND state = 'held' AND reason = ? AND (? IS NULL OR category = ?)
-    `).run(state, newReason, now, commanderId, reason, category, category);
+      WHERE commander_id = ? AND state = 'held' AND reason = ? AND (? IS NULL OR service = ?) AND (? IS NULL OR category = ?)
+    `).run(state, newReason, now, commanderId, reason, serviceName, serviceName, category, category);
+  }
+
+  /**
+   * Held messages are sent after newer ones went. For a service that keeps only the newest of some
+   * things (services.mjs stateKeys: Inara's ships, location, cargo, ...), a held message is skipped
+   * when a newer one, sent or waiting, set the same thing: sending it would put the old back.
+   */
+  skipReplaced({ commanderId, serviceName, category, reason }, now) {
+    for (const service of this.services) {
+      if (!service.stateKeys || (serviceName !== null && service.name !== serviceName)) continue;
+      const held = this.database.prepare(`
+        SELECT id, event_timestamp AS timestamp, message FROM report_outbox
+        WHERE service = ? AND commander_id = ? AND state = 'held' AND reason = ? AND (? IS NULL OR category = ?)
+      `).all(service.name, commanderId, reason, category, category);
+      if (held.length === 0) continue;
+      const newestByKey = new Map();
+      const others = this.database.prepare("SELECT event_timestamp AS timestamp, message FROM report_outbox WHERE service = ? AND commander_id = ? AND state IN ('pending', 'sent')")
+        .all(service.name, commanderId);
+      for (const row of others) {
+        for (const key of service.stateKeys(parseJournalJson(row.message))) {
+          if (!(newestByKey.get(key) >= row.timestamp)) newestByKey.set(key, row.timestamp);
+        }
+      }
+      const skip = this.database.prepare("UPDATE report_outbox SET state = 'skipped', reason = 'replaced by a newer update', updated_at = ? WHERE id = ?");
+      for (const row of held) {
+        if (service.stateKeys(parseJournalJson(row.message)).some((key) => newestByKey.get(key) > row.timestamp)) skip.run(now, row.id);
+      }
+    }
   }
 
   /** Ends every pending or held message of a commander's service with the given state and reason. */
@@ -366,7 +406,6 @@ export class Reporter {
   async sendBatch(service, commander) {
     const sendKey = `${service.name}/${commander.id}`;
     if (this.now() - (this.lastSendTimes.get(sendKey) ?? 0) < service.minSendIntervalMs) return false;
-    if (service.waitsForCatchUp && this.database.prepare("SELECT 1 FROM report_outbox WHERE service = ? AND commander_id = ? AND state = 'held' AND reason = 'catch-up' LIMIT 1").get(service.name, commander.id)) return false;
 
     const nowIso = new Date(this.now()).toISOString();
     const rows = this.database.prepare(`
@@ -468,10 +507,17 @@ export class Reporter {
     }
   }
 
-  /** Forgets finished messages after a while (failed ones are kept longer, to look into). */
+  /**
+   * Forgets finished messages after a while (failed ones are kept longer, to look into). While a
+   * catch-up waits, what was sent for that service and commander is kept: sending it compares with
+   * what went since (skipReplaced).
+   */
   prune() {
     const now = this.now();
-    this.database.prepare("DELETE FROM report_outbox WHERE state IN ('sent', 'skipped') AND updated_at < ?").run(new Date(now - KEEP_FINISHED_MS).toISOString());
+    this.database.prepare(`
+      DELETE FROM report_outbox WHERE state IN ('sent', 'skipped') AND updated_at < ?
+        AND NOT EXISTS (SELECT 1 FROM report_outbox held WHERE held.service = report_outbox.service AND held.commander_id = report_outbox.commander_id AND held.state = 'held' AND held.reason = 'catch-up')
+    `).run(new Date(now - KEEP_FINISHED_MS).toISOString());
     this.database.prepare("DELETE FROM report_outbox WHERE state = 'failed' AND updated_at < ?").run(new Date(now - KEEP_FAILED_MS).toISOString());
   }
 
@@ -497,7 +543,6 @@ export class Reporter {
         description: service.description,
         needsApiKey: service.needsApiKey,
         serviceNameLabel: service.serviceNameLabel,
-        waitsForCatchUp: service.waitsForCatchUp,
         isSending: this.canSend(service),
         stoppedReason: this.stoppedServices.get(service.name) ?? (this.killSwitches.check(service.name).isOff ? `Switched off remotely: ${this.killSwitches.check(service.name).reason}` : null),
       })),
@@ -526,7 +571,15 @@ export class Reporter {
               lastSentAt: sent?.lastSentAt ?? null,
             }];
           })),
-          catchUp: { count: sum(isCatchUp), oldest: oldest(isCatchUp) },
+          // By service and category (market data never waits), for choosing what to send.
+          catchUp: {
+            count: sum(isCatchUp),
+            oldest: oldest(isCatchUp),
+            byService: Object.fromEntries(this.services.map((service) => [service.name, {
+              exploration: sum((row) => isCatchUp(row) && row.service === service.name && row.category === 'exploration'),
+              other: sum((row) => isCatchUp(row) && row.service === service.name && row.category !== 'exploration'),
+            }])),
+          },
           heldWhilePaused: Object.fromEntries(['exploration', 'market', 'other'].map((category) => [category, sum((row) => row.state === 'held' && row.reason === 'paused' && row.category === category)])),
         };
       }),

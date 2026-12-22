@@ -32,7 +32,7 @@ const DEATH_CAUSES = {
   on_foot: { label: 'On foot', tone: 'info', title: 'Killed by an NPC soldier' },
   self_destruct: { label: 'Self-destruct', tone: 'neutral' },
   heat: { label: 'Overheated', tone: 'warning', title: 'Heat damage just before' },
-  unknown: { label: 'No killer logged', tone: 'neutral', title: 'A crash, the environment or something else the journal doesn’t name' },
+  unknown: { label: 'No killer logged', tone: 'neutral', title: 'A crash, the environment or something else the journal doesn\'t name' },
 };
 const END_REASONS = {
   supercruise: 'Supercruise', jump: 'Jumped', docked: 'Docked', died: 'Died', quit: 'Quit', crash: 'Game closed',
@@ -52,8 +52,8 @@ const KILL_KINDS = {
   bond: { label: 'Combat bond', plural: 'Combat Bonds', tone: 'accent' },
   capship: { label: 'Capital ship', plural: 'Capital Ship Bonds', tone: 'warning' },
 };
-const NO_KILL_FILTERS = { kind: '', faction: '', target: '' };
-const LOST_VOUCHERS_NOTE = 'Bounties and combat bonds earned since the last hand-in, at face value (hand-ins often pay a bonus on top). Thargoid bonds aren’t lost on death, so they aren’t counted.';
+const NO_KILL_FILTERS = { kind: '', faction: '', target: '', ship: '' };
+const LOST_VOUCHERS_NOTE = 'Bounties and combat bonds earned since the last hand-in, at face value (hand-ins often pay a bonus on top). Thargoid bonds aren\'t lost on death, so they aren\'t counted.';
 
 export default function CombatPage({ commanderFilter }) {
   const { filters, updateFilter, queryParams } = useListFilters();
@@ -89,7 +89,7 @@ export default function CombatPage({ commanderFilter }) {
 
   return (
     <>
-      <Section title="Combat" description="Kills, sessions and deaths from every journal. A session runs from dropping into a combat zone, ring or extraction site (or the first kill) until leaving it. Click a session’s start time to see only that session.">
+      <Section title="Combat" description="Kills, sessions and deaths from every journal. A session runs from dropping into a combat zone, ring or extraction site (or the first kill) until leaving it. Click a session's start time to see only that session.">
         <FilterBar filters={filters} updateFilter={updateFilter} searchPlaceholder="Search sessions, kills and deaths…" rangeOverride={rangeOverride} />
         <SummaryCards rangeParams={rangeParams} />
       </Section>
@@ -292,7 +292,7 @@ function KillsSection({ rangeParams, listParams, commanderFilter, killFilters, s
   const killsRequest = useApi('/api/stats/combat-history/kills', { ...filterParams, ...tableState.queryParams });
   const updateKillFilter = (name, value) => setKillFilters((current) => ({ ...current, [name]: value }));
   return (
-    <Section id="combat-kills" title="Kills" description="Every kill. Thargoid variants are worked out from the bond’s reward, which the journal logs without the ship.">
+    <Section id="combat-kills" title="Kills" description="Every kill. Thargoid variants are worked out from the bond's reward, which the journal logs without the ship.">
       <div className="combat-table-filters">
         <ChoiceSelect
           label="All Kinds"
@@ -303,6 +303,7 @@ function KillsSection({ rangeParams, listParams, commanderFilter, killFilters, s
         />
         <ChoiceSearch label="All Victims" value={killFilters.target} choices={choicesRequest.data?.kills.targets} onChange={(value) => updateKillFilter('target', value)} />
         <ChoiceSearch label="All Factions" value={killFilters.faction} choices={choicesRequest.data?.kills.factions} onChange={(value) => updateKillFilter('faction', value)} />
+        <ChoiceSelect label="All Ships" value={killFilters.ship} choices={choicesRequest.data?.kills.ships} onChange={(value) => updateKillFilter('ship', value)} />
       </div>
       <DataTable
         tableId="combat.kills"
@@ -369,7 +370,7 @@ function SessionScatter({ sessions }) {
 }
 
 function DeathsSection({ listParams, commanderFilter }) {
-  const [deathFilters, setDeathFilters] = useState({ cause: '', killer: '', system: '' });
+  const [deathFilters, setDeathFilters] = useState({ cause: '', killer: '', system: '', ship: '' });
   const filterParams = { ...listParams, ...deathFilters };
   const tableState = useTableState({ tableId: 'combat.deaths', defaultSort: 'timestamp', pageSize: 10, resetKey: JSON.stringify(filterParams) });
   const deathsRequest = useApi('/api/stats/combat-history/deaths', { ...filterParams, ...tableState.queryParams });
@@ -409,6 +410,7 @@ function DeathsSection({ listParams, commanderFilter }) {
         <ChoiceSelect label="All Causes" value={deathFilters.cause} choices={causeChoices} onChange={(value) => updateDeathFilter('cause', value)} />
         <ChoiceSearch label="All Killers" value={deathFilters.killer} choices={choicesRequest.data?.deaths.killers} onChange={(value) => updateDeathFilter('killer', value)} />
         <ChoiceSearch label="All Systems" value={deathFilters.system} choices={choicesRequest.data?.deaths.systems} onChange={(value) => updateDeathFilter('system', value)} formatLabel={formatSystemName} />
+        <ChoiceSelect label="All Ships" value={deathFilters.ship} choices={choicesRequest.data?.deaths.ships} onChange={(value) => updateDeathFilter('ship', value)} />
       </div>
       <DataTable
         tableId="combat.deaths"
@@ -422,7 +424,7 @@ function DeathsSection({ listParams, commanderFilter }) {
           ...(commanderFilter === 'all' ? [{ key: 'commander_name', label: 'Commander' }] : []),
           { key: 'cause', label: 'Cause', sortKey: 'cause', render: renderDeathCause },
           { key: 'killer_name', label: 'Killer', sortKey: 'killer', wrap: true, render: renderKiller },
-          { key: 'killer_ship_name', label: 'Killer’s ship', render: (death) => death.killer_ship_name ?? '—' },
+          { key: 'killer_ship_name', label: 'Killer\'s ship', render: (death) => death.killer_ship_name ?? '—' },
           { key: 'ship', label: 'Your ship', render: renderShip },
           { key: 'star_system', label: 'System', sortKey: 'system', render: (death) => <CopyableSystem starSystem={death.star_system} /> },
           { key: 'vouchers_lost', label: 'Vouchers lost', align: 'right', sortKey: 'vouchers_lost', render: (death) => (death.vouchers_lost > 0 ? <span title={formatFullCredits(death.vouchers_lost)}>{formatCredits(death.vouchers_lost)}</span> : '—') },

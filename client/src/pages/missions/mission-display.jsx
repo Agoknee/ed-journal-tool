@@ -33,7 +33,7 @@ const STATUS_BADGES = {
   completed: { tone: 'neutral', label: 'Completed' },
   failed: { tone: 'danger', label: 'Failed' },
   abandoned: { tone: 'warning', label: 'Abandoned' },
-  expired: { tone: 'warning', label: 'Expired', title: 'Expired, or no longer in the game’s mission list' },
+  expired: { tone: 'warning', label: 'Expired', title: 'Expired, or no longer in the game\'s mission list' },
 };
 
 export const MINUTE_MS = 60 * 1000;

@@ -117,7 +117,7 @@ export default function CreditsSection({ commanderId, picker, focusRequest }) {
                   label="All commanders"
                   value={formatCredits(combinedCredits)}
                   detail={`Carriers ${formatCredits(carrierBalances.total)}`}
-                  title="Every commander’s last known balance added together, and the balances of their fleet carriers"
+                  title="Every commander's last known balance added together, and the balances of their fleet carriers"
                 />
                 <StatCard label="Total wealth" value={formatCredits(statistics?.Bank_Account?.Current_Wealth)} detail="credits and assets, per the game" />
                 <StatCard label={`Income · ${period.label.toLowerCase()}`} value={formatCredits(totalIncome)} />
@@ -138,7 +138,7 @@ export default function CreditsSection({ commanderId, picker, focusRequest }) {
 
               <div className="chart-card">
                 <h3 className="subheading">Income and spending by month</h3>
-                <p className="muted small">The last {recentMonths.length} months. Carrier bank transfers aren’t counted, as they only move credits{isCarrierExcluded ? '; nor are trades at fleet carrier markets' : ''}.</p>
+                <p className="muted small">The last {recentMonths.length} months. Carrier bank transfers aren't counted, as they only move credits{isCarrierExcluded ? '; nor are trades at fleet carrier markets' : ''}.</p>
                 <ColumnChart
                   label="Income and spending by month"
                   series={MONTHLY_SERIES}
@@ -178,7 +178,7 @@ export default function CreditsSection({ commanderId, picker, focusRequest }) {
               {statistics && (
                 <>
                   <h3 className="subheading">Lifetime totals</h3>
-                  <p className="muted small">From the game’s own statistics as of {formatDateTime(statistics.updatedAt)}, covering the commander’s whole career.</p>
+                  <p className="muted small">From the game's own statistics as of {formatDateTime(statistics.updatedAt)}, covering the commander's whole career.</p>
                   <div className="two-column">
                     <LifetimeTable tableId="commanders.lifetimeEarnings" title="Earned" rows={LIFETIME_EARNINGS} statistics={statistics} />
                     <LifetimeTable tableId="commanders.lifetimeSpending" title="Spent" rows={LIFETIME_SPENDING} statistics={statistics} />

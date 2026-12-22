@@ -678,6 +678,28 @@ function pick(source, keys) {
   return Object.fromEntries(keys.filter((key) => source?.[key] !== undefined && source[key] !== null).map((key) => [key, source[key]]));
 }
 
+/**
+ * What part of the commander's Inara profile an event sets, as keys: a newer event with one of the
+ * same keys replaces it. The reporter uses them for a catch-up (reporter.mjs releaseHeld): what
+ * happened while EDJT wasn't running is sent after newer events, and Inara keeps the last one it's
+ * sent for a ship, the location, the cargo and so on, so an older one that a newer one replaced is
+ * skipped instead. Ranks and reputation need no key (Inara ignores an update older than the one it
+ * has), nor log events (missions, jumps, kills, ...), which Inara keeps by their time.
+ * @returns {string[]}
+ */
+export function inaraStateKeys(message) {
+  const keys = new Set();
+  if (message.collapseKey) keys.add(message.collapseKey);
+  const data = message.eventData ?? {};
+  if (message.eventName === 'setCommanderTravelLocation') keys.add('location');
+  if (message.eventName === 'setCommanderShip' || message.eventName === 'delCommanderShip') {
+    keys.add(`ship/${data.shipGameID}`);
+    if (data.isCurrentShip === true) keys.add('current-ship');
+  }
+  if (['setCommanderSuitLoadout', 'updateCommanderSuitLoadout', 'delCommanderSuitLoadout'].includes(message.eventName)) keys.add(`suit-loadout/${data.loadoutGameID}`);
+  return [...keys];
+}
+
 /** The keys of an object that it has, renamed: { JournalName: 'inaraName' }. */
 function pickAs(source, names) {
   return Object.fromEntries(Object.entries(names).filter(([key]) => source?.[key] !== undefined && source[key] !== null).map(([key, name]) => [name, source[key]]));

@@ -82,7 +82,7 @@ const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Se
  * @param {Map<string, object>} input.overrides  the user's changes to found projects, by key
  * @param {{ timeMs: number, isOwnCarrier: boolean }[]} [input.cruiseArrivals]  commanders arriving in N0-N2 aboard a carrier
  * @param {Set<number>} [input.ownCarrierIds]   market ids of the carriers the commanders own
- * @param {Map<number, { takenAtMs: number, commodities: object[] }[]>} [input.carrierSnapshots]  each carrier's market snapshots, oldest first
+ * @param {Map<number, { takenAtMs: number, coversAllCargo?: boolean, commodities: object[] }[]>} [input.carrierSnapshots]  each carrier's market snapshots (Market.json's and Frontier's API's), oldest first
  * @param {object[]} [input.communityGoals]     goals a commander contributed to, with each commander's part
  * @param {number} input.now              ms since the epoch
  * @returns {object[]} projects, newest first
@@ -697,7 +697,10 @@ function addOrdersLeft(project, carrierSnapshots) {
     }
   }
   const orders = [...commodityNames].map(([commodity, name]) => {
-    const listed = snapshot.commodities.find((candidate) => candidate.commodity === commodity);
+    const row = snapshot.commodities.find((candidate) => candidate.commodity === commodity);
+    // A whole-hold snapshot (Frontier's /fleetcarrier) has rows for cargo without orders too: only
+    // a price set means an order of that kind.
+    const listed = row && (!snapshot.coversAllCargo || (isBuyOrder ? row.sellPrice !== null : row.buyPrice !== null)) ? row : null;
     return {
       commodity,
       name,

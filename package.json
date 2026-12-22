@@ -1,6 +1,6 @@
 {
   "name": "ed-journal-tool",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "Monitors Elite Dangerous journal files, stores them in SQLite and serves stats through an API and React dashboard.",
   "type": "module",
   "private": true,
@@ -43,7 +43,7 @@
     "ajv-draft-04": "^1.0.0",
     "ajv-formats": "^3.0.1",
     "esbuild": "^0.28.2",
-    "playwright-core": "^1.66.0",
+    "playwright-core": "^1.66.1",
     "resedit": "^3.1.1"
   },
   "pkg": {

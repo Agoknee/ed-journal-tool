@@ -81,7 +81,7 @@ export function hasTestArgument(commandLine) {
  */
 export function windowCommandLine(title, words) {
   const unsafe = [title, ...words].find((word) => /["%\r\n]/.test(word));
-  if (unsafe !== undefined) throw new Error(`AFK Monitor can’t be started in a window with " or % in its command, folder or journal folder (${unsafe}). Turn off Window Mode to run it hidden in EDJT instead.`);
+  if (unsafe !== undefined) throw new Error(`AFK Monitor can't be started in a window with " or % in its command, folder or journal folder (${unsafe}). Turn off Window Mode to run it hidden in EDJT instead.`);
   const quote = (word) => `"${word.replace(/(\\+)$/, '$1$1')}"`;
   // /s: cmd keeps everything between the first and last quote as it is.
   return `/d /s /c "start ${quote(title)} ${words.map(quote).join(' ')}"`;

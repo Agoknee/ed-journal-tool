@@ -16,16 +16,16 @@ import './mining/mining.css';
 
 const METHODS = [
   { key: 'core', label: 'Core', className: 'chart-series-1', tone: 'accent', note: 'Fragments of a rock you cracked: its core material, and the other materials it listed while its core was still coming in.' },
-  { key: 'laser', label: 'Laser', className: 'chart-series-2', tone: 'info', note: 'Everything else mined from asteroids: mining lasers, the Type-11’s repeater and subsurface deposits.' },
-  { key: 'surface', label: 'Surface', className: 'chart-series-3', tone: 'warning', note: 'Mined on a planet’s surface in the Rhino SRV.' },
+  { key: 'laser', label: 'Laser', className: 'chart-series-2', tone: 'info', note: 'Everything else mined from asteroids: mining lasers, the Type-11\'s repeater and subsurface deposits.' },
+  { key: 'surface', label: 'Surface', className: 'chart-series-3', tone: 'warning', note: 'Mined on a planet\'s surface in the Rhino SRV.' },
 ];
 const METHOD_LABELS = Object.fromEntries(METHODS.map((method) => [method.key, method.label]));
 const END_REASONS = {
   supercruise: 'Supercruise', jump: 'Jumped', docked: 'Docked', died: 'Died', quit: 'Quit', crash: 'Game closed',
   srv_docked: 'SRV docked', srv_lost: 'SRV lost',
 };
-const CYCLE_NOTE = 'From the last rock’s last fragment (or dropping into the ring) until the next crack, and not counted when it had more than 30 minutes without mining (time away). Cores without a known start (cracked first after logging in inside the ring) aren’t counted.';
-const LOST_NOTE = 'Mined cargo that was never sold: destroyed with the ship or SRV, ejected (meeting a pirate’s demand included), or left behind in a Rhino the game sent back to the ship at a relog, or that you left out (counted when it next launches, as it comes out empty). Ejected cargo only counts up to the mined tonnes of it aboard.';
+const CYCLE_NOTE = 'From the last rock\'s last fragment (or dropping into the ring) until the next crack, and not counted when it had more than 30 minutes without mining (time away). Cores without a known start (cracked first after logging in inside the ring) aren\'t counted.';
+const LOST_NOTE = 'Mined cargo that was never sold: destroyed with the ship or SRV, ejected (meeting a pirate\'s demand included), or left behind in a Rhino the game sent back to the ship at a relog, or that you left out (counted when it next launches, as it comes out empty). Ejected cargo only counts up to the mined tonnes of it aboard.';
 // Fewer limpets than this left warns.
 const LOW_LIMPETS = 5;
 // Less of the Rhino's tank than this left warns, and under half of it is an alarm.
@@ -76,7 +76,7 @@ export default function MiningPage({ commanderFilter }) {
       <Section
         id="mining-overview"
         title="Mining"
-        description="Everything refined from asteroids and planet surfaces. A cracked rock’s fragments count as core mining, other asteroid tonnes as laser, and tonnes refined in the Rhino as surface mining."
+        description="Everything refined from asteroids and planet surfaces. A cracked rock's fragments count as core mining, other asteroid tonnes as laser, and tonnes refined in the Rhino as surface mining."
       >
         <FilterBar filters={filters} updateFilter={updateFilter} searchPlaceholder="Search sessions and cores…" rangeOverride={rangeOverride} />
         <SummaryCards rangeParams={rangeParams} />
@@ -145,12 +145,12 @@ function MiningSessionPanel({ status, shipStatus, showCommander }) {
   const srvFuelTone = srvFuelShare === null ? undefined : srvFuelShare < LOW_SRV_FUEL_SHARE / 2 ? 'danger' : srvFuelShare < LOW_SRV_FUEL_SHARE ? 'warning' : undefined;
 
   const alerts = [];
-  if (isActive && isHoldFull) alerts.push({ tone: 'danger', text: isSurface ? `${rhinoName}’s hold is full, so nothing more will refine.` : 'Your cargo hold is full, so fragments won’t refine.' });
+  if (isActive && isHoldFull) alerts.push({ tone: 'danger', text: isSurface ? `${rhinoName}'s hold is full, so nothing more will refine.` : 'Your cargo hold is full, so fragments won\'t refine.' });
   // Only an alert, and without the logged figure: the game logs the Rhino's hull at some levels, not
   // as it changes, so it may well be lower by now.
-  if (isActive && srvHull && srvHull.health < LOW_SRV_HULL) alerts.push({ tone: 'danger', text: `${rhinoName}’s hull is below ${Math.round(LOW_SRV_HULL * 100)}%.` });
+  if (isActive && srvHull && srvHull.health < LOW_SRV_HULL) alerts.push({ tone: 'danger', text: `${rhinoName}'s hull is below ${Math.round(LOW_SRV_HULL * 100)}%.` });
   if (srvFuelTone) alerts.push({ tone: srvFuelTone, text: `${rhinoName} is down to ${Math.round(srvFuelShare * 100)}% fuel.` });
-  if (isActive && limpets === 0) alerts.push({ tone: 'danger', text: 'You’re out of limpets.' });
+  if (isActive && limpets === 0) alerts.push({ tone: 'danger', text: 'You\'re out of limpets.' });
   else if (isActive && limpetTone === 'warning') alerts.push({ tone: 'warning', text: `Only ${limpets} ${limpets === 1 ? 'limpet' : 'limpets'} left.` });
   const alertTone = alerts.some((alert) => alert.tone === 'danger') ? 'danger' : alerts.length ? 'warning' : null;
 
@@ -184,7 +184,7 @@ function MiningSessionPanel({ status, shipStatus, showCommander }) {
       key: 'quiet',
       tone: isAway || quietSeconds >= idleGapSeconds - QUIET_WARNING_S ? 'warning' : 'neutral',
       label,
-      title: `Last mining activity ${formatDateTime(session.last_activity_at)} (prospecting, cracking, refining, or launching a limpet). A quiet stretch counts as session time for up to ${limit}; past that it’s time away, left out of the session’s time and rates.`,
+      title: `Last mining activity ${formatDateTime(session.last_activity_at)} (prospecting, cracking, refining, or launching a limpet). A quiet stretch counts as session time for up to ${limit}; past that it's time away, left out of the session's time and rates.`,
     });
   }
 
@@ -215,7 +215,7 @@ function MiningSessionPanel({ status, shipStatus, showCommander }) {
         label: 'Core cycle',
         value: cores.cycle.median === null ? '—' : formatLength(cores.cycle.median),
         detail: usualCycleSeconds === null ? 'this session' : `your usual: ${formatLength(usualCycleSeconds)}`,
-        title: `This session’s median against your usual. ${CYCLE_NOTE}`,
+        title: `This session's median against your usual. ${CYCLE_NOTE}`,
       },
     );
   } else if (!isSurface) {
@@ -227,7 +227,7 @@ function MiningSessionPanel({ status, shipStatus, showCommander }) {
         value: formatNumber(session.collectors),
         detail: hasRate ? `${formatNumber(Math.round(session.collectors / hours))} an hour` : 'this session',
         // How many are still out can't be shown: the journal doesn't say when a limpet expires or is lost.
-        title: 'Collector limpets launched this session (the journal doesn’t record when they expire)',
+        title: 'Collector limpets launched this session (the journal doesn\'t record when they expire)',
       },
     );
   } else {
@@ -251,12 +251,12 @@ function MiningSessionPanel({ status, shipStatus, showCommander }) {
       : null,
     title: isSurface
       ? [
-        `${currentRhino ? `Rhino #${currentRhino.number}, the one you’re driving (or drove last): its` : 'The Rhino’s'} own hold (it moves to the ship when the Rhino docks), and how long until it’s full at this session’s rate.`,
+        `${currentRhino ? `Rhino #${currentRhino.number}, the one you're driving (or drove last): its` : 'The Rhino\'s'} own hold (it moves to the ship when the Rhino docks), and how long until it's full at this session's rate.`,
         otherRhinos.length > 0 && 'Other Rhinos out are numbered as they launched.',
         otherRhinos.some((rhino) => rhino.isUnconfirmed)
-          && 'A “?” is one you haven’t driven since logging back in: a relog sometimes sends a second Rhino back to the ship, its cargo lost, and the journal doesn’t say. Getting into it confirms it’s still there.',
+          && 'A “?” is one you haven\'t driven since logging back in: a relog sometimes sends a second Rhino back to the ship, its cargo lost, and the journal doesn\'t say. Getting into it confirms it\'s still there.',
       ].filter(Boolean).join(' ')
-      : 'The hold, and how long until it’s full at this session’s rate',
+      : 'The hold, and how long until it\'s full at this session\'s rate',
   });
   if (isSurface && isActive) {
     metrics.push({
@@ -267,7 +267,7 @@ function MiningSessionPanel({ status, shipStatus, showCommander }) {
         ? 'not known yet'
         : `${srvFuel.toFixed(2)} of ${srvFuelCapacity} t${srvFuelSeconds === null ? '' : ` · ${formatFuelLeft(srvFuelSeconds)}`}`,
       // Status.json only has the current reading, so EDJT must be running to show it.
-      title: 'The Rhino’s fuel, live from the game’s Status.json (the journal doesn’t record it), and how long it lasts at its burn over the last 5 minutes',
+      title: 'The Rhino\'s fuel, live from the game\'s Status.json (the journal doesn\'t record it), and how long it lasts at its burn over the last 5 minutes',
     });
   }
   if (!isSurface) {
@@ -277,7 +277,7 @@ function MiningSessionPanel({ status, shipStatus, showCommander }) {
         value: limpets === null ? '—' : formatNumber(limpets),
         tone: limpetTone,
         detail: isActive && limpetSeconds !== null ? `~${formatLength(limpetSeconds)} left at this rate` : 'in the hold',
-        title: 'Limpets in the hold, and how long they last at this session’s use (prospectors and collectors)',
+        title: 'Limpets in the hold, and how long they last at this session\'s use (prospectors and collectors)',
       },
     );
   }
@@ -337,14 +337,14 @@ function SummaryCards({ rangeParams }) {
           <StatCard
             label="Mining Profits"
             value={profits === null ? '—' : <span title={formatFullCredits(profits)}>{formatCredits(profits)}</span>}
-            title="The game’s Mining_Profits statistic. Individual sales don’t indicate whether cargo was mined."
+            title="The game's Mining_Profits statistic. Individual sales don't indicate whether cargo was mined."
           />
           <StatCard label="Cores Cracked" value={formatNumber(cores.count)} detail={`${formatNumber(cores.prospected)} prospected first`} />
           <StatCard
             label="Average Core"
             value={cores.yield.average === null ? '—' : `${cores.yield.average.toFixed(1)} t`}
             detail={cores.yield.collectingSeconds === null ? null : `in ${formatLength(cores.yield.collectingSeconds)}`}
-            title="Tonnes of each core’s own material, and how long its fragments took to come in (median)"
+            title="Tonnes of each core's own material, and how long its fragments took to come in (median)"
           />
           <StatCard
             label="Best Core"
@@ -356,7 +356,7 @@ function SummaryCards({ rangeParams }) {
             label="Median Core Cycle"
             value={cores.cycle.median === null ? '—' : formatLength(cores.cycle.median)}
             detail={cores.cycle.count ? `over ${formatNumber(cores.cycle.count)} cores` : null}
-            title={`The median, so a few very long searches don’t stretch it. ${CYCLE_NOTE}`}
+            title={`The median, so a few very long searches don't stretch it. ${CYCLE_NOTE}`}
           />
           <StatCard
             label="Lost"
@@ -421,7 +421,7 @@ function SessionsSection({ rangeParams, listParams, commanderFilter, onSelectSes
     <Section
       id="mining-sessions"
       title="Sessions"
-      description="A session is one visit to a ring (from dropping in to leaving it) or one Rhino drive, with what was refined. Click a core mining session’s start time to see its details below."
+      description="A session is one visit to a ring (from dropping in to leaving it) or one Rhino drive, with what was refined. Click a core mining session's start time to see its details below."
     >
       <div className="mining-table-filters">
         <ChoiceSearch label="All Systems" value={sessionFilters.system} choices={choices?.systems} onChange={(value) => updateSessionFilter('system', value)} formatLabel={formatSystemName} />
@@ -444,7 +444,7 @@ function SessionsSection({ rangeParams, listParams, commanderFilter, onSelectSes
             sortKey: 'started_at',
             render: (session) => (session.cores > 0
               ? (
-                <button type="button" className="link-button" title="Show this session’s cores below" onClick={() => onSelectSession(session)}>
+                <button type="button" className="link-button" title="Show this session's cores below" onClick={() => onSelectSession(session)}>
                   {formatDateTime(session.started_at)}
                 </button>
               )
@@ -464,7 +464,7 @@ function SessionsSection({ rangeParams, listParams, commanderFilter, onSelectSes
               const top = session.commodities[0];
               const tonnes = <span title={top ? `Top material: ${top.name} ${formatNumber(top.tonnes)} t` : undefined}>{formatNumber(session.tonnes)}</span>;
               return session.lost_tonnes > 0
-                ? <span className="mining-badged"><Badge tone="danger" title={`${formatNumber(session.lost_tonnes)} t of this session’s cargo was lost`}>Lost</Badge>{tonnes}</span>
+                ? <span className="mining-badged"><Badge tone="danger" title={`${formatNumber(session.lost_tonnes)} t of this session's cargo was lost`}>Lost</Badge>{tonnes}</span>
                 : tonnes;
             },
           },
@@ -480,7 +480,7 @@ function SessionsSection({ rangeParams, listParams, commanderFilter, onSelectSes
             key: 'core_cycle_seconds',
             label: 'Core cycle',
             align: 'right',
-            render: (session) => (session.core_cycle_seconds === null ? '—' : <span title={`Median of this session’s cores. ${CYCLE_NOTE}`}>{formatLength(session.core_cycle_seconds)}</span>),
+            render: (session) => (session.core_cycle_seconds === null ? '—' : <span title={`Median of this session's cores. ${CYCLE_NOTE}`}>{formatLength(session.core_cycle_seconds)}</span>),
           },
           { key: 'methods', label: 'Method', render: renderMethods },
           { key: 'commodities', label: 'Mined', wrap: true, render: renderCommodities },
@@ -515,7 +515,7 @@ function CoresSection({ rangeParams, listParams, commanderFilter, selectedSessio
     <Section
       id="mining-cores"
       title="Cores"
-      description="Every rock you cracked. Its material comes from your prospector (or, if you didn’t prospect it, whatever was refined most after the crack), and its yield counts that material until the next crack, leaving the ring, or other mining."
+      description="Every rock you cracked. Its material comes from your prospector (or, if you didn't prospect it, whatever was refined most after the crack), and its yield counts that material until the next crack, leaving the ring, or other mining."
     >
       <div className="mining-table-filters">
         {selectedSession && (
@@ -603,7 +603,7 @@ function CoreSummary({ summary, isSession }) {
           label="Prospectors"
           value={cycle.prospects === null ? '—' : formatNumber(cycle.prospects)}
           detail={cycle.averageProspects === null ? 'per core' : `per core · avg ${cycle.averageProspects.toFixed(1)}`}
-          title="Prospector reports in a core’s cycle, up to the one that found it. Rocks ruled out by eye or with the pulse wave analyser aren’t in the journal."
+          title="Prospector reports in a core's cycle, up to the one that found it. Rocks ruled out by eye or with the pulse wave analyser aren't in the journal."
         />
         <StatCard
           label={isSession ? 'First Core' : 'First in a Ring'}

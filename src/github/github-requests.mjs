@@ -33,7 +33,7 @@ export async function fetchGitHubJson(url, { fetch: fetchFunction = fetch } = {}
 export async function fetchLatestRelease(options) {
   const release = await fetchGitHubJson(LATEST_RELEASE_API_URL, options);
   if (!release) return null;
-  if (typeof release.tag_name !== 'string') throw new Error('GitHub’s answer has no release tag');
+  if (typeof release.tag_name !== 'string') throw new Error('GitHub\'s answer has no release tag');
   return {
     version: release.tag_name.replace(/^v/, ''),
     url: typeof release.html_url === 'string' ? release.html_url : RELEASES_PAGE_URL,

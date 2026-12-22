@@ -688,9 +688,9 @@ Agreed 2026-11-28. EDJT already keeps every entry with its commander, `game_vers
 - **Names:** `ED Journal Tool` as EDDN's `softwareName` and Inara's `appName`. Inara approved it by 2026-11-28. That approval turned out not to cover EDJT's EDDN data (2026-11-29, see [Getting approved](#getting-approved)), so Inara has to whitelist it for EDDN too.
 - **What gets sent:**
   - Each service and commander gets a starting point when reporting is turned on. Nothing before it is ever sent.
-  - Entries from while EDJT was closed (timestamped before EDJT started) wait until the user chooses **send** or **discard**. The prompt shows how old the oldest one is.
+  - Entries from while EDJT was closed (timestamped before EDJT started) wait until the user chooses **send** or **discard**, for all of it or by service and category (exploration, everything else). The prompt shows how old the oldest one is.
   - Market data is never sent in a catch-up, and nothing over 30 days old goes to Inara.
-  - Inara and EDSM send oldest first. Newer events for that commander wait until the catch-up is settled, because an older whole-list update sent late to Inara (materials, cargo, loadout, stored modules) could undo a newer one. EDDN carries on live meanwhile.
+  - Newer events keep going while a catch-up waits, for every service (until 2026-12-22, Inara and EDSM held them back too, which stopped reporting until the user acted). A catch-up's Inara update is skipped when a newer one for the same thing (materials, cargo, loadout, stored modules, a ship, the location, ...) went first, because sent late it would undo the newer one. Ranks, reputation and log events go as they are: Inara ignores an older rank update and keeps log events by their time.
   - EDSM backfill ("send from a date") is left for later.
 - **Pausing:**
   - Per commander, kept across restarts, until unpaused.

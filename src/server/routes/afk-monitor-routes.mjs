@@ -75,7 +75,7 @@ export function createAfkMonitorRoutes({ launcher, checkCurrentPassword, isLocal
     try {
       response.json(await listFolder(String(request.query.path ?? ''), { includeFiles: request.query.files === '1' }));
     } catch (error) {
-      response.status(404).json({ error: error.code === 'ENOENT' ? 'There’s no such folder.' : `Couldn’t open that folder: ${error.message}` });
+      response.status(404).json({ error: error.code === 'ENOENT' ? 'There\'s no such folder.' : `Couldn't open that folder: ${error.message}` });
     }
   }));
 
@@ -113,7 +113,7 @@ export function createAfkMonitorRoutes({ launcher, checkCurrentPassword, isLocal
     }
     stopFollowing = launcher.followConsole(commanderId, listener);
     if (!stopFollowing) {
-      response.status(404).json({ error: 'EDJT didn’t start an AFK Monitor for this journal, so it has no console to show.' });
+      response.status(404).json({ error: 'EDJT didn\'t start an AFK Monitor for this journal, so it has no console to show.' });
       return;
     }
     request.on('close', () => {

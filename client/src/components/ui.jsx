@@ -8,12 +8,13 @@ import CopyableText from './CopyableText.jsx';
 export function Section({ id, title, actions, children, description }) {
   return (
     <section id={id} className="section">
+      {/* The actions share the title's row, so a long description can't push them below it. */}
       <header className="section-header">
-        <div>
+        <div className="section-title-row">
           <h2>{title}</h2>
-          {description && <p className="section-description">{description}</p>}
+          {actions && <div className="section-actions">{actions}</div>}
         </div>
-        {actions && <div className="section-actions">{actions}</div>}
+        {description && <p className="section-description">{description}</p>}
       </header>
       {children}
     </section>
@@ -121,13 +122,13 @@ export function LoadingState({ requestState, children, emptyMessage = 'No data y
     if (!error || error.isUnreachable) return content;
     return (
       <>
-        <div className="notice notice-warning">Couldn’t refresh this: {error.message} It shows what was loaded before.</div>
+        <div className="notice notice-warning">Couldn't refresh this: {error.message} It shows what was loaded before.</div>
         {content}
       </>
     );
   }
   if (error?.isUnreachable || (!error && isUnreachable)) return <div className="notice">Not loaded yet. It loads once EDJT is back.</div>;
-  if (error) return <div className="notice notice-error">Couldn’t load this: {error.message}</div>;
+  if (error) return <div className="notice notice-error">Couldn't load this: {error.message}</div>;
   return <div className="notice">Loading…</div>;
 }
 

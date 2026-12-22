@@ -21,6 +21,10 @@ import { startMockReportingServers } from './reporting/mock-servers.mjs';
 import { Reporter } from './reporting/reporter.mjs';
 import { ReportingSettings } from './reporting/reporting-settings.mjs';
 import { SecretStore } from './settings/secret-store.mjs';
+import { FrontierCarrierPolling } from './frontier/carrier-polling.mjs';
+import { FrontierApi } from './frontier/frontier-api.mjs';
+import { frontierEndpoints } from './frontier/frontier-endpoints.mjs';
+import { FrontierSettings } from './frontier/frontier-settings.mjs';
 import { getChatRecording, reloadChatRecording, removeStoredChat, setChatRecording } from './journals/chat-recording.mjs';
 import { JournalIngester } from './journals/journal-ingester.mjs';
 import { SettingsStore } from './settings/settings-store.mjs';
@@ -163,14 +167,31 @@ export async function startApp() {
   // Reporting to EDDN, Inara and EDSM: off until turned on in Settings. --mock-reporting (the
   // development server, npm start) sends to local stand-ins instead (reporting/endpoints.mjs).
   const killSwitches = new KillSwitchMonitor();
+  const secrets = new SecretStore();
   const reporter = new Reporter({
     database,
     eventHub,
-    reportingSettings: new ReportingSettings({ settings, secrets: new SecretStore() }),
+    reportingSettings: new ReportingSettings({ settings, secrets }),
     killSwitches,
     endpoints: reportingEndpoints({ useMocks: options.mockReporting }),
   });
   const mockReportingServers = options.mockReporting ? await startMockReporting() : null;
+  // Frontier's API: off until a commander logs in from Settings. The development server uses a
+  // stand-in (on the reporting stand-ins' server), unless --real-frontier asks for the real Frontier
+  // (frontier-endpoints.mjs).
+  const useFrontierMocks = options.mockReporting && !options.realFrontier;
+  if (options.realFrontier) {
+    logger.warn('--real-frontier: logging in to the real Frontier, with reporting still on the stand-ins. A login here ends the same account\'s login in any other EDJT (Frontier keeps one per account).');
+  }
+  const frontierApi = new FrontierApi({
+    database,
+    frontierSettings: new FrontierSettings({ settings, secrets }),
+    endpoints: frontierEndpoints({ useMocks: useFrontierMocks }),
+    eventHub,
+    killSwitches,
+  });
+  // Carrier orders and holds from Frontier's API, for commanders who have it on (frontier/carrier-polling.mjs).
+  const carrierPolling = new FrontierCarrierPolling({ database, frontierApi, eventHub });
   // Starting ED AFK Monitor from the combat panel. The development server has it write its Discord
   // messages to its console (-t) rather than send them, as with reporting.
   const afkMonitorLauncher = new AfkMonitorLauncher({ settings, database, eventHub, isTestMode: options.mockReporting });
@@ -180,7 +201,7 @@ export async function startApp() {
     eventHub,
     isBusy: () => journalMonitor.isPaused || journalMonitor.scanProgress.isScanning || statsEngine.buildProgress.isBuilding,
   });
-  const databaseReset = createDatabaseReset({ database, databasePath, statsEngine, journalMonitor, statusMonitor, eventHub, compression, reporter, chatRecording });
+  const databaseReset = createDatabaseReset({ database, databasePath, statsEngine, journalMonitor, statusMonitor, eventHub, compression, reporter, chatRecording, carrierPolling });
 
   const app = createServer({
     database,
@@ -201,6 +222,8 @@ export async function startApp() {
     databaseReset,
     trustedProxies: options.trustProxy,
     afkMonitorLauncher,
+    frontierApi,
+    carrierPolling,
   });
 
   const httpServer = http.createServer(app);
@@ -229,6 +252,7 @@ export async function startApp() {
     await journalMonitor.stop();
     await chatRecording.stop();
     await reporter.stop();
+    await carrierPolling.stop();
     afkMonitorAutoStop.stop();
     await afkMonitorLauncher.stopHidden();
     await mockReportingServers?.close();
@@ -266,6 +290,8 @@ export async function startApp() {
   updateMonitor.start();
   killSwitches.start();
   tickMonitor.start();
+  // Checks the Frontier logins of commanders who have it on (in the background).
+  frontierApi.start().catch((error) => logger.warn(`Frontier API: ${error.message}`));
   // The rank, Powerplay and engineer images: downloaded the first time (and whenever some are
   // missing), in the background so it doesn't hold up reading the journals.
   if (options.downloadImages) {
@@ -300,6 +326,8 @@ export async function startApp() {
   statusMonitor.start();
   // After the startup scan: entries read in it are from before EDJT started, so they're a catch-up.
   reporter.start();
+  // After it as well: dockings read in the startup scan are from before EDJT started.
+  carrierPolling.start();
   // After it too, so whether each journal's combat panel shows is up to date.
   afkMonitorAutoStop.start();
   databaseReset.markStarted();
@@ -468,7 +496,7 @@ function createChatRecording({ database, settings, statsEngine, eventHub }) {
  * journals are scanned again. Refused while the app is busy (starting, scanning, building stats,
  * compressing, or already resetting).
  */
-function createDatabaseReset({ database, databasePath, statsEngine, journalMonitor, statusMonitor, eventHub, compression, reporter, chatRecording }) {
+function createDatabaseReset({ database, databasePath, statsEngine, journalMonitor, statusMonitor, eventHub, compression, reporter, chatRecording, carrierPolling }) {
   let hasStarted = false;
   let isResetting = false;
   let isShrinking = false;
@@ -477,10 +505,10 @@ function createDatabaseReset({ database, databasePath, statsEngine, journalMonit
   function busyReason() {
     if (isResetting) return 'The database is being reset.';
     if (isShrinking) return 'The database file is being shrunk.';
-    if (!hasStarted || journalMonitor.scanProgress.isScanning) return 'Journals are being scanned. Try again once that’s finished.';
-    if (statsEngine.buildProgress.isBuilding) return 'Stats are being built. Try again once that’s finished.';
-    if (compression.status.isCompressing) return 'Journal entries are being compressed. Try again once that’s finished.';
-    if (chatRecording.isRemoving()) return 'Stored chat is being removed. Try again once that’s finished.';
+    if (!hasStarted || journalMonitor.scanProgress.isScanning) return 'Journals are being scanned. Try again once that\'s finished.';
+    if (statsEngine.buildProgress.isBuilding) return 'Stats are being built. Try again once that\'s finished.';
+    if (compression.status.isCompressing) return 'Journal entries are being compressed. Try again once that\'s finished.';
+    if (chatRecording.isRemoving()) return 'Stored chat is being removed. Try again once that\'s finished.';
     return null;
   }
 
@@ -496,7 +524,7 @@ function createDatabaseReset({ database, databasePath, statsEngine, journalMonit
     try {
       await statsEngine.runningUpdate;
       const { beforeBytes, afterBytes, error } = shrinkDatabaseFile(database);
-      if (error) throw Object.assign(new Error(`Couldn’t shrink the database file (${error}); it’s unchanged.`), { status: 500 });
+      if (error) throw Object.assign(new Error(`Couldn't shrink the database file (${error}); it's unchanged.`), { status: 500 });
       return { beforeBytes, afterBytes };
     } finally {
       isShrinking = false;
@@ -523,6 +551,7 @@ function createDatabaseReset({ database, databasePath, statsEngine, journalMonit
       // Reporting restarts once the journals have been read again: the reset empties its cursors,
       // so it starts from the newest entry and nothing read again is sent.
       await reporter?.stop();
+      await carrierPolling?.stop();
       if (keepCopy) {
         try {
           copy = keepResetCopy(database, databasePath);
@@ -537,6 +566,7 @@ function createDatabaseReset({ database, databasePath, statsEngine, journalMonit
               journalMonitor.start();
               statusMonitor.start();
               reporter?.start();
+              carrierPolling?.start();
             });
           throw error;
         }
@@ -573,6 +603,7 @@ function createDatabaseReset({ database, databasePath, statsEngine, journalMonit
         journalMonitor.start();
         statusMonitor.start();
         reporter?.start();
+        carrierPolling?.start();
         isResetting = false;
         eventHub.publish('journals', { reason: 'database-reset-done' });
       }

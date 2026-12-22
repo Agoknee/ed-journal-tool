@@ -34,9 +34,10 @@ export default function StatModulesSection() {
             rowKey="name"
             rows={[...modules].sort((first, second) => first.title.localeCompare(second.title))}
             columns={[
-              { key: 'title', label: 'Module', render: (statModule) => <><strong>{statModule.title}</strong><div className="muted small">{statModule.description}</div></> },
-              { key: 'events', label: 'Events', render: (statModule) => <span className="muted small">{statModule.events.join(', ')}</span> },
-              { key: 'lastEntryId', label: 'Processed to entry', align: 'right' },
+              // Both wrap and share the width left over, so a long description doesn't push the events off the table.
+              { key: 'title', label: 'Module', wrap: true, render: (statModule) => <><strong>{statModule.title}</strong><div className="muted small">{statModule.description}</div></> },
+              { key: 'events', label: 'Events', wrap: true, render: (statModule) => <span className="muted small">{statModule.events.join(', ')}</span> },
+              { key: 'lastEntryId', label: 'Processed To Entry', align: 'right' },
               { key: 'updatedAt', label: 'Updated', render: (statModule) => formatRelativeTime(statModule.updatedAt) },
               {
                 key: 'rebuild',

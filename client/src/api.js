@@ -22,7 +22,7 @@ export function buildQueryString(params = {}) {
  */
 export class UnreachableError extends Error {
   constructor() {
-    super('Can’t reach EDJT right now. Is it running?');
+    super('Can\'t reach EDJT right now. Is it running?');
     this.name = 'UnreachableError';
     this.isUnreachable = true;
   }

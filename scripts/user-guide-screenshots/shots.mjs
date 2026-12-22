@@ -67,16 +67,30 @@ export const shots = [
   section('ranks', 'commanders', 'commanders-ranks'),
   section('credits', 'commanders', 'commanders-credits'),
   section('engineers', 'commanders', 'commanders-engineers'),
+  // From the copy of your data: the simulated session has no Frontier API, so no squadron details.
+  section('squadron', 'commanders', 'commanders-squadron'),
 
   section('carriers', 'carriers'),
   section('carrier-cards', 'carriers', 'carrier-details'),
   { name: 'carrier-trade-orders', page: 'carriers', isSimulated: true, action: async (page) => {
+    // The card's summary line chooses its carrier in Trade Orders & Cargo.
     const card = page.locator('.carrier-card', { has: page.locator('h3', { hasText: TRADE_ORDERS_CARRIER }) }).first();
-    const summary = card.locator('summary', { hasText: 'Trade Order' });
-    await summary.click();
+    await card.locator('.carrier-cargo-summary').click();
+    await page.waitForTimeout(800);
+    await scrollToSection('carrier-cargo')(page);
+  } },
+  // From the copy of your data: the simulated session has no Frontier API, so no cargo by commodity.
+  { name: 'carrier-cargo', page: 'carriers', action: async (page) => {
+    await page.locator('.carrier-cargo-summary', { hasText: 'Cargo' }).first().click();
+    await page.waitForTimeout(800);
+    await scrollToSection('carrier-cargo-hold', 60)(page);
+  } },
+  // After carrier-cargo: the switch is remembered for the rest of the run (the browser's storage).
+  { name: 'carrier-cargo-grouped', page: 'carriers', action: async (page) => {
+    await page.getByLabel('Group by Commodity').check();
     await page.waitForTimeout(500);
-    // The card's lower half, so the services above the orders show too.
-    await scrollLocatorToTop(summary, 320);
+    await page.locator('#carrier-cargo .row-toggle').first().click();
+    await scrollToSection('carrier-cargo-hold', 60)(page);
   } },
   section('carrier-jumps', 'carriers', 'carrier-jump-history'),
   section('carrier-bank', 'carriers', 'carrier-bank-history'),

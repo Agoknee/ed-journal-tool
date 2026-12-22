@@ -5,6 +5,7 @@ import { useStoredState } from './hooks/use-stored-state.js';
 import { copyToClipboard } from './clipboard.js';
 import { formatDateTime, formatRelativeTime } from './format.js';
 import NavIcon from './components/NavIcon.jsx';
+import { FrontierLoginBanner } from './components/FrontierLoginBanner.jsx';
 import { ReportingBanner } from './components/ReportingControls.jsx';
 import BgsPage from './pages/BgsPage.jsx';
 import CarriersPage from './pages/CarriersPage.jsx';
@@ -35,6 +36,7 @@ const PAGES = [
       { label: 'Ranks & Reputation', targetId: 'commanders-ranks' },
       { label: 'Credits', targetId: 'commanders-credits' },
       { label: 'Engineers', targetId: 'commanders-engineers' },
+      { label: 'Squadron', targetId: 'commanders-squadron' },
     ],
   },
   {
@@ -44,6 +46,7 @@ const PAGES = [
     subSections: [
       { label: 'Overview' },
       { label: 'Details', targetId: 'carrier-details' },
+      { label: 'Orders & Cargo', targetId: 'carrier-cargo' },
       { label: 'Jump History', targetId: 'carrier-jump-history' },
       { label: 'Bank History', targetId: 'carrier-bank-history' },
       { label: 'Order History', targetId: 'carrier-order-history' },
@@ -145,6 +148,7 @@ const PAGES = [
     { label: 'Password' },
     { label: 'Updates', targetId: 'settings-updates' },
     { label: 'Reporting', targetId: 'settings-reporting' },
+    { label: 'Frontier API', targetId: 'settings-frontier' },
     { label: 'AFK Monitor', targetId: 'settings-afk-monitor' },
     { label: 'Database', targetId: 'settings-database' },
     { label: 'SQL Query', targetId: 'settings-sql' },
@@ -326,6 +330,7 @@ export default function App() {
         <ClockBanner />
         <UpdateBanner />
         <ReportingBanner commanders={commanders} commanderFilter={commanderFilter} />
+        <FrontierLoginBanner />
         <ActivePage commanderFilter={commanderFilter} commanders={commanders} />
       </main>
     </div>
@@ -341,7 +346,7 @@ function useConnectionState(activeJournalCount) {
   if (isConnected || !disconnectedAt) return { statusTone: 'warning', statusText: 'Connecting…' };
   // Changes along with the banner: until then, it's most likely a restart.
   if (!isUnreachable) return { statusTone: 'warning', statusText: 'Reconnecting…' };
-  return { statusTone: 'danger', statusText: 'Can’t Reach EDJT' };
+  return { statusTone: 'danger', statusText: 'Can\'t Reach EDJT' };
 }
 
 /**
@@ -358,11 +363,11 @@ function ConnectionBanner() {
   const isLocal = statusRequest.data?.isLocal;
   return (
     <div className="notice notice-error connection-banner" role="status">
-      <strong>Can’t reach EDJT</strong> (since {since}).{' '}
+      <strong>Can't reach EDJT</strong> (since {since}).{' '}
       {isLocal === false
         ? 'Check that ED Journal Tool is running on its computer, and that this device is on the same network. '
         : 'Check that ED Journal Tool is running. '}
-      What’s shown is from before then and may be out of date. It catches up by itself as soon as EDJT is back.
+      What's shown is from before then and may be out of date. It catches up by itself as soon as EDJT is back.
     </div>
   );
 }

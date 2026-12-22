@@ -86,6 +86,7 @@ export function ReportingStatusButton({ commanderId, isOnline = false }) {
 /** What's sent for a commander, and pausing and resuming it (also shown in Settings). */
 export function ReportingPanel({ reporting, commander, showSettingsLink = true }) {
   const [error, setError] = useState(null);
+  const [isChoosingCatchUp, setIsChoosingCatchUp] = useState(false);
   const { isPending: isBusy, run: runChange } = usePendingChange(commanderSnapshot(commander));
 
   async function run(path, body) {
@@ -125,11 +126,17 @@ export function ReportingPanel({ reporting, commander, showSettingsLink = true }
 
       {commander.catchUp.count > 0 && (
         <div className="reporting-panel-block">
-          <p>{formatNumber(commander.catchUp.count)} from while EDJT wasn’t running (oldest {formatRelativeTime(commander.catchUp.oldest)}).</p>
-          <div className="settings-actions">
-            <button type="button" disabled={isBusy} onClick={() => run(`${commander.id}/catch-up`, { action: 'send' })}>Send</button>
-            <button type="button" disabled={isBusy} onClick={() => run(`${commander.id}/catch-up`, { action: 'discard' })}>Discard</button>
-          </div>
+          <p>{formatNumber(commander.catchUp.count)} from while EDJT wasn't running (oldest {formatRelativeTime(commander.catchUp.oldest)}). New events are being sent.</p>
+          {!isChoosingCatchUp && (
+            <div className="settings-actions">
+              <button type="button" disabled={isBusy} onClick={() => run(`${commander.id}/catch-up`, { action: 'send' })}>Send All</button>
+              <button type="button" disabled={isBusy} onClick={() => setIsChoosingCatchUp(true)}>Choose…</button>
+              <button type="button" disabled={isBusy} onClick={() => run(`${commander.id}/catch-up`, { action: 'discard' })}>Discard</button>
+            </div>
+          )}
+          {isChoosingCatchUp && (
+            <CatchUpChoices commander={commander} services={services} isBusy={isBusy} onResolve={(body) => run(`${commander.id}/catch-up`, body)} onCancel={() => setIsChoosingCatchUp(false)} />
+          )}
         </div>
       )}
 
@@ -167,7 +174,7 @@ export function ReportingPanel({ reporting, commander, showSettingsLink = true }
 function describeService(service) {
   if (service.stoppedReason) return service.stoppedReason;
   if (service.error) return `stopped: ${service.error}`;
-  if (!service.isSending) return 'turned on (sending isn’t built yet)';
+  if (!service.isSending) return 'turned on (sending isn\'t built yet)';
   const parts = [];
   if (service.pendingCount > 0) parts.push(`${formatNumber(service.pendingCount)} waiting`);
   if (service.sentTodayCount > 0) parts.push(`${formatNumber(service.sentTodayCount)} sent in the last day`);
@@ -175,24 +182,98 @@ function describeService(service) {
   return parts.join(', ') || 'nothing to send yet';
 }
 
-/** A commander's catch-up, waiting to be sent or discarded. */
-function CatchUpNotice({ commander, waitsForCatchUp }) {
+/** The catch-up's cells, by service and category: market data is never held, so it has none. */
+const CATCH_UP_CATEGORIES = [['exploration', 'Exploration'], ['other', 'Everything else']];
+
+/**
+ * Choosing what of a catch-up to send: a service-by-category grid, every cell with something in
+ * it ticked to start with. Sending sends the ticked cells and discards the rest.
+ */
+function CatchUpChoices({ commander, services, isBusy, onResolve, onCancel }) {
+  const byService = commander.catchUp.byService ?? {};
+  const cellsWithMessages = services.flatMap((service) => CATCH_UP_CATEGORIES
+    .filter(([category]) => (byService[service.name]?.[category] ?? 0) > 0)
+    .map(([category]) => `${service.name}/${category}`));
+  const [unticked, setUnticked] = useState(() => new Set());
+  const ticked = cellsWithMessages.filter((cell) => !unticked.has(cell));
+  const tickedCount = ticked.reduce((total, cell) => {
+    const [serviceName, category] = cell.split('/');
+    return total + byService[serviceName][category];
+  }, 0);
+  const toggle = (cell) => setUnticked((current) => {
+    const next = new Set(current);
+    if (next.has(cell)) next.delete(cell);
+    else next.add(cell);
+    return next;
+  });
+  const selection = ticked.map((cell) => {
+    const [service, category] = cell.split('/');
+    return { service, category };
+  });
+
+  return (
+    <div className="catch-up-choices">
+      <table className="catch-up-grid">
+        <thead>
+          <tr><th />{CATCH_UP_CATEGORIES.map(([category, label]) => <th key={category} scope="col">{label}</th>)}</tr>
+        </thead>
+        <tbody>
+          {services.map((service) => (
+            <tr key={service.name}>
+              <th scope="row">{service.title}</th>
+              {CATCH_UP_CATEGORIES.map(([category, label]) => {
+                const count = byService[service.name]?.[category] ?? 0;
+                const cell = `${service.name}/${category}`;
+                return (
+                  <td key={category}>
+                    {count === 0 ? <span className="muted">—</span> : (
+                      <label className="catch-up-cell">
+                        <input type="checkbox" checked={!unticked.has(cell)} disabled={isBusy} aria-label={`${service.title}, ${label}`} onChange={() => toggle(cell)} />
+                        {formatNumber(count)}
+                      </label>
+                    )}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="muted small">
+        Market data isn't held: it's out of date by now.
+        {services.some((service) => service.name === 'inara') && ' Inara reports leave out older state that newer data has replaced (materials, cargo, ...).'}
+      </p>
+      <div className="settings-actions">
+        <button type="button" disabled={isBusy || ticked.length === 0} onClick={() => onResolve({ action: 'send', selection })}>Send Selected ({formatNumber(tickedCount)})</button>
+        <button type="button" disabled={isBusy} onClick={() => onResolve({ action: 'discard' })}>Discard All</button>
+        <button type="button" disabled={isBusy} onClick={onCancel}>Cancel</button>
+      </div>
+    </div>
+  );
+}
+
+/** A commander's catch-up, waiting to be sent or discarded; newer messages go meanwhile. */
+function CatchUpNotice({ commander, services }) {
   const [error, setError] = useState(null);
+  const [isChoosing, setIsChoosing] = useState(false);
   const { isPending, run } = usePendingChange(JSON.stringify(commander.catchUp));
-  const resolve = async (action) => setError(await run(() => changeReporting(`${commander.id}/catch-up`, { action })));
+  const resolve = async (body) => setError(await run(() => changeReporting(`${commander.id}/catch-up`, body)));
   return (
     <div className="notice notice-warning notice-with-action" role="status">
       <span>
         Reporting for CMDR {commander.name}: {formatNumber(commander.catchUp.count)} {commander.catchUp.count === 1 ? 'message' : 'messages'} from
-        while EDJT wasn’t running (oldest {formatRelativeTime(commander.catchUp.oldest)}) wait to be sent or discarded.
-        {waitsForCatchUp && ' Inara and EDSM send nothing newer until then.'}
+        while EDJT wasn't running (oldest {formatRelativeTime(commander.catchUp.oldest)}) wait to be sent or discarded. New events are being sent.
         {error && <span className="text-danger"> {error}</span>}
       </span>
-      <span className="settings-actions">
-        {isPending && <span className="muted">Saving…</span>}
-        <button type="button" disabled={isPending} onClick={() => resolve('send')}>Send</button>
-        <button type="button" disabled={isPending} onClick={() => resolve('discard')}>Discard</button>
-      </span>
+      {!isChoosing && (
+        <span className="settings-actions">
+          {isPending && <span className="muted">Saving…</span>}
+          <button type="button" disabled={isPending} onClick={() => resolve({ action: 'send' })}>Send All</button>
+          <button type="button" disabled={isPending} onClick={() => setIsChoosing(true)}>Choose…</button>
+          <button type="button" disabled={isPending} onClick={() => resolve({ action: 'discard' })}>Discard</button>
+        </span>
+      )}
+      {isChoosing && <CatchUpChoices commander={commander} services={services} isBusy={isPending} onResolve={resolve} onCancel={() => setIsChoosing(false)} />}
     </div>
   );
 }
@@ -207,7 +288,7 @@ function ResumeLink({ commander, commanders, commanderFilter }) {
   const isOnline = commanders.some((candidate) => candidate.id === commander.id && candidate.active_journal_count > 0);
   const isCardShown = commanderFilter === 'all' || commanderFilter === String(commander.id);
   if (isOnline && isCardShown) {
-    return <>the Reporting button on the <a href={commanderCardHref(commander.id)} onClick={(clickEvent) => showCommanderCard(clickEvent, commander.id)}>commander’s card</a></>;
+    return <>the Reporting button on the <a href={commanderCardHref(commander.id)} onClick={(clickEvent) => showCommanderCard(clickEvent, commander.id)}>commander's card</a></>;
   }
   return <><a href={REPORTING_SETTINGS_HREF} onClick={(clickEvent) => scrollToLinkTarget(clickEvent, REPORTING_SETTINGS_HREF, REPORTING_SETTINGS_ELEMENT_ID)}>Reporting settings</a></>;
 }
@@ -227,7 +308,7 @@ export function ReportingBanner({ commanders = [], commanderFilter = 'all' }) {
     const services = enabledServices(reporting, commander);
     if (services.length === 0) continue;
     if (commander.catchUp.count > 0) {
-      notices.push(<CatchUpNotice key={`catch-up-${commander.id}`} commander={commander} waitsForCatchUp={services.some((service) => service.waitsForCatchUp)} />);
+      notices.push(<CatchUpNotice key={`catch-up-${commander.id}`} commander={commander} services={services} />);
     }
     if (commander.paused.length > 0) {
       const heldCount = Object.values(commander.heldWhilePaused).reduce((total, count) => total + count, 0);

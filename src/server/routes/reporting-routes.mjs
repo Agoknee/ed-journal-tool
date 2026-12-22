@@ -20,7 +20,8 @@ const MAX_SERVICE_NAME_LENGTH = 100;
  * DELETE /api/reporting/commanders/:id/services/:service/api-key                             (secure connections only)
  * POST   /api/reporting/commanders/:id/pause                     { categories }
  * POST   /api/reporting/commanders/:id/resume                    { categories, held: 'send' | 'discard' }
- * POST   /api/reporting/commanders/:id/catch-up                  { action: 'send' | 'discard' }
+ * POST   /api/reporting/commanders/:id/catch-up                  { action: 'send' | 'discard', selection? }
+ *        (selection: [{ service, category: 'exploration' | 'other' }]; sending sends those and discards the rest)
  *
  * @param {object} options
  * @param {import('../../reporting/reporter.mjs').Reporter} options.reporter
@@ -83,7 +84,7 @@ export function createReportingRoutes({ reporter, isLocal = isLocalRequest }) {
     if (!target) return;
     if (!target.service.needsApiKey) return response.status(400).json({ error: `${target.service.title} doesn't use an API key.` });
     const apiKey = typeof request.body?.apiKey === 'string' ? request.body.apiKey.trim() : '';
-    if (!apiKey || apiKey.length > MAX_API_KEY_LENGTH || /\s/.test(apiKey)) return response.status(400).json({ error: 'That doesn’t look like an API key.' });
+    if (!apiKey || apiKey.length > MAX_API_KEY_LENGTH || /\s/.test(apiKey)) return response.status(400).json({ error: 'That doesn\'t look like an API key.' });
     const { reportingSettings } = reporter;
     const { commander, service } = target;
     const isFirstKey = !reportingSettings.hasApiKey(commander.key, service.name);
@@ -142,7 +143,14 @@ export function createReportingRoutes({ reporter, isLocal = isLocalRequest }) {
     const target = findTarget(request, response);
     const action = target && readAction(request.body?.action, response);
     if (!action) return;
-    reporter.resolveCatchUp(target.commander, action);
+    // Market data is never held for a catch-up, so a selection names exploration or other.
+    const selection = request.body?.selection ?? null;
+    const isCell = (cell) => reporter.services.some((service) => service.name === cell?.service) && ['exploration', 'other'].includes(cell?.category);
+    if (selection !== null && (!Array.isArray(selection) || !selection.every(isCell))) {
+      response.status(400).json({ error: 'selection must list { service, category } pairs, the category exploration or other.' });
+      return;
+    }
+    reporter.resolveCatchUp(target.commander, action, selection);
     sendSummary(request, response);
   });
 

@@ -25,8 +25,10 @@
  * 5: journal_large_integers. A new table only, so the oldest compatible version stays.
  * 6: entry_dictionaries.event (a dictionary for each event type). A nullable column, and older
  *    code finds dictionaries by id, so it reads every entry: the oldest compatible version stays.
+ * 7: carrier_snapshots.details, and the frontier_squadrons and frontier_squadron_members tables. A
+ *    nullable column and new tables, which older code ignores: the oldest compatible version stays.
  */
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 /**
  * Set to the new SCHEMA_VERSION when a migration makes the database unusable for older code;

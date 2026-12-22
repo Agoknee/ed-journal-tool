@@ -21,19 +21,19 @@ export default function AfkMonitorSection({ hasPassword }) {
     <Section
       id="settings-afk-monitor"
       title="AFK Monitor"
-      actions={status && <Badge tone={status.isConfigured ? 'live' : 'neutral'}>{status.isConfigured ? 'Set up' : 'Not set up'}</Badge>}
+      actions={status && <Badge tone={status.isConfigured ? 'live' : 'neutral'}>{status.isConfigured ? 'Set Up' : 'Not Set Up'}</Badge>}
       description={(
         <>
           <a href="https://github.com/PsiPab/ED-AFK-Monitor" target="_blank" rel="noreferrer">ED AFK Monitor</a> by CMDR PSIPAB watches a journal
-          during an AFK massacre run and can send alerts to Discord. Once it’s set up here, the combat panel on the Missions page has a button that
-          starts it for that commander’s journal.
+          during an AFK massacre run and can send alerts to Discord. Once it's set up here, the combat panel on the Missions page has a button that
+          starts it for that commander's journal.
         </>
       )}
     >
       {statusRequest.error && !status && <div className="notice notice-error">{statusRequest.error.message}</div>}
       {status && !status.isSecure && (
         <p className="notice notice-warning">
-          Your connection to EDJT isn’t encrypted, so AFK Monitor can only be set up on the computer running EDJT, or over HTTPS.
+          Your connection to EDJT isn't encrypted. AFK Monitor can only be set up on the computer running EDJT or over HTTPS.
         </p>
       )}
       {status?.isSecure && status.settings && (
@@ -94,9 +94,9 @@ function AfkMonitorForm({ settings, canShowWindow, needsPassword, savedMessage, 
     <>
       <form className="settings-form afk-monitor-form" onSubmit={save}>
         <label>
-          <span>Run in</span>
+          <span>Run In</span>
           <span className="afk-monitor-path">
-            <input type="text" spellCheck={false} placeholder="The folder AFK Monitor is in" value={runIn} onChange={(changeEvent) => setRunIn(changeEvent.target.value)} />
+            <input type="text" spellCheck={false} placeholder="The folder where the command should be run." value={runIn} onChange={(changeEvent) => setRunIn(changeEvent.target.value)} />
             <button type="button" onClick={() => setPicker('folder')}>Browse…</button>
           </span>
           {errors.runIn && <span className="text-danger small">{errors.runIn}</span>}
@@ -104,13 +104,13 @@ function AfkMonitorForm({ settings, canShowWindow, needsPassword, savedMessage, 
         <label>
           <span>Command</span>
           <span className="afk-monitor-path">
-            <input type="text" spellCheck={false} placeholder="afk_monitor.exe" value={command} onChange={(changeEvent) => setCommand(changeEvent.target.value)} />
+            <input type="text" spellCheck={false} placeholder="The command to be run." value={command} onChange={(changeEvent) => setCommand(changeEvent.target.value)} />
             <button type="button" onClick={() => setPicker('file')}>Browse…</button>
           </span>
           {errors.command && <span className="text-danger small">{errors.command}</span>}
         </label>
         <p className="muted small">
-          The program, and any options of your own after it (such as <code>-p</code> and a profile name). EDJT adds the journal itself
+          The program, and any options after it (such as <code>-p</code> and a profile name). EDJT adds the journal itself
           (<code>-j</code> with its folder and <code>-s</code> with the file), so leave those out. For the Python version:{' '}
           <code>{canShowWindow ? 'py' : 'python3'} afk_monitor.py</code>. Leave it empty to stop offering AFK Monitor.
         </p>
@@ -121,7 +121,7 @@ function AfkMonitorForm({ settings, canShowWindow, needsPassword, savedMessage, 
               Window Mode
             </label>
             <p className="muted small">
-              Launch in external terminal window. When not checked, AFK Monitor is launched hidden with the console visible only through EDJT.
+              Launch in external terminal window. When not checked (default), AFK Monitor is launched hidden with the console visible only through EDJT.
             </p>
           </>
         )}

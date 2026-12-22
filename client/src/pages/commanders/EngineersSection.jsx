@@ -23,7 +23,7 @@ export default function EngineersSection({ commanderId, picker }) {
     <Section
       id="commanders-engineers"
       title="Engineers"
-      description="Pinned blueprints aren’t recorded in the journal, so they can’t be shown here."
+      description="Pinned blueprints aren't recorded in the journal, so they can't be shown here."
       actions={picker}
     >
       <LoadingState requestState={engineersRequest}>
@@ -45,7 +45,7 @@ export default function EngineersSection({ commanderId, picker }) {
                   label="Engineered modules"
                   value={formatNumber(engineers.reduce((total, engineer) => total + engineer.modules.length, 0))}
                   detail={preEngineeredModuleCount > 0 ? `on ships you own · plus ${formatNumber(preEngineeredModuleCount)} pre-engineered` : 'on ships you own'}
-                  title="Made by an engineer. Modules bought pre-engineered have no engineer, so they aren’t listed under one."
+                  title="Made by an engineer. Modules bought pre-engineered have no engineer, so they aren't listed under one."
                 />
               </StatGrid>
               <Tabs tabs={ENGINEER_FILTERS} activeTab={filterId} onChange={setFilterId} />

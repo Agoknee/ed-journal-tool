@@ -88,7 +88,7 @@ export default function BgsPage({ commanderFilter, commanders }) {
                 </label>
               </>
             )}
-            <button type="button" disabled={!canAdjust} title={adjustTitle ?? 'Add activity the app didn’t track, for any system and faction'} onClick={() => setAdjustmentDialog({ tick: editableTick, target: null })}>
+            <button type="button" disabled={!canAdjust} title={adjustTitle ?? 'Add activity the app didn\'t track, for any system and faction'} onClick={() => setAdjustmentDialog({ tick: editableTick, target: null })}>
               Add Activity
             </button>
             <label className="checkbox" title="Count influence missions give factions other than the mission giver">
