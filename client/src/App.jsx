@@ -36,6 +36,7 @@ const PAGES = [
       { label: 'Ranks & Reputation', targetId: 'commanders-ranks' },
       { label: 'Credits', targetId: 'commanders-credits' },
       { label: 'Engineers', targetId: 'commanders-engineers' },
+      { label: 'Squadron', targetId: 'commanders-squadron' },
     ],
   },
   {

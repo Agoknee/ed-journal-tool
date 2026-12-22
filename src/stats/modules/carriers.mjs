@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { runInTransaction } from '../../database/database.mjs';
-import { readLatestCarrierHolds, readLatestCarrierSnapshots } from '../../journals/carrier-snapshots.mjs';
+import { readLatestCarrierHolds, readLatestCarrierSnapshots, readLatestFrontierCarrierDetails } from '../../journals/carrier-snapshots.mjs';
 import { isSystemAddress } from '../../journals/journal-json.mjs';
 import { getCommodityDisplayName, getCommodityKey } from '../commodity-names.mjs';
 import { defineStatModule } from '../define-stat-module.mjs';
@@ -454,6 +454,9 @@ export default defineStatModule({
       const selectBodyName = database.prepare('SELECT body_name FROM carrier_body_names WHERE system_address = ? AND body_id = ?');
       const snapshots = readLatestCarrierSnapshots(database);
       const holds = readLatestCarrierHolds(database);
+      const frontierDetails = readLatestFrontierCarrierDetails(database);
+      // Commodities whose orders the journal changed (set, changed, cancelled) after a time.
+      const selectOrderChangesSince = database.prepare('SELECT DISTINCT commodity FROM carrier_order_history WHERE carrier_id = ? AND timestamp >= ? AND commodity IS NOT NULL');
       // The hauling module's record of the commanders' own cargo moves, for the hold since its snapshot.
       const selectHoldMoves = database.prepare(`
         SELECT kind, commodity, commodity_name AS commodityName, quantity, timestamp FROM hauling_moves
@@ -465,13 +468,19 @@ export default defineStatModule({
         : location);
 
       return parseJsonColumns(carrierRows, ['space_usage', 'finance', 'crew_services', 'ship_packs', 'module_packs', 'trade_orders', 'pending_jump'])
+        .map(({ looked_up_body_name: lookedUpBodyName, ...carrierRow }) => applyFrontierDetails(carrierRow, frontierDetails.get(carrierRow.carrier_id), lookedUpBodyName))
         .map(({ looked_up_body_name: lookedUpBodyName, ...carrierRow }) => ({
           ...carrierRow,
           body: carrierRow.body ?? lookedUpBodyName ?? null,
           pending_jump: withBodyName(carrierRow.pending_jump),
-          trade_orders: addOrderProgress(carrierRow.trade_orders, snapshots.get(carrierRow.carrier_id), {
-            takenAt: carrierRow.stats_updated_at, spaceReserved: carrierRow.space_usage?.CargoSpaceReserved,
-          }),
+          trade_orders: addOrdersOnlyFrontierKnows(
+            addOrderProgress(carrierRow.trade_orders, snapshots.get(carrierRow.carrier_id), {
+              takenAt: carrierRow.stats_updated_at, spaceReserved: carrierRow.space_usage?.CargoSpaceReserved,
+            }),
+            carrierRow.trade_orders,
+            { wholeHold: holds.get(carrierRow.carrier_id), newest: snapshots.get(carrierRow.carrier_id) },
+            (takenAt) => selectOrderChangesSince.all(carrierRow.carrier_id, takenAt).map((row) => row.commodity),
+          ),
           market_seen_at: snapshots.get(carrierRow.carrier_id)?.takenAt ?? null,
           market_seen_source: snapshots.get(carrierRow.carrier_id)?.source ?? null,
           hold: buildCarrierHold(holds.get(carrierRow.carrier_id), (takenAt) => selectHoldMoves.all(carrierRow.carrier_id, takenAt)),
@@ -709,7 +718,94 @@ export function addOrderProgress(tradeOrders, snapshot, carrierStats) {
 }
 
 /**
- * The carrier's hold by commodity: its newest whole-hold snapshot (Frontier's /fleetcarrier), plus
+ * Orders Frontier's API lists that the journals never saw set: on a squadron carrier, those other
+ * members set; on any carrier, ones set before the journals start. They come from the newest
+ * whole-hold snapshot (/fleetcarrier or /squadron, where a price means an order), with what's left
+ * on them then, and no quantity set or time (quantity and updatedAt null, isFromFrontierOnly).
+ * Left out when the journal changed that commodity's order after the snapshot (it knows better),
+ * or when a newer market snapshot no longer lists it (gone since).
+ * @param {Record<string, object>} orders  addOrderProgress's
+ * @param {Record<string, object>} journalOrders  the journal's open orders, by commodity
+ * @param {{ wholeHold?: { takenAt: string, source: string, commodities: object[] }, newest?: { takenAt: string, coversAllCargo: boolean, commodities: object[] } }} snapshots
+ * @param {(takenAt: string) => string[]} readOrderChangesSince  commodities whose orders the journal changed since
+ */
+export function addOrdersOnlyFrontierKnows(orders, journalOrders, { wholeHold, newest } = {}, readOrderChangesSince = () => []) {
+  if (!wholeHold) return orders;
+  const known = new Set([...Object.keys(journalOrders ?? {}), ...readOrderChangesSince(wholeHold.takenAt)].map((commodity) => getCommodityKey(commodity)));
+  const newerMarket = newest && newest.takenAt > wholeHold.takenAt && !newest.coversAllCargo ? newest : null;
+  const added = { ...orders };
+  for (const row of wholeHold.commodities) {
+    if (known.has(row.commodity)) continue;
+    // A sell order's price is what players buy at; a buy order's what they sell at.
+    for (const [orderType, price, snapshotLeft] of [['sell', row.buyPrice, row.stock], ['buy', row.sellPrice, row.demand]]) {
+      if (price === null || price === undefined) continue;
+      let left = snapshotLeft;
+      let leftAt = wholeHold.takenAt;
+      let leftSource = wholeHold.source;
+      if (newerMarket) {
+        const listed = newerMarket.commodities.find((commodity) => commodity.commodity === row.commodity);
+        if (!listed) continue;
+        left = orderType === 'buy' ? listed.demand : listed.stock;
+        leftAt = newerMarket.takenAt;
+        leftSource = newerMarket.source;
+      }
+      if (orderType === 'buy' && !(left > 0)) continue;
+      added[`frontier:${row.commodity}:${orderType}`] = {
+        commodity: row.name, orderType, quantity: null, price, isBlackMarket: false, updatedAt: null, left, leftAt, leftSource, isFromFrontierOnly: true,
+      };
+    }
+  }
+  return added;
+}
+
+/**
+ * The carrier's details from Frontier's API in place of the journal's, where they're newer
+ * (frontierCarrierDetails in carrier-snapshots.mjs): its stats (fuel, docking, space, bank) when the
+ * copy is newer than the last CarrierStats, and its location when it's moved since the journal last
+ * placed it (a jump made while none of the commanders were playing). details_from tells the card
+ * which came from Frontier: { stats, location } as the copy's time, or null.
+ */
+export function applyFrontierDetails(carrierRow, frontier, lookedUpBodyName = null) {
+  const result = { ...carrierRow, looked_up_body_name: lookedUpBodyName, details_from: { stats: null, location: null } };
+  if (!frontier?.details) return result;
+  const { details, takenAt } = frontier;
+  if (!carrierRow.stats_updated_at || takenAt > carrierRow.stats_updated_at) {
+    if (details.fuel !== null) result.fuel_level = details.fuel;
+    if (details.dockingAccess) result.docking_access = details.dockingAccess;
+    if (details.notoriousAccess !== null) result.allow_notorious = details.notoriousAccess ? 1 : 0;
+    if (details.space) {
+      const { crew, cargo, cargoSpaceReserved, shipPacks, modulePacks, freeSpace } = details.space;
+      result.space_usage = {
+        ...carrierRow.space_usage,
+        TotalCapacity: crew + cargo + cargoSpaceReserved + shipPacks + modulePacks + freeSpace,
+        Crew: crew, Cargo: cargo, CargoSpaceReserved: cargoSpaceReserved, ShipPacks: shipPacks, ModulePacks: modulePacks, FreeSpace: freeSpace,
+      };
+    }
+    if (details.balance !== null) {
+      result.finance = {
+        ...carrierRow.finance,
+        carrierBalance: details.balance,
+        ...(details.reserve !== null && { reserveBalance: details.reserve }),
+        ...(details.available !== null && { availableBalance: details.available }),
+      };
+    }
+    result.stats_updated_at = takenAt;
+    result.details_from.stats = takenAt;
+  }
+  const hasMoved = details.starSystem && details.starSystem !== carrierRow.star_system;
+  if (hasMoved && (!carrierRow.location_updated_at || takenAt > carrierRow.location_updated_at)) {
+    // Only the system is known: the body and its address were the old system's.
+    Object.assign(result, { star_system: details.starSystem, system_address: null, body: null, body_id: null, looked_up_body_name: null });
+    result.location_updated_at = details.arrivedAt ?? takenAt;
+    // A jump that departed before the copy has landed: the copy says where.
+    if (result.pending_jump?.departureTime && result.pending_jump.departureTime <= takenAt) result.pending_jump = null;
+    result.details_from.location = takenAt;
+  }
+  return result;
+}
+
+/**
+ * The carrier's hold by commodity: its newest whole-hold snapshot (Frontier's /fleetcarrier or /squadron), plus
  * the commanders' own cargo moves at the carrier since (transfers, and trades on its market: the
  * hauling module's record). Other players' trades on the carrier's orders after the snapshot show
  * up at the next one, within the hour. Null when there's no such snapshot.
@@ -734,6 +830,8 @@ export function buildCarrierHold(snapshot, readMovesSince) {
     .sort((first, second) => second.tonnes - first.tonnes || first.name.localeCompare(second.name));
   return {
     takenAt: snapshot.takenAt,
+    // capi-carrier (an owner's /fleetcarrier, served for an hour) or capi-squadron (live).
+    source: snapshot.source ?? null,
     movesSince: moves.length,
     lastMoveAt: moves.at(-1)?.timestamp ?? null,
     totalTonnes: rows.reduce((sum, row) => sum + row.tonnes, 0),

@@ -3,7 +3,8 @@ import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { FrontierCarrierPolling } from '../src/frontier/carrier-polling.mjs';
-import { fleetCarrierCopyTime, fleetCarrierRows, recordFrontierSnapshot } from '../src/journals/carrier-snapshots.mjs';
+import { decodeMemberName, fleetCarrierCopyTime, fleetCarrierRows, frontierSquadronDetails, recordFrontierSnapshot } from '../src/journals/carrier-snapshots.mjs';
+import { addOrdersOnlyFrontierKnows, applyFrontierDetails } from '../src/stats/modules/carriers.mjs';
 import { createFixture, event, sessionStart } from './helpers/journal-fixture.mjs';
 
 // Carrier orders and holds from Frontier's API (carrier-snapshots.mjs, carrier-polling.mjs). The
@@ -293,4 +294,149 @@ test('frontier carrier: Refresh asks for a new copy once the last is an hour old
     polling?.close();
     await fixture.close();
   }
+});
+
+// A squadron carrier: /squadron's answer has it in /fleetcarrier's shape, without a market id, and
+// with every member of the squadron, none of whom are kept.
+const SQUADRON_CARRIER_ID = 3713931520;
+const squadronCarrierLocation = (at) => event('CarrierLocation', { CarrierType: 'SquadronCarrier', CarrierID: SQUADRON_CARRIER_ID, StarSystem: 'Col 285 Sector YF-D c13-18', SystemAddress: 1, BodyID: 0 }, at);
+const squadronCarrierStats = (at) => event('CarrierStats', {
+  CarrierID: SQUADRON_CARRIER_ID, CarrierType: 'SquadronCarrier', Callsign: 'WINE', Name: 'P.T.N. BOOZE SNOOZE', SpaceUsage: { Cargo: 50500, FreeSpace: 1050 },
+}, at);
+function squadronAnswer(copyTime, { callsign = 'WINE', cargo, sales = [] }) {
+  const carrier = fleetCarrierAnswer(copyTime, { cargo, sales });
+  delete carrier.market;
+  delete carrier.commodities;
+  carrier.name = { callsign, vanityName: 'P.T.N. BOOZE SNOOZE' };
+  const hex = (name) => Buffer.from(name, 'utf8').toString('hex');
+  return {
+    id: 94792, name: 'Test Squadron', tag: 'TEST', memberCount: 2, active7Days: 1, active30Days: 2, acceptingNewMembers: 1, full: 0,
+    perks: { primary: 'colonisationTradeBond', secondary: 'bonusMiningFragment' },
+    bank: { credits: { All: [{ name: 'credits', locName: 'credits', qty: '1000' }], 'Carrier Balance': [{ name: 'credits', qty: '0' }] }, commodities: { All: [{ name: 'Tritium', locName: 'Tritium', qty: '25' }] } },
+    squadronCarrier: carrier,
+    members: [
+      { name: hex('Someone Else'), member_id: 1, status: 'MEMBER', lastLocation: 'Somewhere', requestletter: 'hi' },
+      { name: hex('New Pilot'), member_id: 2, status: 'APPLIED', requested: '2026-12-20 10:00:00', requestletter: 'let me in' },
+    ],
+  };
+}
+
+test('frontier carrier: /squadron gives the squadron carrier\'s orders and cargo, found by callsign, and nothing about the members', async () => {
+  await withCarrier([squadronCarrierLocation(T(0, 2)), squadronCarrierStats(T(0, 3))], async (getCarrier, fixture) => {
+    const answer = squadronAnswer(T(4), { cargo: [stack('Wine', 50500)], sales: [{ name: 'Wine', stock: '500', price: '300', blackmarket: false }] });
+    assert.deepEqual(recordFrontierSnapshot(fixture.database, '/squadron', answer, Date.parse(T(4))), { carrierId: SQUADRON_CARRIER_ID, takenAt: T(4) });
+    const saved = fixture.database.prepare('SELECT source, covers_all_cargo, commodities FROM carrier_snapshots WHERE carrier_id = ?').get(SQUADRON_CARRIER_ID);
+    assert.equal(saved.source, 'capi-squadron');
+    assert.equal(saved.covers_all_cargo, 1);
+    assert.equal(saved.commodities.includes('Someone Else'), false, 'no member is kept');
+    // Another squadron's carrier (not one of the commanders'): nothing to save.
+    assert.equal(recordFrontierSnapshot(fixture.database, '/squadron', squadronAnswer(T(5), { callsign: 'NOPE', cargo: [] }), Date.parse(T(5))), null);
+    // No squadron: {}.
+    assert.equal(recordFrontierSnapshot(fixture.database, '/squadron', {}, Date.parse(T(5))), null);
+
+    const carriers = (await fixture.get(`/api/stats/carriers?commander=${fixture.commanderId()}`)).body.carriers;
+    const carrier = carriers.find((entry) => entry.carrier_id === SQUADRON_CARRIER_ID);
+    assert.equal(carrier.hold.source, 'capi-squadron');
+    assert.equal(carrier.hold.totalTonnes, 50500);
+    assert.equal((await getCarrier()).hold, null, 'the fleet carrier has no copy of its own');
+  });
+});
+
+test('frontier carrier: a squadron carrier whose callsign isn\'t known yet is the commander\'s own squadron carrier', async () => {
+  await withCarrier([squadronCarrierLocation(T(0, 2))], async (getCarrier, fixture) => {
+    const answer = squadronAnswer(T(4), { cargo: [stack('Wine', 10)] });
+    assert.equal(recordFrontierSnapshot(fixture.database, '/squadron', answer, Date.parse(T(4))), null, 'not without knowing who asked');
+    assert.deepEqual(recordFrontierSnapshot(fixture.database, '/squadron', answer, Date.parse(T(4)), { commanderId: fixture.commanderId() }), { carrierId: SQUADRON_CARRIER_ID, takenAt: T(4) });
+  });
+});
+
+test('frontier carrier: polling asks /squadron every 2 hours, and Refresh asks it any time', async () => {
+  const fixture = await createFixture();
+  let polling;
+  try {
+    fixture.writeJournal([...sessionStart(), event('SquadronStartup', { SquadronID: 94792, SquadronName: 'TEST SQUADRON', CurrentRank: 3, CurrentRankName: 'Connoisseur' }, T(0, 1)), squadronCarrierLocation(T(0, 1)), squadronCarrierStats(T(0, 2))]);
+    await fixture.build();
+    clock.now = Date.parse(T(5));
+    const frontierApi = createFakeFrontierApi(fixture.database, {
+      respond: (path) => (path === '/squadron' ? squadronAnswer(new Date(clock.now).toISOString().replace(/\.\d{3}Z$/, 'Z'), { cargo: [stack('Wine', 50500)] }) : {}),
+    });
+    polling = new FrontierCarrierPolling({ database: fixture.database, frontierApi, now: () => clock.now });
+    polling.isRunning = true;
+    await polling.checkCarriers();
+    assert.deepEqual(frontierApi.asked, ['/squadron']);
+    clock.now = Date.parse(T(6, 59));
+    await polling.checkCarriers();
+    assert.deepEqual(frontierApi.asked, ['/squadron'], 'not again within 2 hours');
+    // The squadron, with the commander in it and their rank (the journal's name for it).
+    const [squadron] = polling.listSquadrons();
+    assert.equal(squadron.squadronId, 94792);
+    assert.deepEqual(squadron.commanders, [{ id: fixture.commanderId(), name: 'TESTER', rank: 'Connoisseur' }]);
+    assert.deepEqual(squadron.details.applications.map((application) => application.name), ['New Pilot']);
+
+    // Live, so Refresh doesn't wait for the hour.
+    clock.now = Date.parse(T(5, 10));
+    assert.deepEqual(await polling.refreshCarrier(SQUADRON_CARRIER_ID), { isRefreshed: true, takenAt: T(5, 10), freshFrom: null });
+    assert.deepEqual(frontierApi.asked, ['/squadron', '/squadron']);
+  } finally {
+    if (polling) polling.isRunning = false;
+    polling?.close();
+    await fixture.close();
+  }
+});
+
+test('frontier carrier: a squadron keeps its own details and open applications, never the rest of its members', () => {
+  assert.equal(decodeMemberName('4147204b4e4545'), 'AG KNEE');
+  assert.equal(decodeMemberName('Not Hex'), 'Not Hex');
+  const details = frontierSquadronDetails(squadronAnswer(T(4), { cargo: [] }));
+  assert.deepEqual(details.applications, [{ name: 'New Pilot', appliedAt: '2026-12-20T10:00:00Z' }]);
+  assert.deepEqual(details.perks, ['Colonisation Trade Bond', 'Bonus Mining Fragment']);
+  assert.deepEqual(details.bank, { credits: [{ section: 'General', credits: 1000 }], commodities: [{ name: 'Tritium', quantity: 25 }], materials: [] });
+  const kept = JSON.stringify(details);
+  for (const text of ['Someone Else', 'Somewhere', 'let me in', 'hi"']) assert.equal(kept.includes(text), false, `${text} isn't kept`);
+});
+
+test('frontier carrier: Frontier\'s carrier details replace the journal\'s only where they\'re newer', () => {
+  const journalCarrier = {
+    star_system: 'Old System', body: 'Old System A', body_id: 3, system_address: 1, location_updated_at: T(1),
+    stats_updated_at: T(2), fuel_level: 500, docking_access: 'squadron', allow_notorious: 0,
+    space_usage: { Cargo: 0, FreeSpace: 100 }, finance: { carrierBalance: 10, reservePercent: 5, taxRates: { refuel: 5 } }, pending_jump: null,
+  };
+  const frontier = {
+    takenAt: T(3),
+    details: {
+      starSystem: 'New System', arrivedAt: T(2, 30), fuel: 900, state: 'normalOperation', dockingAccess: 'all', notoriousAccess: true,
+      balance: 2000, reserve: 100, available: 1800, space: { crew: 10, cargo: 50, cargoSpaceReserved: 0, shipPacks: 0, modulePacks: 0, freeSpace: 40 },
+    },
+  };
+  const shown = applyFrontierDetails(journalCarrier, frontier);
+  assert.deepEqual([shown.star_system, shown.body, shown.location_updated_at], ['New System', null, T(2, 30)], 'it jumped while no one played');
+  assert.deepEqual([shown.fuel_level, shown.docking_access, shown.allow_notorious, shown.space_usage.Cargo, shown.space_usage.TotalCapacity], [900, 'all', 1, 50, 100]);
+  assert.deepEqual(shown.finance, { carrierBalance: 2000, reserveBalance: 100, availableBalance: 1800, reservePercent: 5, taxRates: { refuel: 5 } });
+  assert.deepEqual(shown.details_from, { stats: T(3), location: T(3) });
+
+  // The journal's newer: it stays.
+  const older = applyFrontierDetails({ ...journalCarrier, stats_updated_at: T(4), location_updated_at: T(4) }, frontier);
+  assert.deepEqual([older.star_system, older.fuel_level, older.finance.carrierBalance], ['Old System', 500, 10]);
+  assert.deepEqual(older.details_from, { stats: null, location: null });
+});
+
+test('frontier carrier: orders only Frontier lists are shown, unless the journal or a newer market says otherwise', () => {
+  const wholeHold = {
+    takenAt: T(3), source: 'capi-squadron',
+    commodities: [
+      { commodity: 'wine', name: 'Wine', stock: 400, demand: 0, buyPrice: 300, sellPrice: null, cargo: 50000 },
+      { commodity: 'gold', name: 'Gold', stock: 0, demand: 20, buyPrice: null, sellPrice: 9000, cargo: 0 },
+      { commodity: 'tritium', name: 'Tritium', stock: 0, demand: 0, buyPrice: null, sellPrice: null, cargo: 100 },
+    ],
+  };
+  const orders = addOrdersOnlyFrontierKnows({}, {}, { wholeHold });
+  assert.deepEqual(Object.keys(orders).sort(), ['frontier:gold:buy', 'frontier:wine:sell']);
+  assert.deepEqual(orders['frontier:wine:sell'], { commodity: 'Wine', orderType: 'sell', quantity: null, price: 300, isBlackMarket: false, updatedAt: null, left: 400, leftAt: T(3), leftSource: 'capi-squadron', isFromFrontierOnly: true });
+  // The journal cancelled the gold order after the copy: not shown.
+  assert.deepEqual(Object.keys(addOrdersOnlyFrontierKnows({}, {}, { wholeHold }, () => ['gold'])), ['frontier:wine:sell']);
+  // A newer market lists only the wine: the gold order's gone since.
+  const newest = { takenAt: T(4), source: 'capi-market', coversAllCargo: false, commodities: [{ commodity: 'wine', stock: 350, demand: 0 }] };
+  const later = addOrdersOnlyFrontierKnows({}, {}, { wholeHold, newest });
+  assert.deepEqual(Object.keys(later), ['frontier:wine:sell']);
+  assert.equal(later['frontier:wine:sell'].left, 350);
 });

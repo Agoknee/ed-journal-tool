@@ -18,6 +18,7 @@ import FleetSection from './commanders/FleetSection.jsx';
 import InventorySection from './commanders/InventorySection.jsx';
 import RanksSection from './commanders/RanksSection.jsx';
 import ShipRouteButtons from './commanders/ShipRouteButtons.jsx';
+import SquadronSection from './commanders/SquadronSection.jsx';
 import './commanders/commanders.css';
 
 // The ranks on each commander card, as small insignia with the rank name and type, in rows: the
@@ -107,6 +108,7 @@ export default function CommandersPage({ commanderFilter }) {
       <RanksSection commanderId={detailCommanderId} picker={picker} />
       <CreditsSection commanderId={detailCommanderId} picker={picker} focusRequest={focusRequest} />
       <EngineersSection commanderId={detailCommanderId} picker={picker} />
+      <SquadronSection commanderId={detailCommanderId} picker={picker} journalSquadronName={profiles.find((profile) => profile.id === detailCommanderId)?.squadron_name ?? null} />
     </>
   );
 }

@@ -114,6 +114,10 @@ function migrateDatabase(database) {
   const dictionaryColumns = new Set(database.prepare('PRAGMA table_info(entry_dictionaries)').all().map((column) => column.name));
   if (!dictionaryColumns.has('event')) database.exec('ALTER TABLE entry_dictionaries ADD COLUMN event TEXT;');
 
+  // Frontier's details of a carrier beside its orders and hold (capi-carrier, capi-squadron).
+  const snapshotColumns = new Set(database.prepare('PRAGMA table_info(carrier_snapshots)').all().map((column) => column.name));
+  if (!snapshotColumns.has('details')) database.exec('ALTER TABLE carrier_snapshots ADD COLUMN details TEXT;');
+
   // Event counts per file replaced the (commander, time) index on journal entries.
   const hasCommanderTimeIndex = database.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'index' AND name = 'idx_journal_entries_commander_time'").get();
   if (hasCommanderTimeIndex) {

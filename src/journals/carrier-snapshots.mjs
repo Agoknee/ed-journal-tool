@@ -20,6 +20,10 @@ import { readCompanionFile } from './companion-files.mjs';
  *   the whole hold (each row's cargo). Frontier makes a copy when asked after the last one ran out
  *   and serves it unchanged for an hour, so it's timed when the copy was made, not when it was
  *   asked: an older copy never passes for newer than a market opened since.
+ * - capi-squadron: Frontier's /squadron, for a member of the squadron, its carrier from anywhere:
+ *   like /fleetcarrier (every order and the whole hold), but live: each ask gets a new copy, made
+ *   as it's asked (tested 2026-12-22). The answer has no market id, so the carrier is found by its
+ *   callsign. Nothing else in the answer is kept: other members' details stay out.
  * Orders always come from the newest snapshot, whatever its source; the hold from the newest one
  * that covers all the cargo (readLatestCarrierHolds).
  */
@@ -101,6 +105,146 @@ export function fleetCarrierRows(body) {
   return [...rows.values()];
 }
 
+/** A number from Frontier's API, which sends some as strings; null when there isn't one. */
+function toNumber(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+/**
+ * A carrier's details beside its orders and hold, from /fleetcarrier's answer or /squadron's
+ * squadronCarrier, as of the copy: where it is (and since when, if it's stayed put), its fuel,
+ * state, docking, bank, and space. The carriers module shows them in place of the journal's when
+ * they're newer. The available balance is the bank less the reserve and what's set aside for buy
+ * orders (market, black market, and bar), as the game's Available is.
+ */
+export function frontierCarrierDetails(carrier) {
+  if (!carrier || typeof carrier !== 'object') return null;
+  const here = (carrier.itinerary?.completed ?? []).at(-1);
+  const finance = carrier.finance ?? {};
+  const balance = toNumber(finance.bankBalance ?? carrier.balance);
+  const reserve = toNumber(finance.bankReservedBalance);
+  const setAside = [carrier.marketFinances, carrier.blackmarketFinances, finance.bartender]
+    .reduce((total, part) => total + (toNumber(part?.balanceAllocForPurchaseOrders) ?? 0), 0);
+  const capacity = carrier.capacity;
+  return {
+    starSystem: carrier.currentStarSystem ?? null,
+    arrivedAt: here && !here.departureTime && here.arrivalTime ? toJournalTime(here.arrivalTime) : null,
+    fuel: toNumber(carrier.fuel),
+    state: carrier.state ?? null,
+    dockingAccess: carrier.dockingAccess ?? null,
+    notoriousAccess: typeof carrier.notoriousAccess === 'boolean' ? carrier.notoriousAccess : null,
+    balance,
+    reserve,
+    available: balance === null ? null : balance - (reserve ?? 0) - setAside,
+    space: capacity && typeof capacity === 'object' ? {
+      crew: toNumber(capacity.crew) ?? 0,
+      cargo: (toNumber(capacity.cargoForSale) ?? 0) + (toNumber(capacity.cargoNotForSale) ?? 0),
+      cargoSpaceReserved: toNumber(capacity.cargoSpaceReserved) ?? 0,
+      shipPacks: toNumber(capacity.shipPacks) ?? 0,
+      modulePacks: toNumber(capacity.modulePacks) ?? 0,
+      freeSpace: toNumber(capacity.freeSpace) ?? 0,
+    } : null,
+  };
+}
+
+/**
+ * A squadron member's name: /squadron sends each as hex of its UTF-8 ("4147..." for "AG..."; every
+ * one, checked 2026-12-22), so it's decoded, and anything that isn't hex is kept as it is.
+ */
+export function decodeMemberName(name) {
+  const text = String(name ?? '');
+  return /^(?:[0-9a-f]{2})+$/i.test(text) ? Buffer.from(text, 'hex').toString('utf8') : text;
+}
+
+/** "colonisationTradeBond" -> "Colonisation Trade Bond": Frontier's perk names, for showing. */
+function toPerkLabel(name) {
+  return name ? String(name).replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (first) => first.toUpperCase()) : null;
+}
+
+/** A bank section's items, with quantities as numbers, leaving out the empty ones. */
+function bankItems(items) {
+  return (Array.isArray(items) ? items : [])
+    .map((item) => ({ name: item?.locName || item?.name || null, quantity: toNumber(item?.qty) ?? 0 }))
+    .filter((item) => item.name && item.quantity > 0);
+}
+
+/**
+ * What's kept of a /squadron answer: the squadron's own details, its bank, and the names of
+ * commanders with an open application (status APPLIED, as the user chose). The rest of its members
+ * (names, ranks, last locations, letters) aren't other players' details EDJT keeps.
+ */
+export function frontierSquadronDetails(body) {
+  const bank = body?.bank ?? {};
+  const credits = Object.entries(bank.credits ?? {})
+    .map(([section, items]) => ({ section: section === 'All' ? 'General' : section, credits: bankItems(items).reduce((total, item) => total + item.quantity, 0) }))
+    .filter((entry) => entry.credits > 0);
+  return {
+    id: toNumber(body.id),
+    name: body.name ?? null,
+    tag: body.tag ?? null,
+    platform: body.platform ?? null,
+    createdAt: body.created ? toJournalTime(body.created) : null,
+    isAcceptingNewMembers: Boolean(body.acceptingNewMembers),
+    isFull: Boolean(body.full),
+    memberCount: toNumber(body.memberCount),
+    active7Days: toNumber(body.active7Days),
+    active30Days: toNumber(body.active30Days),
+    superpower: body.superpowerName || null,
+    power: body.powerName || null,
+    faction: body.factionName || null,
+    factionHomeSystem: body.factionHomeSystemName || null,
+    motto: body.motto || null,
+    description: body.description || null,
+    perks: [toPerkLabel(body.perks?.primary), toPerkLabel(body.perks?.secondary)].filter(Boolean),
+    carrierCallsign: body.squadronCarrier?.name?.callsign ?? null,
+    bank: {
+      credits,
+      commodities: Object.values(bank.commodities ?? {}).flatMap(bankItems),
+      materials: Object.values(bank.microresources ?? {}).flatMap(bankItems),
+    },
+    applications: (Array.isArray(body.members) ? body.members : [])
+      .filter((member) => member?.status === 'APPLIED' && member.name)
+      .map((member) => ({ name: decodeMemberName(member.name), appliedAt: member.requested ? toJournalTime(member.requested) : null })),
+  };
+}
+
+/**
+ * Saves the squadron /squadron describes, and that the commander is in it; an answer with no
+ * squadron ({}) means they're in none, so their membership goes. Returns whether anything changed.
+ * @param {import('node:sqlite').DatabaseSync} database
+ */
+export function recordFrontierSquadron(database, body, askedAtMs, commanderId) {
+  const takenAt = toJournalTime(askedAtMs);
+  const squadronId = toNumber(body?.id);
+  if (squadronId === null) {
+    return database.prepare('DELETE FROM frontier_squadron_members WHERE commander_id = ?').run(commanderId).changes > 0;
+  }
+  database.prepare(`
+    INSERT INTO frontier_squadrons (squadron_id, taken_at, details) VALUES (?, ?, ?)
+    ON CONFLICT (squadron_id) DO UPDATE SET taken_at = excluded.taken_at, details = excluded.details WHERE excluded.taken_at >= frontier_squadrons.taken_at
+  `).run(squadronId, takenAt, JSON.stringify(frontierSquadronDetails(body)));
+  database.prepare(`
+    INSERT INTO frontier_squadron_members (commander_id, squadron_id, seen_at) VALUES (?, ?, ?)
+    ON CONFLICT (commander_id) DO UPDATE SET squadron_id = excluded.squadron_id, seen_at = excluded.seen_at
+  `).run(commanderId, squadronId, takenAt);
+  return true;
+}
+
+/**
+ * Each carrier's newest details from Frontier's API (frontierCarrierDetails), as { source, takenAt, details }.
+ * @returns {Map<number, { source: string, takenAt: string, details: object }>}
+ */
+export function readLatestFrontierCarrierDetails(database) {
+  const rows = database.prepare(`
+    SELECT carrier_id, source, taken_at, details FROM carrier_snapshots AS snapshot
+    WHERE details IS NOT NULL
+      AND taken_at = (SELECT MAX(taken_at) FROM carrier_snapshots WHERE carrier_id = snapshot.carrier_id AND details IS NOT NULL)
+  `).all();
+  return new Map(rows.map((row) => [row.carrier_id, { source: row.source, takenAt: row.taken_at, details: JSON.parse(row.details) }]));
+}
+
 /** @param {import('node:sqlite').DatabaseSync} database */
 export function createCarrierSnapshotRecorder(database) {
   const insertSnapshot = database.prepare(`
@@ -136,22 +280,43 @@ export function createCarrierSnapshotRecorder(database) {
 }
 
 /**
+ * The squadron carrier a /squadron answer is about: the one with its callsign, or, while the
+ * carrier's callsign isn't known yet (the journal only gives it once its stats are opened), the
+ * commander's only squadron carrier without one. Null when it can't be told.
+ */
+function findSquadronCarrier(database, callsign, commanderId) {
+  if (callsign) {
+    const known = database.prepare("SELECT carrier_id FROM carriers WHERE carrier_type = 'SquadronCarrier' AND callsign = ?").all(callsign);
+    if (known.length === 1) return known[0].carrier_id;
+    if (known.length > 1) return null;
+  }
+  if (commanderId === null || commanderId === undefined) return null;
+  const unnamed = database.prepare(`
+    SELECT carriers.carrier_id FROM carrier_commanders AS links JOIN carriers ON carriers.carrier_id = links.carrier_id
+    WHERE links.commander_id = ? AND links.relationship = 'squadron' AND carriers.carrier_type = 'SquadronCarrier' AND carriers.callsign IS NULL
+  `).all(commanderId);
+  return unnamed.length === 1 ? unnamed[0].carrier_id : null;
+}
+
+/**
  * Saves what Frontier's API said about a carrier's market or hold: /market's answer when the
- * station last docked at is a carrier, or /fleetcarrier's. Returns the saved snapshot's carrier and
- * time, or null when there was nothing to save (a station's market, no carrier, or an answer
- * already saved: the same /fleetcarrier copy comes back for an hour).
+ * station last docked at is a carrier, /fleetcarrier's, or /squadron's squadron carrier. Returns
+ * the saved snapshot's carrier and time, or null when there was nothing to save (a station's
+ * market, no carrier, or an answer already saved: the same /fleetcarrier copy comes back for an hour).
  * @param {import('node:sqlite').DatabaseSync} database
- * @param {'/market' | '/fleetcarrier'} path
+ * @param {'/market' | '/fleetcarrier' | '/squadron'} path
  * @param {object} body  the answer, parsed
  * @param {number} askedAtMs  when it was asked
+ * @param {{ commanderId?: number }} [options]  who asked (to find a squadron carrier without a known callsign)
  * @returns {{ carrierId: number, takenAt: string } | null}
  */
-export function recordFrontierSnapshot(database, path, body, askedAtMs) {
+export function recordFrontierSnapshot(database, path, body, askedAtMs, { commanderId = null } = {}) {
   let carrierId;
   let source;
   let takenAt;
   let coversAllCargo;
   let commodities;
+  let details = null;
   if (path === '/market') {
     carrierId = Number(body?.id);
     // A fleet carrier's market says "fleetcarrier"; a squadron carrier's hasn't been seen, but the
@@ -171,29 +336,40 @@ export function recordFrontierSnapshot(database, path, body, askedAtMs) {
     takenAt = fleetCarrierCopyTime(body) ?? toJournalTime(askedAtMs);
     coversAllCargo = 1;
     commodities = fleetCarrierRows(body);
+    details = frontierCarrierDetails(body);
+  } else if (path === '/squadron') {
+    const carrier = body?.squadronCarrier;
+    if (!carrier || typeof carrier !== 'object') return null;
+    carrierId = findSquadronCarrier(database, carrier.name?.callsign ?? null, commanderId);
+    if (carrierId === null) return null;
+    source = 'capi-squadron';
+    takenAt = fleetCarrierCopyTime(carrier) ?? toJournalTime(askedAtMs);
+    coversAllCargo = 1;
+    commodities = fleetCarrierRows(carrier);
+    details = frontierCarrierDetails(carrier);
   } else {
     return null;
   }
   const result = database.prepare(`
-    INSERT OR IGNORE INTO carrier_snapshots (carrier_id, source, taken_at, covers_all_cargo, commodities, entry_id)
-    VALUES (?, ?, ?, ?, ?, NULL)
-  `).run(carrierId, source, takenAt, coversAllCargo, JSON.stringify(commodities));
+    INSERT OR IGNORE INTO carrier_snapshots (carrier_id, source, taken_at, covers_all_cargo, commodities, entry_id, details)
+    VALUES (?, ?, ?, ?, ?, NULL, ?)
+  `).run(carrierId, source, takenAt, coversAllCargo, JSON.stringify(commodities), details ? JSON.stringify(details) : null);
   return result.changes > 0 ? { carrierId, takenAt } : null;
 }
 
 /**
- * When each carrier's newest /fleetcarrier copy was made (journal-style time), for asking again
- * once it's run out.
+ * When each carrier's newest copy from Frontier's API was made (journal-style time), for asking
+ * again: /fleetcarrier's (source capi-carrier, the default) or /squadron's (capi-squadron).
  * @returns {Map<number, string>}
  */
-export function readLatestFrontierCopyTimes(database) {
-  const rows = database.prepare("SELECT carrier_id, MAX(taken_at) AS taken_at FROM carrier_snapshots WHERE source = 'capi-carrier' GROUP BY carrier_id").all();
+export function readLatestFrontierCopyTimes(database, source = 'capi-carrier') {
+  const rows = database.prepare('SELECT carrier_id, MAX(taken_at) AS taken_at FROM carrier_snapshots WHERE source = ? GROUP BY carrier_id').all(source);
   return new Map(rows.map((row) => [row.carrier_id, row.taken_at]));
 }
 
 /**
  * Each carrier's newest snapshot of its whole hold (one that covers all the cargo: Frontier's
- * /fleetcarrier), as { takenAt, commodities }.
+ * /fleetcarrier or /squadron), as { source, takenAt, commodities }.
  * @returns {Map<number, { source: string, takenAt: string, commodities: object[] }>}
  */
 export function readLatestCarrierHolds(database) {

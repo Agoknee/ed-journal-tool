@@ -11,10 +11,14 @@ const ORDERS_LEFT_SOURCES = {
   market: 'the carrier\'s market, opened in the game',
   'capi-market': 'Frontier\'s API, on docking at the carrier',
   'capi-carrier': 'Frontier\'s copy of the carrier',
+  'capi-squadron': 'Frontier\'s copy of the squadron\'s carrier',
 };
 
 /** A carrier's name with its callsign, as Carrier History shows them: names can repeat. */
 const describeCarrier = (carrier) => (carrier.name && carrier.callsign ? `${carrier.name} (${carrier.callsign})` : getCarrierLabel(carrier));
+
+/** The hover text for an order only Frontier's API lists: no journal entry says how much or when. */
+const FRONTIER_ONLY_TITLE = 'Only Frontier\'s API lists this order: none of your commanders set it (another squadron member, say), so how much it was set to and when aren\'t known.';
 
 /** Rows per page in both tables, until changed in a table's settings. */
 const PAGE_SIZE = 10;
@@ -31,8 +35,9 @@ const isDone = (order) => order.left === 0;
 export function CarrierCargoSection({ carriers, carrierId, onCarrierChange }) {
   const chosenCarriers = carrierId === null ? carriers : carriers.filter((carrier) => carrier.carrier_id === carrierId);
   const isOneCarrier = chosenCarriers.length === 1;
-  const orders = chosenCarriers.flatMap((carrier) => Object.values(carrier.trade_orders ?? {})
-    .map((order) => ({ ...order, carrierId: carrier.carrier_id, carrierLabel: describeCarrier(carrier), rowKey: `${carrier.carrier_id}:${order.commodity}` })))
+  // Keyed by the order's own key: one only Frontier lists can share a commodity's name with another kind.
+  const orders = chosenCarriers.flatMap((carrier) => Object.entries(carrier.trade_orders ?? {})
+    .map(([orderKey, order]) => ({ ...order, carrierId: carrier.carrier_id, carrierLabel: describeCarrier(carrier), rowKey: `${carrier.carrier_id}:${orderKey}` })))
     // Open orders first, then done ones; each newest first.
     .sort((first, second) => Number(isDone(first)) - Number(isDone(second)) || String(second.updatedAt ?? '').localeCompare(String(first.updatedAt ?? '')));
   const holdCarriers = chosenCarriers.filter((carrier) => carrier.hold);
@@ -73,10 +78,12 @@ export function CarrierCargoSection({ carriers, carrierId, onCarrierChange }) {
           ...(isOneCarrier ? [] : [carrierColumn]),
           { key: 'orderType', label: 'Order', render: (order) => <Badge tone={order.orderType === 'buy' ? 'info' : 'accent'}>{toTitleCase(order.orderType)}</Badge> },
           { key: 'commodity', label: 'Commodity' },
-          { key: 'quantity', label: 'Quantity', align: 'right', render: (order) => <span title="What the order was set to">{formatNumber(order.quantity)}</span> },
+          { key: 'quantity', label: 'Quantity', align: 'right', sortValue: (order) => order.quantity ?? -1, render: (order) => (order.quantity === null
+            ? <span className="muted" title={FRONTIER_ONLY_TITLE}>—</span>
+            : <span title="What the order was set to">{formatNumber(order.quantity)}</span>) },
           { key: 'left', label: 'Left', align: 'right', sortValue: (order) => order.left ?? -1, render: renderOrderLeft },
           { key: 'price', label: 'Price', align: 'right', render: (order) => formatFullCredits(order.price) },
-          { key: 'updatedAt', label: 'Set', render: (order) => formatRelativeTime(order.updatedAt) },
+          { key: 'updatedAt', label: 'Set', render: (order) => (order.updatedAt ? formatRelativeTime(order.updatedAt) : <span className="muted" title={FRONTIER_ONLY_TITLE}>Not by you</span>) },
         ]}
       />
 
@@ -91,7 +98,7 @@ export function CarrierCargoSection({ carriers, carrierId, onCarrierChange }) {
       </div>
       {holdCarriers.length === 0 ? (
         <div className="notice">
-          {'The journal can\'t say what other players bought from or sold to a carrier, so its cargo by commodity comes from Frontier\'s API: log in to it for the carrier\'s owner under Settings → Frontier API.'}
+          {'The journal can\'t say what other players bought from or sold to a carrier, so its cargo by commodity comes from Frontier\'s API: log in to it for the carrier\'s owner (or a member of its squadron) under Settings → Frontier API.'}
         </div>
       ) : (
         <DataTable
@@ -149,7 +156,8 @@ function CarrierRefresh({ carrier }) {
   const [result, setResult] = useState({ message: null, copyKey: null });
   const copyKey = `${carrier.carrier_id} ${carrier.hold.takenAt}`;
   const message = result.copyKey === copyKey ? result.message : null;
-  const freshFromMs = Date.parse(carrier.hold.takenAt) + COPY_SERVED_MS + COPY_MARGIN_MS;
+  // Only an owner's /fleetcarrier copy is served for an hour; a squadron carrier's (/squadron) is live.
+  const freshFromMs = carrier.hold.source === 'capi-squadron' ? -Infinity : Date.parse(carrier.hold.takenAt) + COPY_SERVED_MS + COPY_MARGIN_MS;
   const now = useNow(15 * 1000, (currentMs) => currentMs < freshFromMs);
   const isWaiting = now < freshFromMs;
   async function refresh() {
@@ -205,7 +213,7 @@ function renderOrderLeft(order) {
 }
 
 /**
- * The card's one line for its orders and hold ("2 Trade Orders · 1 done · Hold 11,846 t"), which
+ * The card's one line for its orders and cargo ("2 Trade Orders (1 done) · Cargo 11,846 t"), which
  * shows them in the section. Nothing when it has neither.
  */
 export function CarrierCargoSummary({ carrier, onShow }) {
@@ -214,7 +222,7 @@ export function CarrierCargoSummary({ carrier, onShow }) {
   const doneCount = tradeOrders.filter(isDone).length;
   const parts = [
     tradeOrders.length > 0 && `${tradeOrders.length} Trade Order${tradeOrders.length === 1 ? '' : 's'}${doneCount > 0 ? ` (${doneCount} done)` : ''}`,
-    carrier.hold && `Hold ${formatNumber(carrier.hold.totalTonnes)} t`,
+    carrier.hold && `Cargo ${formatNumber(carrier.hold.totalTonnes)} t`,
   ].filter(Boolean);
   return (
     <>

@@ -162,3 +162,9 @@
 .rank-mini { display: inline-flex; align-items: center; gap: 5px; font-size: 0.8rem; }
 .rank-mini-text { display: flex; flex-direction: column; line-height: 1.15; }
 .rank-mini-type { color: var(--color-text-muted); font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.05em; }
+
+/* Squadron (SquadronSection.jsx): its name and tag beside the badges, the motto under them. */
+.squadron-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
+.squadron-heading h3 { margin: 0; font-size: 1.1rem; }
+.squadron-motto { margin: 6px 0 2px; font-style: italic; }
+.squadron-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 8px 32px; align-items: start; margin-top: 16px; }

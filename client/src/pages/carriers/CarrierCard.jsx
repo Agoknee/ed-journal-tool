@@ -50,7 +50,7 @@ export function CarrierCard({ carrier, onShowCargo }) {
             value: location?.starSystem ? `${formatSystemName(location.starSystem)}${location.isAssumed ? ' (Jumped, Unconfirmed)' : ''}` : null,
             copyText: location?.starSystem ?? null,
           },
-          { label: 'Location Since', value: location?.since ? formatRelativeTime(location.since) : null },
+          { label: 'Location Since', value: location?.since ? <FromFrontier at={carrier.details_from?.location}>{formatRelativeTime(location.since)}</FromFrontier> : null },
           carrier.pending_jump && !location?.isAssumed && {
             label: 'Pending Jump',
             value: `${formatSystemName(carrier.pending_jump.body ?? carrier.pending_jump.starSystem)} · Departs ${formatDateTime(carrier.pending_jump.departureTime)}`,
@@ -60,7 +60,7 @@ export function CarrierCard({ carrier, onShowCargo }) {
           { label: 'Docking', value: carrier.docking_access ? `${formatDockingAccess(carrier.docking_access)}${carrier.allow_notorious ? ' (Notorious Allowed)' : ''}` : null },
           { label: 'Jump Range', value: carrier.jump_range_current ? `${formatNumber(carrier.jump_range_current)} / ${formatNumber(carrier.jump_range_max)} ly` : null },
           carrier.decommission_time && { label: 'Decommission At', value: formatDateTime(carrier.decommission_time) },
-          { label: 'Stats Updated', value: carrier.stats_updated_at ? formatRelativeTime(carrier.stats_updated_at) : null },
+          { label: 'Stats Updated', value: carrier.stats_updated_at ? <FromFrontier at={carrier.details_from?.stats}>{formatRelativeTime(carrier.stats_updated_at)}</FromFrontier> : null },
         ]} />
 
         <KeyValueList items={[
@@ -169,5 +169,19 @@ function PauseIcon() {
       <rect x="1" y="1" width="2" height="6" rx="0.5" fill="currentColor" />
       <rect x="5" y="1" width="2" height="6" rx="0.5" fill="currentColor" />
     </svg>
+  );
+}
+
+/**
+ * A card value Frontier's API gave, newer than the journal's (the carriers module's
+ * applyFrontierDetails): marked, with when on hover. Otherwise just the value.
+ */
+function FromFrontier({ at, children }) {
+  if (!at) return children;
+  return (
+    <span title={`From Frontier's API, ${formatDateTime(at)}: newer than the journal's`}>
+      {children}
+      <span className="muted"> · Frontier</span>
+    </span>
   );
 }

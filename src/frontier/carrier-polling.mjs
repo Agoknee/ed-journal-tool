@@ -1,12 +1,12 @@
 import { getEntryCodec } from '../database/entry-compression.mjs';
-import { readLatestFrontierCopyTimes, recordFrontierSnapshot } from '../journals/carrier-snapshots.mjs';
+import { readLatestFrontierCopyTimes, recordFrontierSnapshot, recordFrontierSquadron } from '../journals/carrier-snapshots.mjs';
 import { logger } from '../logger.mjs';
 import { FrontierError } from './frontier-auth.mjs';
 
 /**
  * Keeps carrier snapshots (journals/carrier-snapshots.mjs) up to date from Frontier's API, for the
- * commanders it's on for. Every answer to /market or /fleetcarrier is saved, the explorer's too;
- * this also asks for them:
+ * commanders it's on for. Every answer to /market, /fleetcarrier or /squadron is saved, the
+ * explorer's too; this also asks for them:
  *
  * - /fleetcarrier, for each fleet carrier a commander owns, every 2 hours from its last copy.
  *   Frontier makes a copy when asked after the last one ran out and serves it unchanged for an hour
@@ -16,6 +16,11 @@ import { FrontierError } from './frontier-auth.mjs';
  *   would keep a copy in use nearly all the time. A refresh's copy counts as the last one. Asked
  *   whether or not the commander is playing: other players trade on a carrier's orders while its
  *   owner is away.
+ * - /squadron, for each commander in a squadron (by the journal, or linked to its carrier), every
+ *   2 hours from when Frontier last described it or its carrier: the squadron (the Commanders
+ *   page), and its carrier's orders, hold, and details, as /fleetcarrier's. It's live (each ask is
+ *   a new copy), so Refresh can ask any time. One ask covers every member: a squadron asked for
+ *   through one commander isn't asked again through another.
  * - /market, which answers live (tested 2026-12-21/22, logged in or out) for the station the
  *   commander last docked at: when they dock at a carrier, and when they set an order or trade
  *   while their last docking was at a carrier. Only docking is needed, not opening the market.
@@ -35,6 +40,8 @@ const CHECK_INTERVAL_MS = 60 * 1000;
 const CARRIER_STATION_TYPES = new Set(['FleetCarrier', 'SquadronCarrier']);
 /** The stat modules whose answers read carrier snapshots, refreshed on the dashboard when one is saved. */
 const SNAPSHOT_READERS = ['carriers', 'hauling'];
+/** The answers saved as carrier snapshots (carrier-snapshots.mjs recordFrontierSnapshot). */
+const SNAPSHOT_PATHS = new Set(['/market', '/fleetcarrier', '/squadron']);
 
 export class FrontierCarrierPolling {
   /**
@@ -55,10 +62,12 @@ export class FrontierCarrierPolling {
     this.lastEntryId = 0;
     /** When /fleetcarrier was last asked for each carrier (ms). */
     this.lastCarrierAsk = new Map();
+    /** When /squadron was last asked for each commander (ms). */
+    this.lastSquadronAsk = new Map();
     /** /market asks waiting for the minute between requests to pass, by commander id. */
     this.marketRetries = new Map();
     this.checking = null;
-    this.stopListening = frontierApi.addAnswerListener((commander, record) => this.saveAnswer(record));
+    this.stopListening = frontierApi.addAnswerListener((commander, record) => this.saveAnswer(record, commander));
     this.onUpdate = ({ topic }) => {
       if (topic === 'journals') this.readNewEntries();
     };
@@ -104,7 +113,40 @@ export class FrontierCarrierPolling {
     `).all(commanderId, new Date(this.now()).toISOString()).map((row) => row.carrier_id);
   }
 
-  /** Asks /fleetcarrier for each owned fleet carrier whose last copy is 2 hours old (or that has none). */
+  /**
+   * The squadron carrier a commander is linked to (their squadron's, from the journal: one at most,
+   * as the carriers module keeps only the latest), unless it's decommissioned.
+   */
+  listSquadronCarriers(commanderId) {
+    return this.database.prepare(`
+      SELECT links.carrier_id FROM carrier_commanders AS links JOIN carriers ON carriers.carrier_id = links.carrier_id
+      WHERE links.commander_id = ? AND links.relationship = 'squadron' AND carriers.carrier_type = 'SquadronCarrier'
+        AND (carriers.pending_decommission IS NOT 1 OR carriers.decommission_time IS NULL OR carriers.decommission_time > ?)
+    `).all(commanderId, new Date(this.now()).toISOString()).map((row) => row.carrier_id);
+  }
+
+  /** The squadron the journal says the commander is in (the commanders module's profile), or null. */
+  readSquadronName(commanderId) {
+    try {
+      return this.database.prepare('SELECT squadron_name FROM commander_profiles WHERE commander_id = ?').get(commanderId)?.squadron_name ?? null;
+    } catch {
+      // Before the stats have been built.
+      return null;
+    }
+  }
+
+  /** When Frontier last described the squadron with this name (the journal's name for it), or null. */
+  readSquadronTakenAt(squadronName) {
+    if (!squadronName) return null;
+    const rows = this.database.prepare('SELECT taken_at, details FROM frontier_squadrons').all();
+    return rows.find((row) => String(JSON.parse(row.details).name ?? '').toUpperCase() === squadronName.toUpperCase())?.taken_at ?? null;
+  }
+
+  /**
+   * Asks /fleetcarrier for each owned fleet carrier whose last copy is 2 hours old (or that has
+   * none), and /squadron for each commander in a squadron (by the journal) whose squadron, or its
+   * carrier, Frontier last described 2 hours ago.
+   */
   checkCarriers() {
     if (!this.isRunning || this.checking) return this.checking;
     this.checking = (async () => {
@@ -120,6 +162,24 @@ export class FrontierCarrierPolling {
           await this.ask(commander, '/fleetcarrier');
         }
       }
+      // Read again for each commander: a member asked for just now covers the others' too.
+      for (const commander of this.listAskable()) {
+        if (!this.isRunning) return;
+        const carrierIds = this.listSquadronCarriers(commander.id);
+        const squadronName = this.readSquadronName(commander.id);
+        if (carrierIds.length === 0 && !squadronName) continue;
+        const squadronCopyTimes = readLatestFrontierCopyTimes(this.database, 'capi-squadron');
+        const newestCopyMs = Math.max(
+          -Infinity,
+          ...carrierIds.map((carrierId) => Date.parse(squadronCopyTimes.get(carrierId) ?? '') || -Infinity),
+          Date.parse(this.readSquadronTakenAt(squadronName) ?? '') || -Infinity,
+        );
+        // An answer about no squadron (they've left it) is asked again with the next poll, not sooner.
+        const lastAsk = this.lastSquadronAsk.get(commander.id) ?? -Infinity;
+        if (this.now() < Math.max(newestCopyMs, lastAsk) + FLEET_CARRIER_POLL_MS) continue;
+        this.lastSquadronAsk.set(commander.id, this.now());
+        await this.ask(commander, '/squadron');
+      }
     })().catch((error) => logger.error('Frontier API: checking carriers failed:', error)).finally(() => {
       this.checking = null;
     });
@@ -127,22 +187,30 @@ export class FrontierCarrierPolling {
   }
 
   /**
-   * Asks for a new copy of a carrier now (the Refresh button), from a commander who owns it and is
-   * logged in. While Frontier's last copy is still being served (an hour from when it was made)
-   * nothing is asked, since the answer would be that same copy. If the owner's last docking was at
-   * this carrier, /market is asked too, which is live.
+   * Asks for a new copy of a carrier now (the Refresh button), through a logged-in commander who
+   * owns it (/fleetcarrier) or is in its squadron (/squadron). /squadron is live, so it's always
+   * asked. While a /fleetcarrier copy is still being served (an hour from when it was made) nothing
+   * is asked, since the answer would be that same copy. If the commander's last docking was at this
+   * carrier, /market is asked too, which is live.
    * Returns { isRefreshed, takenAt, freshFrom }: takenAt is the newest copy's time, and freshFrom
    * when a new one can be had (null when it can now). Throws a FrontierError: 'no-login' when no
-   * owner is logged in, 'cooldown' when /fleetcarrier was asked within the minute.
+   * such commander is logged in, 'waiting-for-game' when only an Epic one waiting for the game is,
+   * 'cooldown' when it was asked within the minute.
    */
   async refreshCarrier(carrierId) {
-    const owner = this.listAskable().find((commander) => this.listOwnedCarriers(commander.id).includes(carrierId));
-    const waitingOwner = !owner && this.frontierApi.listCommanders()
-      .find((commander) => this.frontierApi.isWaitingForGame?.(commander) && this.listOwnedCarriers(commander.id).includes(carrierId));
-    if (waitingOwner) {
-      throw Object.assign(new FrontierError(`Frontier only answers for an Epic account while the game is running on it, and for about an hour after: play CMDR ${waitingOwner.name} to refresh this carrier.`, { kind: 'refused' }), { code: 'waiting-for-game' });
+    const isSquadronCarrier = (commander) => this.listSquadronCarriers(commander.id).includes(carrierId);
+    const isOwner = (commander) => this.listOwnedCarriers(commander.id).includes(carrierId);
+    const askable = this.listAskable();
+    const owner = askable.find(isOwner);
+    const member = owner ? null : askable.find(isSquadronCarrier);
+    const asker = owner ?? member;
+    const waiting = !asker && this.frontierApi.listCommanders()
+      .find((commander) => this.frontierApi.isWaitingForGame?.(commander) && (isOwner(commander) || isSquadronCarrier(commander)));
+    if (waiting) {
+      throw Object.assign(new FrontierError(`Frontier only answers for an Epic account while the game is running on it, and for about an hour after: play CMDR ${waiting.name} to refresh this carrier.`, { kind: 'refused' }), { code: 'waiting-for-game' });
     }
-    if (!owner) throw Object.assign(new FrontierError('No commander who owns this carrier is logged in to Frontier\'s API.', { kind: 'login-needed' }), { code: 'no-login' });
+    if (!asker) throw Object.assign(new FrontierError('No commander who owns this carrier, or is in its squadron, is logged in to Frontier\'s API.', { kind: 'login-needed' }), { code: 'no-login' });
+    if (member) return this.refreshSquadronCarrier(carrierId, member);
     const freshFrom = (copyTime) => {
       const at = copyTime ? Date.parse(copyTime) + FLEET_CARRIER_COPY_MS + COPY_MARGIN_MS : -Infinity;
       // In the journal's form, as takenAt is.
@@ -157,6 +225,17 @@ export class FrontierCarrierPolling {
     if (docked && CARRIER_STATION_TYPES.has(docked.StationType) && docked.MarketID === carrierId) await this.ask(owner, '/market');
     const copyAfter = readLatestFrontierCopyTimes(this.database).get(carrierId) ?? null;
     return { isRefreshed: copyAfter !== null && copyAfter !== copyBefore, takenAt: copyAfter, freshFrom: freshFrom(copyAfter) };
+  }
+
+  /** refreshCarrier for a squadron carrier, through a member: /squadron, and /market if docked there. */
+  async refreshSquadronCarrier(carrierId, member) {
+    const copyBefore = readLatestFrontierCopyTimes(this.database, 'capi-squadron').get(carrierId) ?? null;
+    this.lastSquadronAsk.set(member.id, this.now());
+    await this.frontierApi.query(member.id, '/squadron');
+    const docked = this.readLastDocking(member.id);
+    if (docked && CARRIER_STATION_TYPES.has(docked.StationType) && docked.MarketID === carrierId) await this.ask(member, '/market');
+    const copyAfter = readLatestFrontierCopyTimes(this.database, 'capi-squadron').get(carrierId) ?? null;
+    return { isRefreshed: copyAfter !== null && copyAfter !== copyBefore, takenAt: copyAfter, freshFrom: null };
   }
 
   /** Looks through new journal entries for dockings at carriers and orders set. */
@@ -223,16 +302,52 @@ export class FrontierCarrierPolling {
   }
 
   /** Saves a carrier answer as a snapshot, and has the dashboard refresh what reads them. */
-  saveAnswer(record) {
-    if ((record.path !== '/market' && record.path !== '/fleetcarrier') || record.httpStatus !== 200 || record.isCut || !record.body) return;
+  saveAnswer(record, commander = null) {
+    if (!SNAPSHOT_PATHS.has(record.path) || record.httpStatus !== 200 || record.isCut || !record.body) return;
     let body;
     try {
       body = JSON.parse(record.body);
     } catch {
       return;
     }
-    const saved = recordFrontierSnapshot(this.database, record.path, body, Date.parse(record.requestedAt));
+    const askedAtMs = Date.parse(record.requestedAt);
+    const saved = recordFrontierSnapshot(this.database, record.path, body, askedAtMs, { commanderId: commander?.id ?? null });
     if (saved) this.eventHub?.publish('stats', { modules: SNAPSHOT_READERS });
+    // The squadron itself, for the Commanders page (GET /api/frontier/squadrons, refreshed on "frontier").
+    if (record.path === '/squadron' && commander && recordFrontierSquadron(this.database, body, askedAtMs, commander.id)) this.eventHub?.publish('frontier', {});
+  }
+
+  /**
+   * The squadrons Frontier has described, each with the commanders in it: those /squadron last
+   * said are, and those the journal says are (by the squadron's name), for commanders not asked
+   * themselves. Each commander's rank is the journal's: SquadronStartup gives the squadron's own name
+   * for it, where Frontier's member list only has a number (and other players' details, not kept).
+   * Squadrons none of the commanders are in any more are left out.
+   * @returns {{ squadronId: number, takenAt: string, details: object, commanders: { id: number, name: string, rank: string | null }[] }[]}
+   */
+  listSquadrons() {
+    const squadrons = this.database.prepare('SELECT squadron_id, taken_at, details FROM frontier_squadrons ORDER BY squadron_id').all()
+      .map((row) => ({ squadronId: row.squadron_id, takenAt: row.taken_at, details: JSON.parse(row.details), commanders: [] }));
+    const memberships = new Map(this.database.prepare('SELECT commander_id, squadron_id FROM frontier_squadron_members').all()
+      .map((row) => [row.commander_id, row.squadron_id]));
+    let profiles = new Map();
+    try {
+      profiles = new Map(this.database.prepare('SELECT commander_id, squadron_name, squadron_rank FROM commander_profiles').all()
+        .map((row) => [row.commander_id, row]));
+    } catch {
+      // Before the stats have been built.
+    }
+    for (const commander of this.frontierApi.listCommanders()) {
+      const profile = profiles.get(commander.id);
+      const journalName = profile?.squadron_name?.toUpperCase() ?? null;
+      const squadron = memberships.has(commander.id)
+        ? squadrons.find((entry) => entry.squadronId === memberships.get(commander.id))
+        : squadrons.find((entry) => journalName && String(entry.details.name ?? '').toUpperCase() === journalName);
+      if (!squadron) continue;
+      const hasJournalRank = journalName && String(squadron.details.name ?? '').toUpperCase() === journalName;
+      squadron.commanders.push({ id: commander.id, name: commander.name, rank: hasJournalRank ? profile.squadron_rank ?? null : null });
+    }
+    return squadrons.filter((squadron) => squadron.commanders.length > 0);
   }
 
   /** Stops hearing answers (tests that make more than one). */

@@ -23,7 +23,9 @@ const MAX_PASTED_ADDRESS_LENGTH = 4000;
  * GET    /api/frontier/commanders/:id/responses      -> the kept answers, newest first (no bodies)
  * GET    /api/frontier/responses/:responseId         -> one kept answer, with its headers and body
  * POST   /api/frontier/carriers/:carrierId/refresh   -> { isRefreshed, takenAt, freshFrom }  asks for a
- *        new copy of a fleet carrier (FrontierCarrierPolling.refreshCarrier)
+ *        new copy of a carrier (FrontierCarrierPolling.refreshCarrier)
+ * GET    /api/frontier/squadrons                     -> { squadrons }  the commanders' squadrons as
+ *        Frontier last described them (FrontierCarrierPolling.listSquadrons)
  *
  * @param {object} options
  * @param {import('../../frontier/frontier-api.mjs').FrontierApi} options.frontierApi
@@ -132,6 +134,10 @@ export function createFrontierRoutes({ frontierApi, carrierPolling = null, isLoc
       return;
     }
     response.json(record);
+  });
+
+  router.get('/squadrons', (request, response) => {
+    response.json({ squadrons: carrierPolling ? carrierPolling.listSquadrons() : [] });
   });
 
   router.post('/carriers/:carrierId/refresh', async (request, response, next) => {
