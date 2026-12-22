@@ -25,7 +25,7 @@
 
 import { buildEddnMessages, sendEddnMessages } from './eddn.mjs';
 import { buildEdsmMessages, primeEdsmState, sendEdsmMessages } from './edsm.mjs';
-import { buildInaraMessages, sendInaraMessages } from './inara.mjs';
+import { buildInaraMessages, inaraStateKeys, sendInaraMessages } from './inara.mjs';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -36,8 +36,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * @property {string} description
  * @property {boolean} needsApiKey
  * @property {string | null} serviceNameLabel  a name the service needs besides the in-game one (EDSM's commander name), or null
- * @property {boolean} waitsForCatchUp  newer messages wait until a commander's catch-up is sent or
- *   discarded, because the service could be confused by older ones arriving after them
+ * @property {(message: object) => string[]} [stateKeys]  for a service that keeps only the newest of
+ *   some things (Inara: a ship, the location), what a message sets: a catch-up's message is skipped
+ *   when one sent after it set the same thing (reporter.mjs releaseHeld)
  * @property {number | null} maxMessageAgeMs  older messages are skipped rather than sent
  * @property {number} batchSize
  * @property {number} minSendIntervalMs  per commander
@@ -57,7 +58,6 @@ export const REPORTING_SERVICES = [
     description: 'The Elite Dangerous Data Network: systems, bodies, stations and markets, shared with Spansh, Inara, EDSM and other sites. Nothing about you is sent besides your commander name, which EDDN hides.',
     needsApiKey: false,
     serviceNameLabel: null,
-    waitsForCatchUp: false,
     maxMessageAgeMs: null,
     // One message per request, sent one after another (eddn.mjs).
     batchSize: 20,
@@ -72,12 +72,12 @@ export const REPORTING_SERVICES = [
     description: 'Your Inara commander profile: travel log, ships, materials, ranks, missions and more. Needs your Inara API key (Inara → Settings → API key).',
     needsApiKey: true,
     serviceNameLabel: null,
-    waitsForCatchUp: true,
     maxMessageAgeMs: 30 * DAY_MS,
     // One request per commander at most every 35 s, with what's waiting (inara.mjs; EDMC's pace).
     batchSize: 100,
     minSendIntervalMs: 35 * 1000,
     isSending: true,
+    stateKeys: inaraStateKeys,
     buildMessages: buildInaraMessages,
     send: sendInaraMessages,
   },
@@ -87,7 +87,6 @@ export const REPORTING_SERVICES = [
     description: 'Your EDSM flight log and commander profile, and the discoveries credited to you. Needs your EDSM commander name and API key (EDSM → My API Key).',
     needsApiKey: true,
     serviceNameLabel: 'EDSM commander name',
-    waitsForCatchUp: true,
     maxMessageAgeMs: null,
     // Up to 200 events a request (EDDiscovery's cap; EDSM states none), following its rate-limit headers (edsm.mjs).
     batchSize: 200,
