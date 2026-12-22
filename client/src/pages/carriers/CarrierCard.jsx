@@ -1,29 +1,29 @@
 import { useState } from 'react';
 import CopyableText from '../../components/CopyableText.jsx';
-import DataTable from '../../components/DataTable.jsx';
 import RouteIcon from '../../components/RouteIcon.jsx';
 import { Badge, KeyValueList, ProgressBar } from '../../components/ui.jsx';
 import { formatCredits, formatDateTime, formatFullCredits, formatNumber, formatRelativeTime, formatSystemName } from '../../format.js';
 import { buildSpanshCarrierRouterUrl, isCarrierHelperInstalled, isSpanshHelperInstalled } from '../../spansh.js';
 import SpanshRouteDialog from '../commanders/SpanshRouteDialog.jsx';
-import { CARRIER_TYPE_BADGE_TONES, formatDockingAccess, formatTaxService, toTitleCase } from './carrier-display.jsx';
+import { CARRIER_TYPE_BADGE_TONES, formatDockingAccess, formatTaxService } from './carrier-display.jsx';
+import { CarrierCargoSummary } from './CarrierCargoSection.jsx';
 
 const MAX_CARRIER_FUEL = 1000;
 // Crew roles left off the carrier cards' service list: the captain, and services every carrier has.
 const HIDDEN_CREW_ROLES = new Set(['Captain', 'Commodities', 'CarrierFuel']);
 
-export function CarrierCard({ carrier }) {
+/**
+ * @param {{ carrier: object, onShowCargo: (carrierId: number) => void }} props  onShowCargo: shows the
+ *   carrier's trade orders and cargo in the section below the cards
+ */
+export function CarrierCard({ carrier, onShowCargo }) {
   const finance = carrier.finance ?? {};
+  const taxedServices = Object.entries(finance.taxRates ?? {}).filter(([, rate]) => Number(rate) !== 0);
   const spaceUsage = carrier.space_usage ?? {};
   const location = carrier.effective_location;
   // Only installed services; the journal can't tell removed ones from ones that were never installed.
   const crewServices = Object.entries(carrier.crew_services ?? {})
     .filter(([role, crewService]) => !HIDDEN_CREW_ROLES.has(role) && crewService.activated);
-  // Newest first; done orders (nothing left: the game keeps sold-out sell orders open) go last.
-  const isDone = (order) => order.left === 0;
-  const tradeOrders = Object.values(carrier.trade_orders ?? {}).sort((first, second) => Number(isDone(first)) - Number(isDone(second))
-    || String(second.updatedAt ?? '').localeCompare(String(first.updatedAt ?? '')));
-  const doneCount = tradeOrders.filter(isDone).length;
 
   return (
     <article className="card carrier-card">
@@ -67,7 +67,8 @@ export function CarrierCard({ carrier }) {
           { label: 'Balance', value: formatFullCredits(finance.carrierBalance) },
           { label: 'Available', value: formatFullCredits(finance.availableBalance) },
           { label: 'Reserve', value: finance.reserveBalance === undefined ? null : `${formatFullCredits(finance.reserveBalance)} (${finance.reservePercent ?? 0}%)` },
-          finance.taxRates && { label: 'Tax Rates', value: Object.entries(finance.taxRates).map(([service, rate]) => `${formatTaxService(service)} ${rate}%`).join(', ') },
+          // Only the services that charge: 0% is the usual case, and listing it only lengthens the card.
+          taxedServices.length > 0 && { label: 'Tax Rates', value: taxedServices.map(([service, rate]) => `${formatTaxService(service)} ${rate}%`).join(', ') },
           !carrier.purchase_price && carrier.acquired_at && { label: 'First Seen', value: formatDateTime(carrier.acquired_at) },
           carrier.purchase_price && { label: 'Purchased', value: `${formatDateTime(carrier.bought_at)} for ${formatCredits(carrier.purchase_price)}` },
         ]} />
@@ -104,38 +105,11 @@ export function CarrierCard({ carrier }) {
         </div>
       )}
 
-      {tradeOrders.length > 0 && (
-        <details className="details">
-          <summary>
-            {tradeOrders.length} Trade Order{tradeOrders.length === 1 ? '' : 's'}
-            {doneCount > 0 && <span className="muted"> · {doneCount} done</span>}
-          </summary>
-          <DataTable
-            tableId="carriers.tradeOrders"
-            rowKey="commodity"
-            rows={tradeOrders}
-            rowClassName={(order) => (isDone(order) ? 'carrier-order-done' : undefined)}
-            columns={[
-              { key: 'orderType', label: 'Order', render: (order) => <Badge tone={order.orderType === 'buy' ? 'info' : 'accent'}>{toTitleCase(order.orderType)}</Badge> },
-              { key: 'commodity', label: 'Commodity' },
-              { key: 'quantity', label: 'Quantity', align: 'right', render: (order) => <span title="What the order was set to">{formatNumber(order.quantity)}</span> },
-              { key: 'left', label: 'Left', align: 'right', render: renderOrderLeft },
-              { key: 'price', label: 'Price', align: 'right', render: (order) => formatFullCredits(order.price) },
-              { key: 'updatedAt', label: 'Set', render: (order) => formatRelativeTime(order.updatedAt) },
-            ]}
-          />
-          <p className="muted small">
-            {carrier.market_seen_at
-              ? `Left: as of the last time this carrier's commodity market was opened, ${formatRelativeTime(carrier.market_seen_at)}. The journal doesn't log other players trading on your orders.`
-              : 'Left: shown once this carrier\'s commodity market is opened while docked there. The journal doesn\'t log other players trading on your orders.'}
-          </p>
-        </details>
-      )}
+      <CarrierCargoSummary carrier={carrier} onShow={onShowCargo} />
     </article>
   );
 }
 
-/** Two small bars marking a suspended crew service. */
 const SPANSH_CARRIER_TYPES = { FleetCarrier: 'fleet', SquadronCarrier: 'squadron' };
 
 /**
@@ -188,16 +162,7 @@ function CarrierRouteButton({ carrier }) {
   );
 }
 
-/** What's left on an order at the last market visit: a dash before one, and "sold out" or "filled" when nothing is. */
-function renderOrderLeft(order) {
-  if (order.left === null) return <span className="muted" title="Set after the last market visit">—</span>;
-  if (order.left === 0) {
-    const note = order.orderType === 'sell' ? ' The game keeps a sold-out sell order open until it\'s cancelled.' : '';
-    return <span title={`As of ${formatDateTime(order.leftAt)}.${note}`}>{order.orderType === 'sell' ? 'Sold out' : 'Filled'}</span>;
-  }
-  return <span title={`As of ${formatDateTime(order.leftAt)}`}>{formatNumber(order.left)}</span>;
-}
-
+/** Two small bars marking a suspended crew service. */
 function PauseIcon() {
   return (
     <svg className="service-pause-icon" viewBox="0 0 8 8" width="8" height="8" aria-label="Suspended">

@@ -406,6 +406,8 @@ button.last-tick:hover { border-color: var(--color-border); }
 .frontier-table .checkbox-label { display: inline-flex; align-items: center; gap: 6px; }
 .frontier-table .checkbox-label input { margin: 0; }
 .frontier-actions { align-items: center; justify-content: flex-end; }
+/* Log In and Log Out the same width, so they line up down the table. */
+.frontier-actions button { min-width: 6.5em; }
 .frontier-login-panel { white-space: normal; }
 .frontier-login-steps { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
 .frontier-login-steps code { font-size: 0.85em; }

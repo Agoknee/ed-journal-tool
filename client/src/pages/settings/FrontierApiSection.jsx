@@ -112,14 +112,23 @@ function CallbackNotice({ result, commanders }) {
   );
 }
 
-/** How a commander's Frontier API is doing, as a dot, a label and the detail behind it. */
+/**
+ * How a commander's Frontier API is doing, as a dot, a label and a short line under it (with the
+ * whole message on hover when it's long, as Frontier's refusals are).
+ */
 function describeFrontierStatus(commander) {
   const activity = commander.lastActivity;
   if (commander.status === 'login-needed') return { tone: 'warning', label: 'Login Needed', detail: commander.loginNeeded?.reason };
   if (commander.status === 'logged-out') return { tone: null, label: 'Not Logged In', detail: null };
   if (!commander.enabled) return { tone: null, label: 'Off', detail: 'Logged in, but EDJT doesn\'t poll Frontier API for this commander.' };
   if (commander.status === 'problem') {
-    return { tone: 'danger', label: activity?.kind === 'maintenance' ? 'Frontier API Under Maintenance' : 'Frontier API Not Answering', detail: `${activity?.message ?? ''} ${formatRelativeTime(activity?.at)}`.trim() };
+    const label = { maintenance: 'Frontier API Under Maintenance', refused: 'Frontier API Refused' }[activity?.kind] ?? 'Frontier API Not Answering';
+    // Seen with an Epic login that still refreshed: logging in again is the thing to try.
+    const hint = activity?.kind === 'refused' ? 'Logging in again may fix it.' : null;
+    if (activity?.path && activity.httpStatus) {
+      return { tone: 'danger', label, detail: describeActivity(activity), hint, fullMessage: activity.message };
+    }
+    return { tone: 'danger', label, detail: `${activity?.message ?? ''} ${formatRelativeTime(activity?.at)}`.trim(), hint };
   }
   if (commander.status === 'connected') return { tone: 'live', label: 'Connected', detail: describeActivity(activity) };
   return { tone: null, label: 'Logged In', detail: 'Not checked with Frontier API since EDJT started.' };
@@ -141,7 +150,8 @@ function StatusLabel({ commander }) {
         <span className={`status-dot ${status.tone ? `status-dot-${status.tone}` : 'status-dot-off'}`} />
         {status.label}
       </span>
-      {status.detail && <span className="muted small">{status.detail}</span>}
+      {status.detail && <span className="muted small" title={status.fullMessage ?? undefined}>{status.detail}</span>}
+      {status.hint && <span className="muted small">{status.hint}</span>}
     </div>
   );
 }
@@ -198,7 +208,9 @@ function CommanderRow({ commander, canChange, isLoggingInHere, onLoginStarted })
     }
   }
 
-  const needsLogin = commander.status === 'logged-out' || commander.status === 'login-needed';
+  // A refused request with a working login (seen with Epic logins) is offered a new login too.
+  const needsLogin = commander.status === 'logged-out' || commander.status === 'login-needed'
+    || (commander.status === 'problem' && commander.lastActivity?.kind === 'refused');
   const loginTitle = !canChange ? 'Only on the computer running EDJT or over HTTPS' : undefined;
   return (
     <tr>

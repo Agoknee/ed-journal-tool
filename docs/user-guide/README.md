@@ -9,7 +9,7 @@ EDJT only ever *reads* your journal files. It never changes them.
 - [Getting Started](#getting-started): Windows, Linux, Steam Deck, journal folders, and getting accurate starting points
 - [Finding Your Way Around](#finding-your-way-around): the sidebar, the commander picker, banners, and tables
 - [Commanders](#commanders): overview, fleet and loadouts, route planning, inventory, ranks, credits, and engineers
-- [Carriers](#carriers): overview, carrier details, notes, and jump and bank history
+- [Carriers](#carriers): overview, carrier details, notes, trade orders and cargo, and jump and bank history
 - [Travel](#travel): jump history, the 3D galaxy map, and docking
 - [Trade](#trade)
 - [Depots](#depots)
@@ -163,7 +163,7 @@ Some things are only written down in full when you open a particular screen in t
 | --- | --- | --- |
 | **Outfitting** | any station or carrier | every module you have in storage, wherever it's stored ([Stored Modules](#vehicles-and-stored-modules)) |
 | **Shipyard** | any station or carrier | every ship you own besides the one you're flying: where it is and what it's worth. A ship missing from the list is marked as sold or lost ([Fleet](#fleet)). |
-| **Commodity market** | your own carrier, while docked there | what's left on its trade orders ([Trade Orders](#trade-orders)) |
+| **Commodity market** | your own carrier, while docked there | what's left on its trade orders ([Trade Orders](#trade-orders)). With the [Frontier API](#frontier-api) on, docking is enough. |
 | **Each ship** | fly it, even just log in with it | its full loadout and engineering ([Ship Loadouts](#ship-loadouts)) |
 
 A carrier's commodity market writes nothing at all when it has nothing to list (no trade orders and no cargo for sale), so there's nothing to record until it has an order again. A sold-out sell order the game hasn't cleared still counts as something to list.
@@ -521,13 +521,13 @@ Each carrier has a card showing:
 - **Jump Range:** the current and maximum range
 - **Stats Updated:** when the game last reported the carrier's details
 - **Balance**, the **Available** balance, and the **Reserve** (with its percentage)
-- **Tax Rates** for each service
+- **Tax Rates** for each service that charges one (none shown when they're all 0%)
 - when it was **Purchased** and for how much, or when EDJT **First Seen** it when the purchase isn't in your journals
 - **Decommissioning** (with when it will happen) or **Decommissioned** badges
 - **Fuel:** a bar showing the tritium in its depot, out of 1,000 tonnes
 - **Space:** a bar showing how much of its capacity is used, with its free space and its cargo
 - its installed services (such as Refuel, Repair, Shipyard, Outfitting, and Bartender). A service that's suspended has a pause symbol.
-- its **Trade Orders**: expand them to see each buy and sell order (see below)
+- how many **Trade Orders** it has (and how many are done), and with the [Frontier API](#frontier-api) on, how much is in its **Hold**. Click that line to see them in [Trade Orders & Cargo](#trade-orders--cargo), below the cards.
 
 The orange route button in the card's header opens Spansh's Fleet Carrier Router for the carrier (see [Route Planning](#route-planning)).
 
@@ -535,15 +535,32 @@ The orange route button in the card's header opens Spansh's Fleet Carrier Router
 
 ![Carrier cards](images/carrier-cards.png)
 
+### Trade Orders & Cargo
+
+Below the carrier cards, two tables show your carriers' trade orders and cargo: every carrier's together, or the one chosen in the menu at the top right (clicking a card's trade orders line chooses its carrier). With every carrier shown, each row says whose it is. Click a column heading to sort by it.
+
 #### Trade Orders
 
-A carrier's **Trade Orders** list each buy and sell order, newest first, with its commodity, the quantity it was set to, what's **Left** on it, its price, and when it was set.
+**Trade Orders** lists each buy and sell order, newest first, with its commodity, the quantity it was set to, what's **Left** on it, its price, and when it was set.
 
-The journal never records other players buying from or selling to your carrier, so **Left** comes from the carrier's commodity market instead. Every time you open that market while docked at the carrier, EDJT saves what it shows, and **Left** is as of then. The note under the list says how long ago that was. An order set since then shows **—** until you next open the market. Managing the carrier's orders from elsewhere doesn't update **Left**: the game only writes down what the market shows when someone opens it.
+The journal never records other players buying from or selling to your carrier, so **Left** comes from the carrier's commodity market instead. Every time you open that market while docked at the carrier, EDJT saves what it shows, and **Left** is as of then. The line under the **Trade Orders** heading says how long ago that was, and where it came from (with every carrier shown, hover over a figure to see). An order set since then shows **—** until you next open the market. Managing the carrier's orders from elsewhere doesn't update **Left**: the game only writes down what the market shows when someone opens it.
 
-The game keeps a sell order open after it has sold out, until you cancel it. Those show as **Sold out**, greyed out and listed last, and the list's heading counts them ("6 Trade Orders · 3 done"). A buy order that's filled is removed by the game without a journal entry, so once the market no longer lists it, it's no longer shown here. A market with nothing left to list writes nothing at all, though, so when the last buy order is filled, carrier management tells EDJT instead: once opening it shows no cargo space reserved for buy orders, every buy order set before then is no longer shown. [Carrier History](#carrier-history) still has them.
+With the [Frontier API](#frontier-api) on for a commander, **Left** stays more up to date:
 
-The cargo by commodity isn't shown: the journal can't say what other players bought or sold.
+- **Docking is enough.** When the commander docks at a carrier, EDJT asks Frontier for its market, so you don't need to open it. Setting an order or trading there afterwards asks again. Frontier answers for the last place the commander docked, even after they log out, so this only works for a carrier while that's where they last docked.
+- **Your own carrier, from anywhere.** Every 2 hours, EDJT asks Frontier for each fleet carrier the commander owns, whether you're playing or not. Frontier makes a copy of the carrier when asked and sends that same copy for the next hour, so **Left** from it is as of the copy. **Refresh** (see [Cargo](#cargo)) asks for a new one sooner.
+
+Whichever is newest is shown, including a market you opened in the game.
+
+The game keeps a sell order open after it has sold out, until you cancel it. Those show as **Sold out**, greyed out and listed last, and the carrier card counts them ("6 Trade Orders (3 done)"). A buy order that's filled is removed by the game without a journal entry, so once the market no longer lists it, it's no longer shown here. A market with nothing left to list writes nothing at all, though, so when the last buy order is filled, carrier management tells EDJT instead: once opening it shows no cargo space reserved for buy orders, every buy order set before then is no longer shown. [Carrier History](#carrier-history) still has them.
+
+#### Cargo
+
+The journal can't say what other players bought from or sold to your carrier, so its cargo by commodity only comes from the [Frontier API](#frontier-api). With it on for the carrier's owner, **Cargo** lists each commodity in its hold and its tonnes, most first, and the carrier card shows the total (**Hold**). Without it, **Cargo** says how to turn it on.
+
+EDJT asks Frontier for a new copy of the carrier every 2 hours. In between, EDJT adds what your own commanders move: transfers between ship and carrier, and buying from or selling to its market. Other players' trades on your orders show up in Frontier's next copy. With one carrier chosen, the line under the heading gives its total, how old Frontier's copy is (hover over it for the time), and how many of your own moves have been added since; with every carrier shown, **As Of** gives each copy's age.
+
+**Refresh** (with one carrier chosen) asks Frontier for a new copy now, using a logged-in commander who owns the carrier. Frontier sends the same copy for an hour after making it, so Refresh waits until then, and the button says how long that is.
 
 ![A carrier's trade orders, with sold-out sell orders still open](images/carrier-trade-orders.png)
 
@@ -1292,7 +1309,7 @@ The main [README](../../README.md#how-it-works) lists exactly what's sent to eac
 
 ### Frontier API
 
-Frontier's Companion API (CAPI) has information the journal doesn't, such as exactly what's in a fleet carrier's cargo hold. EDJT can log in to it for each commander. It's off until you log in. For now, nothing else on the dashboard uses it: the **API Explorer** at the bottom of the section shows what it gives.
+Frontier's Companion API (CAPI) has information the journal doesn't, such as exactly what's in a fleet carrier's cargo hold. EDJT can log in to it for each commander. It's off until you log in. So far, the [Carriers](#carriers) page uses it: what's left on [Trade Orders](#trade-orders), and your own carrier's [Cargo](#cargo). Nothing else on the dashboard changes with it on or off, and the **API Explorer** at the bottom of the section shows what it gives.
 
 The table has a row for each commander:
 
@@ -1501,7 +1518,7 @@ Nothing about you or your journals is sent anywhere, except to the reporting ser
 - **The BGS tick tracker** ([tick.infomancer.uk](http://tick.infomancer.uk/)), every 5 minutes
 - **Inara,** to download the rank, Powerplay, and engineer pictures, the first time EDJT runs and whenever some are missing
 - **EDDN, Inara, and EDSM,** only for the commanders and services you've turned on (EDSM's list of events it doesn't want is also checked every 2 hours)
-- **Frontier's login server and Companion API,** only for commanders you've logged in: to check each login when EDJT starts, to keep it going, and for what you ask in the API Explorer. Logging in also passes through ED Journal Tool's page on GitHub, in your browser.
+- **Frontier's login server and Companion API,** only for commanders you've logged in: to check each login when EDJT starts, to keep it going, for carriers (every 2 hours for each fleet carrier the commander owns, when you click Refresh, and when they dock at a carrier), and for what you ask in the API Explorer. Logging in also passes through ED Journal Tool's page on GitHub, in your browser.
 
 Websites you open from the dashboard (such as Spansh, EDSY, Coriolis, and the Wanderer's Toolbox) are opened by your browser, not by EDJT.
 

@@ -9,9 +9,9 @@ import { useListFilters, useTableState } from '../../hooks/use-list-filters.js';
 export function CarrierHistorySection({ commanderFilter }) {
   const { filters, updateFilter, queryParams } = useListFilters();
   const filterParams = { commander: commanderFilter, ...queryParams };
-  const jumpTableState = useTableState({ tableId: 'carriers.jumps', defaultSort: 'timestamp', pageSize: 25, resetKey: JSON.stringify(filterParams) });
-  const transactionTableState = useTableState({ tableId: 'carriers.bankTransfers', defaultSort: 'timestamp', pageSize: 25, resetKey: JSON.stringify(filterParams) });
-  const orderTableState = useTableState({ tableId: 'carriers.orderHistory', defaultSort: 'timestamp', pageSize: 25, resetKey: JSON.stringify(filterParams) });
+  const jumpTableState = useTableState({ tableId: 'carriers.jumps', defaultSort: 'timestamp', pageSize: 15, resetKey: JSON.stringify(filterParams) });
+  const transactionTableState = useTableState({ tableId: 'carriers.bankTransfers', defaultSort: 'timestamp', pageSize: 15, resetKey: JSON.stringify(filterParams) });
+  const orderTableState = useTableState({ tableId: 'carriers.orderHistory', defaultSort: 'timestamp', pageSize: 15, resetKey: JSON.stringify(filterParams) });
 
   const jumpsRequest = useApi('/api/stats/carriers/jumps', { ...filterParams, ...jumpTableState.queryParams });
   const transactionsRequest = useApi('/api/stats/carriers/transactions', { ...filterParams, ...transactionTableState.queryParams });

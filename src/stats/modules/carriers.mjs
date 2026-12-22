@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { runInTransaction } from '../../database/database.mjs';
-import { readLatestCarrierSnapshots } from '../../journals/carrier-snapshots.mjs';
+import { readLatestCarrierHolds, readLatestCarrierSnapshots } from '../../journals/carrier-snapshots.mjs';
 import { isSystemAddress } from '../../journals/journal-json.mjs';
 import { getCommodityDisplayName, getCommodityKey } from '../commodity-names.mjs';
 import { defineStatModule } from '../define-stat-module.mjs';
@@ -453,6 +453,12 @@ export default defineStatModule({
       `).all();
       const selectBodyName = database.prepare('SELECT body_name FROM carrier_body_names WHERE system_address = ? AND body_id = ?');
       const snapshots = readLatestCarrierSnapshots(database);
+      const holds = readLatestCarrierHolds(database);
+      // The hauling module's record of the commanders' own cargo moves, for the hold since its snapshot.
+      const selectHoldMoves = database.prepare(`
+        SELECT kind, commodity, commodity_name AS commodityName, quantity, timestamp FROM hauling_moves
+        WHERE market_id = ? AND timestamp > ? AND kind IN ('to_carrier', 'from_carrier', 'buy', 'sell') ORDER BY timestamp, id
+      `);
       // CarrierLocation and some jump requests only give a body id; look up its name from other events.
       const withBodyName = (location) => (location && !location.body && location.systemAddress != null && location.bodyId != null
         ? { ...location, body: selectBodyName.get(location.systemAddress, location.bodyId)?.body_name ?? null }
@@ -467,6 +473,8 @@ export default defineStatModule({
             takenAt: carrierRow.stats_updated_at, spaceReserved: carrierRow.space_usage?.CargoSpaceReserved,
           }),
           market_seen_at: snapshots.get(carrierRow.carrier_id)?.takenAt ?? null,
+          market_seen_source: snapshots.get(carrierRow.carrier_id)?.source ?? null,
+          hold: buildCarrierHold(holds.get(carrierRow.carrier_id), (takenAt) => selectHoldMoves.all(carrierRow.carrier_id, takenAt)),
         }))
         .map((carrier) => ({
           ...carrier,
@@ -666,22 +674,71 @@ export default defineStatModule({
  * after a buy order was set, with no space reserved, mean it's gone. Any other amount is a total
  * across the buy orders, which doesn't say which are still open.
  * @param {Record<string, object>} tradeOrders  by commodity
- * @param {{ takenAt: string, commodities: object[] } | undefined} snapshot
+ * Frontier's API (a snapshot whose source starts "capi") says the same, sooner: /market at the
+ * carrier lists its orders as Market.json does, and /fleetcarrier lists every order beside the
+ * whole hold (coversAllCargo), where a row's price says which order it has, if any.
+ * @param {{ takenAt: string, source?: string, coversAllCargo?: boolean, commodities: object[] } | undefined} snapshot
  * @param {{ takenAt: string | null, spaceReserved: number | null | undefined }} [carrierStats]
  */
 export function addOrderProgress(tradeOrders, snapshot, carrierStats) {
   const hasNoSpaceReserved = carrierStats?.takenAt && carrierStats.spaceReserved === 0;
+  const isFromFrontier = snapshot?.source?.startsWith('capi');
   const orders = {};
   for (const [commodityKey, order] of Object.entries(tradeOrders ?? {})) {
     if (hasNoSpaceReserved && order.orderType === 'buy' && order.updatedAt < carrierStats.takenAt) continue;
     if (!snapshot || snapshot.takenAt < order.updatedAt) {
-      orders[commodityKey] = { ...order, left: null, leftAt: null };
+      orders[commodityKey] = { ...order, left: null, leftAt: null, leftSource: null };
       continue;
     }
-    const listed = snapshot.commodities.find((commodity) => commodity.commodity === getCommodityKey(commodityKey));
-    if (listed) orders[commodityKey] = { ...order, left: order.orderType === 'buy' ? listed.demand : listed.stock, leftAt: snapshot.takenAt };
+    const row = snapshot.commodities.find((commodity) => commodity.commodity === getCommodityKey(commodityKey));
+    // A whole-hold snapshot has rows for cargo without orders too: only a price set means an order
+    // of that kind (a sell order's is what players buy at).
+    const listed = row && (!snapshot.coversAllCargo || (order.orderType === 'buy' ? row.sellPrice !== null : row.buyPrice !== null)) ? row : null;
+    const leftFields = { leftAt: snapshot.takenAt, leftSource: snapshot.source ?? null };
+    if (listed && (order.orderType === 'buy' ? listed.demand : listed.stock) > 0) {
+      orders[commodityKey] = { ...order, left: order.orderType === 'buy' ? listed.demand : listed.stock, ...leftFields };
+    } else if (listed || (order.orderType === 'sell' && isFromFrontier)) {
+      // Nothing left. Market.json keeps a sold-out sell order, at 0; whether Frontier's API lists
+      // one isn't known, so one it leaves out is taken as sold out too (cancelling is in the
+      // journal, which takes the order off the list anyway).
+      orders[commodityKey] = { ...order, left: 0, ...leftFields };
+    }
+    // Otherwise it's not on the market: a filled buy order, which the game removes without a journal entry.
   }
   return orders;
+}
+
+/**
+ * The carrier's hold by commodity: its newest whole-hold snapshot (Frontier's /fleetcarrier), plus
+ * the commanders' own cargo moves at the carrier since (transfers, and trades on its market: the
+ * hauling module's record). Other players' trades on the carrier's orders after the snapshot show
+ * up at the next one, within the hour. Null when there's no such snapshot.
+ * @param {{ takenAt: string, commodities: object[] } | undefined} snapshot
+ * @param {(takenAt: string) => { kind: string, commodity: string, commodityName: string, quantity: number, timestamp: string }[]} readMovesSince
+ */
+export function buildCarrierHold(snapshot, readMovesSince) {
+  if (!snapshot) return null;
+  const commodities = new Map();
+  for (const row of snapshot.commodities) {
+    if (row.cargo > 0) commodities.set(row.commodity, { commodity: row.commodity, name: row.name, tonnes: row.cargo, inSnapshot: row.cargo });
+  }
+  const moves = readMovesSince(snapshot.takenAt);
+  for (const move of moves) {
+    // Onto the carrier: transferred to it, or sold to its buy order. Off it: the reverse.
+    const change = move.kind === 'to_carrier' || move.kind === 'sell' ? move.quantity : -move.quantity;
+    const row = commodities.get(move.commodity) ?? { commodity: move.commodity, name: move.commodityName, tonnes: 0, inSnapshot: 0 };
+    row.tonnes = Math.max(0, row.tonnes + change);
+    commodities.set(move.commodity, row);
+  }
+  const rows = [...commodities.values()].filter((row) => row.tonnes > 0 || row.inSnapshot > 0)
+    .sort((first, second) => second.tonnes - first.tonnes || first.name.localeCompare(second.name));
+  return {
+    takenAt: snapshot.takenAt,
+    movesSince: moves.length,
+    lastMoveAt: moves.at(-1)?.timestamp ?? null,
+    totalTonnes: rows.reduce((sum, row) => sum + row.tonnes, 0),
+    commodities: rows,
+  };
 }
 
 function joinNotes(existingNote, addedNote) {

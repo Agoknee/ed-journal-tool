@@ -229,6 +229,12 @@ test('frontier: an ended login asks for a new one; maintenance is a problem, not
     assert.equal(answer.httpStatus, 418);
     assert.equal(setup.summary().status, 'problem');
     assert.equal(setup.summary().lastActivity.kind, 'maintenance');
+    // Refused with the login still working (an Epic login, the morning after): a problem saying
+    // what Frontier said, without its HTML, and not a lost login.
+    await setup.control('refusing');
+    assert.equal((await setup.frontierApi.query(setup.commanderId(), '/profile')).httpStatus, 400);
+    assert.deepEqual([setup.summary().status, setup.summary().lastActivity.kind], ['problem', 'refused']);
+    assert.equal(setup.summary().lastActivity.message, 'Frontier\'s API refused /profile (400): "Please Visit the store to purchase Elite: Dangerous."');
     await setup.control('normal');
     await setup.frontierApi.query(setup.commanderId(), '/market');
     assert.equal(setup.summary().status, 'connected');

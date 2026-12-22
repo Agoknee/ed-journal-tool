@@ -22,12 +22,15 @@ const MAX_PASTED_ADDRESS_LENGTH = 4000;
  * POST   /api/frontier/commanders/:id/query          { path }  -> the answer, kept for the explorer
  * GET    /api/frontier/commanders/:id/responses      -> the kept answers, newest first (no bodies)
  * GET    /api/frontier/responses/:responseId         -> one kept answer, with its headers and body
+ * POST   /api/frontier/carriers/:carrierId/refresh   -> { isRefreshed, takenAt, freshFrom }  asks for a
+ *        new copy of a fleet carrier (FrontierCarrierPolling.refreshCarrier)
  *
  * @param {object} options
  * @param {import('../../frontier/frontier-api.mjs').FrontierApi} options.frontierApi
+ * @param {import('../../frontier/carrier-polling.mjs').FrontierCarrierPolling} [options.carrierPolling]
  * @param {(request: import('express').Request) => boolean} [options.isLocal]  (for tests)
  */
-export function createFrontierRoutes({ frontierApi, isLocal = isLocalRequest }) {
+export function createFrontierRoutes({ frontierApi, carrierPolling = null, isLocal = isLocalRequest }) {
   const router = express.Router();
 
   function sendSummary(request, response) {
@@ -129,6 +132,19 @@ export function createFrontierRoutes({ frontierApi, isLocal = isLocalRequest }) 
       return;
     }
     response.json(record);
+  });
+
+  router.post('/carriers/:carrierId/refresh', async (request, response, next) => {
+    const carrierId = Number(request.params.carrierId);
+    if (!carrierPolling || !Number.isSafeInteger(carrierId)) {
+      response.status(404).json({ error: 'No such carrier.' });
+      return;
+    }
+    try {
+      response.json(await carrierPolling.refreshCarrier(carrierId));
+    } catch (error) {
+      sendError(response, error, next);
+    }
   });
 
   return router;

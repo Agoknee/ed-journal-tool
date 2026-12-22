@@ -45,6 +45,7 @@ const PAGES = [
     subSections: [
       { label: 'Overview' },
       { label: 'Details', targetId: 'carrier-details' },
+      { label: 'Orders & Cargo', targetId: 'carrier-cargo' },
       { label: 'Jump History', targetId: 'carrier-jump-history' },
       { label: 'Bank History', targetId: 'carrier-bank-history' },
       { label: 'Order History', targetId: 'carrier-order-history' },

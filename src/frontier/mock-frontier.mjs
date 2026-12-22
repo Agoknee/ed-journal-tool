@@ -16,7 +16,8 @@ import { readFileSync } from 'node:fs';
  * - GET  /frontier/auth-server/decode: whose token it is, with made-up personal details (EDJT must
  *   drop them).
  * - GET  /frontier/auth-server/control: ends every login (as revoking EDJT at Frontier would), and
- *   makes the API answer as if under maintenance (418) or broken (500).
+ *   makes the API answer as if under maintenance (418), broken (500), or refusing the account (400,
+ *   as an Epic login once got for every endpoint while its login still refreshed).
  * - GET  /frontier/companion/<endpoint> (and legacy-companion): made-up answers, 401 without a
  *   working access token.
  * - GET  /frontier/forwarding/frontier-callback.html: the forwarding page from pages/, the stand-in's
@@ -58,7 +59,7 @@ export function createMockFrontier({ now = Date.now } = {}) {
   const refreshTokens = new Map();
   /** Access tokens: { customerId, platform, expiresAt }. */
   const accessTokens = new Map();
-  /** How the API answers: normal, maintenance (418) or broken (500). */
+  /** How the API answers: normal, maintenance (418), broken (500) or refusing (400). */
   let apiMode = 'normal';
 
   function issueTokens(login) {
@@ -105,6 +106,7 @@ ${['redirect_uri', 'state', 'code_challenge', 'code_challenge_method', 'client_i
 <button name="action" value="normal">API normal</button>
 <button name="action" value="maintenance">API under maintenance (418)</button>
 <button name="action" value="broken">API broken (500)</button>
+<button name="action" value="refusing">API refuses the account (400)</button>
 </form></body></html>`;
   }
 
@@ -182,7 +184,7 @@ ${['redirect_uri', 'state', 'code_challenge', 'code_challenge_method', 'client_i
         const action = record.body?.action;
         if (action === 'revoke') refreshTokens.clear();
         if (action === 'revoke' || action === 'expire-access') accessTokens.clear();
-        if (['normal', 'maintenance', 'broken'].includes(action)) apiMode = action;
+        if (['normal', 'maintenance', 'broken', 'refusing'].includes(action)) apiMode = action;
         return { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' }, body: controlPage(`Done: ${action}.`) };
       }
       return { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' }, body: controlPage() };
@@ -195,6 +197,8 @@ ${['redirect_uri', 'state', 'code_challenge', 'code_challenge_method', 'client_i
     if (!access) return { status: 401, body: { message: 'Unauthorized' } };
     if (apiMode === 'maintenance') return { status: 418, body: { message: 'Down for maintenance' } };
     if (apiMode === 'broken') return { status: 500, body: { message: 'Internal Server Error' } };
+    // What the real one sent, HTML and all.
+    if (apiMode === 'refusing') return { status: 400, headers: { 'Content-Type': 'text/html;charset=UTF-8' }, body: 'Please <a class="alert-link" href="https://frontierstore.net/">Visit the store</a> to purchase Elite: Dangerous.' };
     const headers = { 'Cache-Control': 'no-cache, private' };
     const journalMatch = pathName.match(/^\/journal(?:\/(\d{4})\/(\d{2})\/(\d{2}))?$/);
     if (journalMatch) {
@@ -222,31 +226,48 @@ ${['redirect_uri', 'state', 'code_challenge', 'code_challenge_method', 'client_i
       }),
       '/market': () => ({ id: 128666762, name: 'Jameson Memorial', commodities: [{ name: 'Tritium', buyPrice: 51000, sellPrice: 50000, stock: 1200, demand: 0 }] }),
       '/shipyard': () => ({ id: 128666762, name: 'Jameson Memorial', ships: { shipyard_list: { Python: { name: 'Python', basevalue: 56978179 } } }, modules: {} }),
-      '/fleetcarrier': () => ({
-        name: { callsign: 'MCK-01Z', vanityName: '4D4F434B2043415252494552', filteredVanityName: '4D4F434B2043415252494552' },
-        currentStarSystem: 'Shinrarta Dezhra',
-        balance: 2500000000,
-        fuel: 812,
-        state: 'normalOperation',
-        dockingAccess: 'squadronfriends',
-        notoriousAccess: false,
-        capacity: { shipPacks: 0, modulePacks: 0, cargoForSale: 728, cargoNotForSale: 13450, cargoSpaceReserved: 500, crew: 1530, freeSpace: 8792 },
-        finance: { bankBalance: 2500000000, bankReservedBalance: 300000000, taxation: 0, numJumps: 4, maintenance: 0 },
-        // One entry per transaction, not per commodity: the same commodity comes more than once.
-        cargo: [
-          { commodity: 'Tritium', qty: 728, value: 36400000, stolen: false, mission: false, locName: 'Tritium' },
-          { commodity: 'Tritium', qty: 728, value: 36400000, stolen: false, mission: false, locName: 'Tritium' },
-          { commodity: 'Steel', qty: 12000, value: 3600000, stolen: false, mission: false, locName: 'Steel' },
-          { commodity: 'Gold', qty: 1, value: 45000, stolen: true, mission: false, locName: 'Gold' },
-        ],
-        orders: {
-          commodities: {
-            sales: [{ name: 'Tritium', stock: 728, price: 50000, blackmarket: false }],
-            purchases: [{ name: 'Steel', total: 1000, outstanding: 500, price: 4000 }],
+      // Shaped like the real one (2026-12-21): Frontier serves a copy for an hour, and says when it
+      // was made only in the crew wages' "until"; the stand-in makes a new one each time.
+      '/fleetcarrier': () => {
+        const copyTime = new Date(now()).toISOString().slice(0, 19).replace('T', ' ');
+        return {
+          name: { callsign: 'MCK-01Z', vanityName: '4D4F434B2043415252494552', filteredVanityName: '4D4F434B2043415252494552' },
+          currentStarSystem: 'Shinrarta Dezhra',
+          balance: 2500000000,
+          fuel: 812,
+          state: 'normalOperation',
+          dockingAccess: 'squadronfriends',
+          notoriousAccess: false,
+          capacity: { shipPacks: 0, modulePacks: 0, cargoForSale: 728, cargoNotForSale: 13450, cargoSpaceReserved: 500, crew: 1530, freeSpace: 8792 },
+          finance: { bankBalance: 2500000000, bankReservedBalance: 300000000, taxation: 0, numJumps: 4, maintenance: 0 },
+          servicesCrew: {
+            refuel: { crewMember: { name: 'Mock Crew', enabled: 'YES' }, invoicesWeekToDate: [{ wage: 10000, from: '2026-12-17 07:00:00', until: copyTime, type: 'current' }] },
           },
-        },
-        itinerary: { completed: [{ departureTime: '2026-12-19 20:00:00', arrivalTime: '2026-12-19 20:15:00', state: 'success', visitDurationSeconds: 3600, starsystem: 'Sol' }], totalDistanceJumpedLY: 1234, currentJump: null },
-      }),
+          // One entry per transaction, not per commodity: the same commodity comes more than once.
+          cargo: [
+            { commodity: 'Tritium', originSystem: null, qty: 728, value: 36400000, stolen: false, mission: false, locName: 'Tritium' },
+            { commodity: 'Tritium', originSystem: null, qty: 728, value: 36400000, stolen: false, mission: false, locName: 'Tritium' },
+            { commodity: 'Steel', originSystem: null, qty: 12000, value: 3600000, stolen: false, mission: false, locName: 'Steel' },
+            { commodity: 'Gold', originSystem: null, qty: 1, value: 45000, stolen: true, mission: false, locName: 'Gold' },
+          ],
+          orders: {
+            commodities: {
+              // A sell order's numbers come as strings.
+              sales: [{ name: 'tritium', stock: '728', price: '50000', blackmarket: false }],
+              purchases: [{ name: 'steel', total: 1000, outstanding: 500, price: 4000, blackmarket: false }],
+            },
+            onfootmicroresources: { sales: [], purchases: [] },
+          },
+          market: { id: 3700000001, name: 'MCK-01Z', outpostType: 'fleetcarrier', services: { commodities: 'ok' } },
+          commodities: {
+            commodities: [
+              { id: 128049256, categoryname: 'Chemicals', name: 'Tritium', stock: 728, buyPrice: 50000, sellPrice: 0, demand: 0, locName: 'Tritium' },
+              { id: 128049176, categoryname: 'Metals', name: 'Steel', stock: 0, buyPrice: 0, sellPrice: 4000, demand: 500, locName: 'Steel' },
+            ],
+          },
+          itinerary: { completed: [{ departureTime: null, arrivalTime: '2026-12-19 20:15:00', state: 'success', visitDurationSeconds: 3600, starsystem: 'Shinrarta Dezhra' }], totalDistanceJumpedLY: 1234, currentJump: null },
+        };
+      },
       '/squadron': () => ({ id: 1, name: 'Mock Squadron', tag: 'MOCK', memberCount: 3, squadronCarrier: null }),
       '/communitygoals': () => ({ activeCommunityGoals: [] }),
     };

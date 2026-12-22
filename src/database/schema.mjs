@@ -208,10 +208,10 @@ export const coreSchemaSql = `
   CREATE TABLE IF NOT EXISTS carrier_snapshots (
     id                INTEGER PRIMARY KEY,
     carrier_id        INTEGER NOT NULL,      -- the carrier's market id
-    source            TEXT NOT NULL,         -- market: Market.json, docked at the carrier | capi: Frontier's API (planned)
-    taken_at          TEXT NOT NULL,
-    covers_all_cargo  INTEGER NOT NULL DEFAULT 0,  -- 0: only the commodities listed (a market lists those with orders)
-    commodities       TEXT NOT NULL,         -- JSON: [{ commodity, name, stock, demand, buyPrice, sellPrice }]
+    source            TEXT NOT NULL,         -- market: Market.json, docked at the carrier | capi-market: Frontier's /market, docked at it | capi-carrier: Frontier's /fleetcarrier
+    taken_at          TEXT NOT NULL,         -- capi-carrier: when Frontier made the copy (it serves one for an hour), not when it was asked
+    covers_all_cargo  INTEGER NOT NULL DEFAULT 0,  -- 0: only the commodities listed (a market lists those with orders) | 1: the whole hold (capi-carrier)
+    commodities       TEXT NOT NULL,         -- JSON: [{ commodity, name, stock, demand, buyPrice, sellPrice, cargo (tonnes in the hold, covers_all_cargo only) }]
     entry_id          INTEGER,               -- the journal entry it came with
     UNIQUE (carrier_id, source, taken_at)
   );

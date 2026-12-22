@@ -3,9 +3,10 @@ import { buildAuthorizeUrl, createLoginSecrets, decodeToken, exchangeCode, Front
 
 /**
  * Frontier's API (CAPI) for each commander: logging in (frontier-auth.mjs), keeping the login
- * going, and asking it things. Nothing here is used by the stats yet: what it gives can be looked
- * at from Settings (the API explorer) while how to use it is worked out. It's entirely optional:
- * with it off, or the login gone, EDJT is as it was without it.
+ * going, and asking it things. Its answers can be looked at from Settings (the API explorer), and
+ * carrier answers (/market at a carrier, /fleetcarrier) are saved as carrier snapshots by whoever
+ * listens (carrier-polling.mjs), which also asks for them. No stat module reads it. It's entirely
+ * optional: with it off, or the login gone, EDJT is as it was without it.
  *
  * - A login belongs to a commander with a Frontier ID (the journal's FID): the account logged in
  *   must be that commander's ("F" + Frontier's customer_id), or it isn't kept.
@@ -152,6 +153,25 @@ export class FrontierApi {
     this.nextResponseId = 1;
     /** When each "<commander key> <endpoint>" was last asked (ms). */
     this.lastQueryAt = new Map();
+    /** Called with (commander, record) for every answer Frontier's API gives (addAnswerListener). */
+    this.answerListeners = new Set();
+  }
+
+  /**
+   * Hears every answer from Frontier's API, the explorer's included, as (commander, record): the
+   * carrier snapshots are saved this way, so asking from the explorer counts too.
+   * @returns {() => void} stops hearing them
+   */
+  addAnswerListener(listener) {
+    this.answerListeners.add(listener);
+    return () => this.answerListeners.delete(listener);
+  }
+
+  /** Whether EDJT may ask Frontier's API for this commander now: turned on, logged in, the login not over. */
+  canAsk(commander) {
+    const stored = this.frontierSettings.getCommander(commander.key);
+    const killSwitch = this.killSwitches?.check('frontier') ?? { isOff: false };
+    return Boolean(stored.enabled && stored.login && !stored.loginNeeded && !killSwitch.isOff);
   }
 
   /** Checks the logins of commanders who have it on, so their status is known from the start. */
@@ -415,9 +435,21 @@ export class FrontierApi {
         this.recordActivity(commander.key, { action: 'query', path: target.path, ok: false, httpStatus: status, error: new FrontierError('Frontier\'s API is down for maintenance.', { kind: 'maintenance', httpStatus: status }) });
       } else if (status >= 500) {
         this.recordActivity(commander.key, { action: 'query', path: target.path, ok: false, httpStatus: status, error: new FrontierError(`Frontier's API had a problem (${status}).`, { kind: 'unreachable', httpStatus: status }) });
+      } else if (status >= 400 && status !== 404) {
+        // Refused, with the login working: an Epic account once got 400 "Please visit the store to
+        // purchase Elite: Dangerous" (HTML) for every endpoint, the morning after it worked.
+        const said = result.bodyText.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim().slice(0, 200);
+        this.recordActivity(commander.key, { action: 'query', path: target.path, ok: false, httpStatus: status, error: new FrontierError(`Frontier's API refused ${target.path} (${status})${said ? `: "${said}"` : '.'}`, { kind: 'refused', httpStatus: status }) });
       } else {
         // Anything else is Frontier answering: the login works, whatever the answer says.
         this.recordActivity(commander.key, { action: 'query', path: target.path, ok: true, httpStatus: status });
+      }
+      for (const listener of this.answerListeners) {
+        try {
+          listener(commander, record);
+        } catch (listenerError) {
+          logger.error(`Frontier API: handling the answer to ${target.path} failed:`, listenerError);
+        }
       }
       return record;
     } catch (error) {

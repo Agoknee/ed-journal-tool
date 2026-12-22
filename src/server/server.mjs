@@ -37,8 +37,9 @@ import { createSqlRoutes } from './routes/sql-routes.mjs';
  * @param {string[]} [options.trustedProxies]  reverse proxies whose X-Forwarded-* headers are believed (--trust-proxy)
  * @param {import('../afk-monitor/afk-monitor-launcher.mjs').AfkMonitorLauncher} [options.afkMonitorLauncher]  starting ED AFK Monitor
  * @param {import('../frontier/frontier-api.mjs').FrontierApi} [options.frontierApi]  Frontier's API
+ * @param {import('../frontier/carrier-polling.mjs').FrontierCarrierPolling} [options.carrierPolling]  carrier copies from it (Refresh)
  */
-export function createServer({ database, databasePath, statsEngine, journalMonitor, clockMonitor, updateMonitor, reporter, statusMonitor, eventHub, journalDirectories, journalSearch, compression, chatRecording, inaraAssetDirectory, settings, databaseReset, trustedProxies, afkMonitorLauncher, frontierApi }) {
+export function createServer({ database, databasePath, statsEngine, journalMonitor, clockMonitor, updateMonitor, reporter, statusMonitor, eventHub, journalDirectories, journalSearch, compression, chatRecording, inaraAssetDirectory, settings, databaseReset, trustedProxies, afkMonitorLauncher, frontierApi, carrierPolling }) {
   const app = express();
   app.disable('x-powered-by');
   // Only from these does request.secure follow X-Forwarded-Proto (HTTPS at the proxy), and
@@ -115,7 +116,7 @@ export function createServer({ database, databasePath, statsEngine, journalMonit
   apiRouter.use('/bgs-adjustments', createBgsAdjustmentRoutes(database, eventHub));
   apiRouter.use('/', createHaulingProjectRoutes(database, eventHub));
   if (reporter) apiRouter.use('/reporting', createReportingRoutes({ reporter }));
-  if (frontierApi) apiRouter.use('/frontier', createFrontierRoutes({ frontierApi }));
+  if (frontierApi) apiRouter.use('/frontier', createFrontierRoutes({ frontierApi, carrierPolling }));
   if (afkMonitorLauncher) apiRouter.use('/afk-monitor', createAfkMonitorRoutes({ launcher: afkMonitorLauncher, checkCurrentPassword: auth.checkCurrentPassword }));
 
   // GET /api/stats -> registered stat modules
