@@ -131,7 +131,7 @@ function HoldMeta({ hold }) {
         <>
           {' · '}
           <span title="Your commanders' transfers and trades at the carrier since the copy, from the journal">
-            {`${formatNumber(hold.movesSince)} of your move${hold.movesSince === 1 ? '' : 's'} since`}
+            {`${formatNumber(hold.movesSince)} move${hold.movesSince === 1 ? '' : 's'} of yours since`}
           </span>
         </>
       )}

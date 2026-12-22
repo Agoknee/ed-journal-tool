@@ -554,6 +554,8 @@ Whichever is newest is shown, including a market you opened in the game.
 
 The game keeps a sell order open after it has sold out, until you cancel it. Those show as **Sold out**, greyed out and listed last, and the carrier card counts them ("6 Trade Orders (3 done)"). A buy order that's filled is removed by the game without a journal entry, so once the market no longer lists it, it's no longer shown here. A market with nothing left to list writes nothing at all, though, so when the last buy order is filled, carrier management tells EDJT instead: once opening it shows no cargo space reserved for buy orders, every buy order set before then is no longer shown. [Carrier History](#carrier-history) still has them.
 
+![A carrier's trade orders, with sold-out sell orders still open](images/carrier-trade-orders.png)
+
 #### Cargo
 
 The journal can't say what other players bought from or sold to your carrier, so its cargo by commodity only comes from the [Frontier API](#frontier-api). With it on for the carrier's owner, **Cargo** lists each commodity in its hold and its tonnes, most first, and the carrier card shows the total (**Hold**). Without it, **Cargo** says how to turn it on.
@@ -562,7 +564,7 @@ EDJT asks Frontier for a new copy of the carrier every 2 hours. In between, EDJT
 
 **Refresh** (with one carrier chosen) asks Frontier for a new copy now, using a logged-in commander who owns the carrier. Frontier sends the same copy for an hour after making it, so Refresh waits until then, and the button says how long that is.
 
-![A carrier's trade orders, with sold-out sell orders still open](images/carrier-trade-orders.png)
+![A carrier's cargo by commodity, from the Frontier API](images/carrier-cargo.png)
 
 ### Carrier History
 
