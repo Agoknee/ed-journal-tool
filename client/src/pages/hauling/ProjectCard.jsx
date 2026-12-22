@@ -67,7 +67,7 @@ export default function ProjectCard({ project, showCommander, onEdit, onShowProj
           {/* Finishing only takes a project off Current Projects, so it's offered while it's there. */}
           {!project.isManual && (project.isCurrent || project.isEnded) && (
             <button type="button" onClick={() => setOverride({ isEnded: !project.isEnded })}
-              title={project.isEnded ? 'Show it under Current Projects again while it’s being hauled for' : 'Take it off Current Projects'}>
+              title={project.isEnded ? 'Show it under Current Projects again while it\'s being hauled for' : 'Take it off Current Projects'}>
               {project.isEnded ? 'Reopen' : 'Mark Finished'}
             </button>
           )}

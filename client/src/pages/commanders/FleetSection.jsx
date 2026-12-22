@@ -45,7 +45,7 @@ export default function FleetSection({ commanderId, picker, focusRequest }) {
     <Section
       id="commanders-fleet"
       title="Fleet"
-      description="Ships, their loadouts and engineering, stored modules and vehicles. A ship’s loadout is from the last time it was flown."
+      description="Ships, their loadouts and engineering, stored modules and vehicles. A ship's loadout is from the last time it was flown."
       actions={picker}
     >
       <LoadingState requestState={fleetRequest}>
@@ -276,12 +276,12 @@ function renderShipLocation(ship) {
  * When a ship was bought. The date's only logged at the time, so for a ship bought before the
  * journals it's narrowed down from its ID instead, where that's possible.
  */
-const JOURNALS_ONLY_NOTE = 'Counted from the journals, so anything before they begin (or where they weren’t kept) is missing.';
+const JOURNALS_ONLY_NOTE = 'Counted from the journals, so anything before they begin (or where they weren\'t kept) is missing.';
 
 /** When the ship was bought, or as near as its ID narrows it down (see renderPurchased). */
 function OwnedSinceCard({ ship }) {
   const { purchasedAt, purchasedAfter: after, purchasedBefore: before } = ship;
-  const note = 'Bought before the journals began (or where they weren’t kept). Ships are numbered in the order they’re bought, which narrows it down.';
+  const note = 'Bought before the journals began (or where they weren\'t kept). Ships are numbered in the order they\'re bought, which narrows it down.';
   if (purchasedAt) return <StatCard label="Owned since" value={formatDate(purchasedAt)} detail={formatRelativeTime(purchasedAt)} />;
   if (before) return <StatCard label="Owned since" value={`Before ${formatDate(before)}`} detail={after ? `after ${formatDate(after)}` : undefined} title={note} />;
   if (after) return <StatCard label="Owned since" value={`After ${formatDate(after)}`} title={note} />;
@@ -290,7 +290,7 @@ function OwnedSinceCard({ ship }) {
 
 function renderPurchased(ship) {
   if (ship.purchasedAt) return formatDateTime(ship.purchasedAt);
-  const note = 'Bought before the journals began (or where they weren’t kept). Ships are numbered in the order they’re bought, which narrows it down.';
+  const note = 'Bought before the journals began (or where they weren\'t kept). Ships are numbered in the order they\'re bought, which narrows it down.';
   const { purchasedAfter: after, purchasedBefore: before } = ship;
   if (after && before) return <span className="muted" title={note}>{formatDate(after)} – {formatDate(before)}</span>;
   if (before) return <span className="muted" title={note}>Before {formatDate(before)}</span>;
@@ -392,7 +392,7 @@ function ShipLoadout({ ship, commanderId, isShown, onToggle }) {
         <div>
           <h3>{ship.name ? `${ship.name} (${ship.shipTypeName})` : ship.shipTypeName}{ship.ident && <span className="muted"> · {ship.ident}</span>}</h3>
           <div className="muted small">
-            {ship.loadoutAt ? `Loadout as of ${formatDateTime(ship.loadoutAt)}` : 'Not flown since the journals began, so its loadout isn’t known.'}
+            {ship.loadoutAt ? `Loadout as of ${formatDateTime(ship.loadoutAt)}` : 'Not flown since the journals began, so its loadout isn\'t known.'}
           </div>
         </div>
         {ship.loadoutAt && (
@@ -426,7 +426,7 @@ function ShipLoadout({ ship, commanderId, isShown, onToggle }) {
           <StatCard label="Cargo capacity" value={`${formatNumber(ship.cargoCapacity ?? 0)} t`} detail={ship.fuelCapacity ? `${formatNumber(ship.fuelCapacity)} t fuel tank` : undefined} />
           <OwnedSinceCard ship={ship} />
           <StatCard label="Jumps" value={formatNumber(ship.jumpCount)} detail={formatLightYears(ship.jumpDistance)} title={JOURNALS_ONLY_NOTE} />
-          <StatCard label="Time flown" value={formatDuration(ship.secondsFlown)} title={`${JOURNALS_ONLY_NOTE} Time on foot, in a taxi or crewing for someone else isn’t counted.`} />
+          <StatCard label="Time flown" value={formatDuration(ship.secondsFlown)} title={`${JOURNALS_ONLY_NOTE} Time on foot, in a taxi or crewing for someone else isn't counted.`} />
         </StatGrid>
       )}
       {isShown && ship.hasLoadout && loadoutRequest.data && (

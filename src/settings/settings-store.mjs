@@ -3,7 +3,7 @@
  * dashboard's SQL tool can read every table, and deleting journals.db to start afresh shouldn't
  * lose them).
  *
- * Four kinds:
+ * Five kinds:
  * - Settings people change on the Settings page, defined in SETTING_DEFINITIONS (a default and a
  *   check for each). These are what GET /api/settings returns and PATCH /api/settings changes.
  * - The app's own: the password hash and the key session cookies are signed with (see
@@ -12,6 +12,8 @@
  *   encrypted and never sent to the dashboard.
  * - How to start ED AFK Monitor (getAfkMonitor), with its own routes, changed only over a secure
  *   connection.
+ * - Frontier's API (getFrontierApi), with its own routes; the Frontier login in it is encrypted
+ *   and never sent to the dashboard.
  *
  * The file is rewritten whole on each change (written beside it and renamed over it, so it's never
  * half-written), readable only by the user on Linux and macOS.
@@ -46,13 +48,19 @@ export class SettingsStore {
   constructor({ filePath = settingsFilePath, definitions = SETTING_DEFINITIONS } = {}) {
     this.filePath = filePath;
     this.definitions = definitions;
-    this.data = { settings: {}, internal: {}, reporting: {}, afkMonitor: {} };
+    this.data = { settings: {}, internal: {}, reporting: {}, afkMonitor: {}, frontierApi: {} };
     /** @type {((changedKeys: string[], settings: Record<string, unknown>) => void)[]} */
     this.changeListeners = [];
     if (existsSync(filePath)) {
       try {
         const stored = JSON.parse(readFileSync(filePath, 'utf8'));
-        this.data = { settings: stored.settings ?? {}, internal: stored.internal ?? {}, reporting: stored.reporting ?? {}, afkMonitor: stored.afkMonitor ?? {} };
+        this.data = {
+          settings: stored.settings ?? {},
+          internal: stored.internal ?? {},
+          reporting: stored.reporting ?? {},
+          afkMonitor: stored.afkMonitor ?? {},
+          frontierApi: stored.frontierApi ?? {},
+        };
       } catch (error) {
         // Not overwritten until something changes, so it can still be fixed by hand.
         logger.error(`Couldn't read the settings in "${filePath}" (${error.message}); using the defaults.`);
@@ -136,6 +144,21 @@ export class SettingsStore {
   /** Replaces the AFK Monitor settings (see getAfkMonitor). */
   setAfkMonitor(afkMonitor) {
     this.data.afkMonitor = afkMonitor;
+    this.save();
+  }
+
+  /**
+   * Frontier's API (frontier/frontier-settings.mjs): for each commander, whether it's on and their
+   * Frontier login (the refresh token encrypted, see secret-store.mjs). Kept apart from the
+   * Settings page's settings for the same reason as reporting.
+   */
+  getFrontierApi() {
+    return this.data.frontierApi;
+  }
+
+  /** Replaces the Frontier API settings (see getFrontierApi). */
+  setFrontierApi(frontierApi) {
+    this.data.frontierApi = frontierApi;
     this.save();
   }
 

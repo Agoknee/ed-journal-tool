@@ -10,3 +10,18 @@
 .card-header .carrier-card-badges { align-items: center; align-self: flex-start; margin-top: -3.5px; }
 /* A trade order with nothing left (a sold-out sell order the game keeps open, or a filled buy order). */
 .carrier-order-done td { opacity: 0.55; }
+/* The cards in a row are as tall as the tallest: the orders-and-cargo line is a footer along the
+   bottom of each (edge to edge, over the card's padding), so a shorter card's spare space is above it. */
+.carrier-card { display: flex; flex-direction: column; }
+.carrier-cargo-summary {
+  display: flex; justify-content: space-between; gap: 10px;
+  margin: 0 -16px -14px; padding: 8px 16px;
+  border: none; border-top: 1px solid var(--color-border); border-radius: 0 0 var(--radius) var(--radius);
+  background: none; color: var(--color-text-muted); font: inherit; font-size: 0.85rem; text-align: left; cursor: pointer;
+}
+/* Takes the spare space above the footer, and keeps at least the card's padding between them. */
+.carrier-card-spacer { flex: 1 0 14px; }
+.carrier-cargo-summary:hover { color: var(--color-text); background: var(--color-surface); }
+.carrier-cargo-summary-more { flex-shrink: 0; }
+/* Refresh beside the Cargo heading, with what came of the last one before it. */
+.carrier-refresh { display: flex; align-items: center; gap: 10px; }

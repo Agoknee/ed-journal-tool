@@ -1,6 +1,7 @@
 import { appendFileSync } from 'node:fs';
 import http from 'node:http';
 import { gunzipSync } from 'node:zlib';
+import { createMockFrontier } from '../frontier/mock-frontier.mjs';
 import { parseJournalJson } from '../journals/journal-json.mjs';
 
 /**
@@ -12,6 +13,8 @@ import { parseJournalJson } from '../journals/journal-json.mjs';
  * - Inara (POST /inara/inapi/v1/): status 200 for the request and for each event.
  * - EDSM (POST /edsm/api-journal-v1): msgnum 100 for the request and for each event; GET
  *   /edsm/api-journal-v1/discard gives a short discard list.
+ *
+ * - Frontier's login server and API (under /frontier): see frontier/mock-frontier.mjs.
  *
  * A test can make the next answers something else with `respondWith(service, handler)`.
  */
@@ -26,6 +29,7 @@ const DISCARD_LIST = ['Music', 'Status', 'Market', 'Shipyard', 'Outfitting', 'Re
 export async function startMockReportingServers({ port = 0, logFilePath = null } = {}) {
   const requests = [];
   const overrides = new Map();
+  const mockFrontier = createMockFrontier();
 
   const server = http.createServer((request, response) => {
     const chunks = [];
@@ -40,9 +44,10 @@ export async function startMockReportingServers({ port = 0, logFilePath = null }
       if (logFilePath) appendFileSync(logFilePath, `${JSON.stringify(record)}\n`);
 
       const override = overrides.get(service);
-      const answer = override ? override(record) : defaultAnswer(record);
-      response.writeHead(answer.status, { 'Content-Type': typeof answer.body === 'string' ? 'text/plain' : 'application/json' });
-      response.end(typeof answer.body === 'string' ? answer.body : JSON.stringify(answer.body));
+      const answer = override ? override(record) : service === 'frontier' ? mockFrontier.handle(record) : defaultAnswer(record);
+      response.writeHead(answer.status, { 'Content-Type': typeof answer.body === 'string' ? 'text/plain' : 'application/json', ...answer.headers });
+      if (answer.status === 204) response.end();
+      else response.end(typeof answer.body === 'string' ? answer.body : JSON.stringify(answer.body));
     });
   });
   await new Promise((resolve, reject) => {

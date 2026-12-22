@@ -105,7 +105,7 @@ export function AfkMonitorControl({ commanderId }) {
             {monitor.isRunning
               ? <>Watching <code>{monitor.journalFile}</code>{monitor.isHidden && monitor.startedAt ? `, since ${formatDateTime(monitor.startedAt)}` : ''}{monitor.isHidden ? '' : ' in a window of its own'}. It stops by itself when this panel goes: you leave the system, or the game closes.</>
               : monitor.error
-                ? <>It couldn’t be started: {monitor.error}</>
+                ? <>It couldn't be started: {monitor.error}</>
                 : <>It ended by itself{monitor.exitCode !== null ? ` (exit code ${monitor.exitCode})` : ''}. Its console may say why.</>}
           </p>
           {error && <div className="notice notice-error small">{error}</div>}

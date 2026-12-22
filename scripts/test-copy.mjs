@@ -9,13 +9,15 @@
  * - --mock-reporting: EDDN, Inara and EDSM reports go to stand-ins it runs itself on port 4268,
  *   which log every request to %TEMP%\edjt-dev\mock-reporting.jsonl.
  * It reads the same journal folders (EDJT only ever reads journals). API keys in the copied
- * settings still decrypt: same user, same computer.
+ * settings still decrypt: same user, same computer. Frontier logins are left out of the copy, and
+ * Frontier's API is a stand-in on the same port as the reporting ones.
  */
-import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { dataDirectoryPath } from '../src/data-paths.mjs';
+import { withoutFrontierLogins } from '../src/frontier/frontier-settings.mjs';
 
 export const TEST_PORT = 4269;
 /** What LOCALAPPDATA is set to for the test copy; its data folder is the edjt folder inside. */
@@ -52,6 +54,13 @@ export function copyRealData() {
   for (const name of ['settings.json', 'inara']) {
     const source = path.join(dataDirectoryPath, name);
     if (existsSync(source)) cpSync(source, path.join(TEST_DATA_DIRECTORY, name), { recursive: true });
+  }
+  // Without the Frontier logins: refreshing one from here would replace the installed EDJT's
+  // refresh token and log it out (frontier-settings.mjs).
+  const copiedSettingsPath = path.join(TEST_DATA_DIRECTORY, 'settings.json');
+  if (existsSync(copiedSettingsPath)) {
+    const copiedSettings = JSON.parse(readFileSync(copiedSettingsPath, 'utf8'));
+    writeFileSync(copiedSettingsPath, `${JSON.stringify(withoutFrontierLogins(copiedSettings), null, 2)}\n`, { mode: 0o600 });
   }
   console.log(`Test copy's data folder: ${TEST_DATA_DIRECTORY}`);
 }

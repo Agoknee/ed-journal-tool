@@ -83,7 +83,7 @@ export function createReportingRoutes({ reporter, isLocal = isLocalRequest }) {
     if (!target) return;
     if (!target.service.needsApiKey) return response.status(400).json({ error: `${target.service.title} doesn't use an API key.` });
     const apiKey = typeof request.body?.apiKey === 'string' ? request.body.apiKey.trim() : '';
-    if (!apiKey || apiKey.length > MAX_API_KEY_LENGTH || /\s/.test(apiKey)) return response.status(400).json({ error: 'That doesn’t look like an API key.' });
+    if (!apiKey || apiKey.length > MAX_API_KEY_LENGTH || /\s/.test(apiKey)) return response.status(400).json({ error: 'That doesn\'t look like an API key.' });
     const { reportingSettings } = reporter;
     const { commander, service } = target;
     const isFirstKey = !reportingSettings.hasApiKey(commander.key, service.name);

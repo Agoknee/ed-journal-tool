@@ -42,7 +42,7 @@ export default function RawJournalLines({ journalFile }) {
             Read from the journal folder {formatDateTime(raw.readAt)}: {formatNumber(raw.lineCount)} lines, {formatBytes(raw.fileSize)}, last changed {formatDateTime(raw.modifiedAt)}.
             {' '}
             {raw.problemCount > 0
-              ? <strong>{formatNumber(raw.problemCount)} {raw.problemCount === 1 ? 'line isn’t' : 'lines aren’t'} a readable journal entry.</strong>
+              ? <strong>{formatNumber(raw.problemCount)} {raw.problemCount === 1 ? 'line isn\'t' : 'lines aren\'t'} a readable journal entry.</strong>
               : 'Every line is a readable journal entry.'}
             {raw.endsMidLine && ' The last line has no line ending yet (the game may still be writing it).'}
           </div>

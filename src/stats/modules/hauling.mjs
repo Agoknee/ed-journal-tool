@@ -379,7 +379,7 @@ export function createHaulingProjectSource(database) {
   const selectCruiseArrivals = database.prepare('SELECT timestamp, carrier_id AS carrierId FROM hauling_cruise_arrivals ORDER BY timestamp');
   // What carriers hauled to or from had on their orders, each time a commander opened their market.
   const selectCarrierSnapshots = database.prepare(`
-    SELECT carrier_id AS carrierId, taken_at AS takenAt, commodities FROM carrier_snapshots
+    SELECT carrier_id AS carrierId, taken_at AS takenAt, covers_all_cargo AS coversAllCargo, commodities FROM carrier_snapshots
     WHERE carrier_id IN (SELECT DISTINCT market_id FROM hauling_moves) ORDER BY taken_at
   `);
   const selectOverrides = database.prepare('SELECT project_key AS projectKey, title, is_hidden AS isHidden, is_ended AS isEnded, trip_ids AS tripIds FROM hauling_project_overrides');
@@ -417,7 +417,7 @@ function groupCarrierSnapshots(rows) {
   const snapshotsByCarrier = new Map();
   for (const row of rows) {
     const snapshots = snapshotsByCarrier.get(row.carrierId) ?? [];
-    snapshots.push({ takenAtMs: Date.parse(row.takenAt), commodities: JSON.parse(row.commodities) });
+    snapshots.push({ takenAtMs: Date.parse(row.takenAt), coversAllCargo: Boolean(row.coversAllCargo), commodities: JSON.parse(row.commodities) });
     snapshotsByCarrier.set(row.carrierId, snapshots);
   }
   return snapshotsByCarrier;

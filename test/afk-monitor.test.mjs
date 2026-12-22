@@ -164,7 +164,7 @@ async function withLauncher(run, { platform = 'win32', isTestMode = false, journ
 
 test('afk monitor: settings are checked before they’re kept', () => withLauncher(async ({ launcher, settings, programDirectory }) => {
   assert.equal(launcher.isConfigured, false);
-  assert.deepEqual(launcher.saveSettings({ runIn: path.join(programDirectory, 'missing'), command: 'afk_monitor.exe' }).errors, { runIn: 'There’s no such folder.' });
+  assert.deepEqual(launcher.saveSettings({ runIn: path.join(programDirectory, 'missing'), command: 'afk_monitor.exe' }).errors, { runIn: 'There\'s no such folder.' });
   assert.match(launcher.saveSettings({ runIn: programDirectory, command: 'afk_monitor.exe -s Journal.x.log' }).errors.command, /Leave out -s/);
   assert.match(launcher.saveSettings({ runIn: programDirectory, command: '.\\other.exe' }).errors.command, /no \.\\other\.exe in that folder/);
   assert.match(launcher.saveSettings({ runIn: '', command: 'afk_monitor.exe' }).errors.runIn, /Choose the folder/);

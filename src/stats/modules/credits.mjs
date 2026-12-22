@@ -16,7 +16,11 @@ import { requireCommanderId } from '../query-helpers.mjs';
  *   large transfers between your own carriers and ships rather than earnings).
  */
 const STATISTICS_SECTIONS = {
-  Bank_Account: ['Current_Wealth', 'Spent_On_Ships', 'Spent_On_Outfitting', 'Spent_On_Repairs', 'Spent_On_Fuel', 'Spent_On_Ammo_Consumables', 'Spent_On_Insurance', 'Insurance_Claims', 'Spent_On_Suits', 'Spent_On_Weapons', 'Spent_On_Suit_Consumables'],
+  // The MercCoins_ figures (in journals since mid-2026): operations' reward currency. Only Statistics
+  // gives them, once per login, so they're as of the last login. Accounts without Odyssey don't get
+  // them (their Bank_Account has no suit, weapon, or Merc Coin figures).
+  Bank_Account: ['Current_Wealth', 'Spent_On_Ships', 'Spent_On_Outfitting', 'Spent_On_Repairs', 'Spent_On_Fuel', 'Spent_On_Ammo_Consumables', 'Spent_On_Insurance', 'Insurance_Claims', 'Spent_On_Suits', 'Spent_On_Weapons', 'Spent_On_Suit_Consumables',
+    'MercCoins_Current', 'MercCoins_Total_Earned', 'MercCoins_Total_Spent', 'MercCoins_Spent_On_MercGear', 'MercCoins_Spent_On_Engineering'],
   Combat: ['Bounty_Hunting_Profit', 'Bounties_Claimed', 'Combat_Bond_Profits', 'Combat_Bonds', 'Assassination_Profits', 'Highest_Single_Reward', 'OnFoot_Combat_Bonds_Profits'],
   // The Payoff_ totals are bounties and fines paid off (4.5): to a ship that scanned you, a contact, or the underworld.
   Crime: ['Total_Fines', 'Total_Bounties', 'Payoff_shipscan_Total', 'Payoff_contact_Total', 'Payoff_underworld_Total'],
@@ -40,7 +44,8 @@ export default defineStatModule({
   description: 'Credit balance over time, income and spending by category, and lifetime totals.',
   // 3: 4.5's CrimeBountyPayoff as spending, and the Statistics payoff totals.
   // 4: 4.5's Statistics smuggling totals (stolen and illegal goods).
-  version: 4,
+  // 5: the Statistics Merc Coin figures.
+  version: 5,
   events: [
     'LoadGame', 'CarrierBankTransfer', 'Statistics', 'MarketSell', 'MarketBuy', 'MissionCompleted', 'RedeemVoucher',
     'SellExplorationData', 'MultiSellExplorationData', 'SellOrganicData', 'CommunityGoalReward', 'SearchAndRescue',
@@ -304,20 +309,33 @@ function thinBalances(balances) {
 }
 
 /**
- * Each commander's latest known balance (from logins and carrier transfers) and total wealth (the
- * game's figure, from Statistics), for the commander overview and the status monitor. Keyed by
+ * Each commander's latest known balance (from logins and carrier transfers), total wealth (the
+ * game's figure, from Statistics), and Merc Coin (also from Statistics, so as of the last login;
+ * null until a Statistics entry has it), for the commander overview and the status monitor. Keyed by
  * commander id.
  */
 export function getCreditSummaries(database) {
   const summaries = new Map();
+  const emptySummary = () => ({ credits: null, balanceAt: null, currentWealth: null, mercCoins: null });
   const latestBalances = database.prepare(`
     SELECT commander_id, balance, timestamp FROM credit_balances AS balances
     WHERE timestamp = (SELECT MAX(timestamp) FROM credit_balances WHERE commander_id = balances.commander_id)
   `).all();
-  for (const row of latestBalances) summaries.set(row.commander_id, { credits: row.balance, balanceAt: row.timestamp, currentWealth: null });
-  for (const row of database.prepare('SELECT commander_id, data FROM credit_statistics').all()) {
-    const summary = summaries.get(row.commander_id) ?? { credits: null, balanceAt: null, currentWealth: null };
-    summary.currentWealth = JSON.parse(row.data).Bank_Account?.Current_Wealth ?? null;
+  for (const row of latestBalances) summaries.set(row.commander_id, { ...emptySummary(), credits: row.balance, balanceAt: row.timestamp });
+  for (const row of database.prepare('SELECT commander_id, data, updated_at FROM credit_statistics').all()) {
+    const summary = summaries.get(row.commander_id) ?? emptySummary();
+    const bank = JSON.parse(row.data).Bank_Account ?? {};
+    summary.currentWealth = bank.Current_Wealth ?? null;
+    if (bank.MercCoins_Current !== undefined) {
+      summary.mercCoins = {
+        current: bank.MercCoins_Current,
+        earned: bank.MercCoins_Total_Earned ?? null,
+        spent: bank.MercCoins_Total_Spent ?? null,
+        spentOnGear: bank.MercCoins_Spent_On_MercGear ?? null,
+        spentOnEngineering: bank.MercCoins_Spent_On_Engineering ?? null,
+        at: row.updated_at,
+      };
+    }
     summaries.set(row.commander_id, summary);
   }
   return summaries;

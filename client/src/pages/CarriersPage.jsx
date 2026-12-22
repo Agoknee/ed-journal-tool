@@ -1,9 +1,11 @@
+import { useState } from 'react';
 import { LoadingState, Section, StatCard, StatGrid } from '../components/ui.jsx';
 import { formatCredits } from '../format.js';
 import { useApi } from '../hooks/use-api.js';
 import { STORED_BOOLEAN, storedChoice, useStoredState } from '../hooks/use-stored-state.js';
 import { compareTimestamps, getCarrierLabel } from './carriers/carrier-display.jsx';
 import { CarrierCard } from './carriers/CarrierCard.jsx';
+import { CarrierCargoSection } from './carriers/CarrierCargoSection.jsx';
 import { CarrierHistorySection } from './carriers/CarrierHistorySection.jsx';
 import { CarrierOverviewTable } from './carriers/CarrierOverviewTable.jsx';
 import './carriers/carriers.css';
@@ -26,6 +28,12 @@ export default function CarriersPage({ commanderFilter }) {
   const [cardSort, changeCardSort] = useStoredState(CARD_SORT_STORAGE_KEY, 'age', storedChoice(Object.keys(CARD_SORTS)));
   const [showCommandersWithoutCarrier, changeShowCommandersWithoutCarrier] = useStoredState(SHOW_CARRIERLESS_STORAGE_KEY, false, STORED_BOOLEAN);
   const [showUnownedCarriers, changeShowUnownedCarriers] = useStoredState(SHOW_UNOWNED_STORAGE_KEY, false, STORED_BOOLEAN);
+  // The carrier Trade Orders & Cargo shows (null: all of them), chosen there or from a card.
+  const [cargoCarrierId, setCargoCarrierId] = useState(null);
+  const showCargo = (carrierId) => {
+    setCargoCarrierId(carrierId);
+    document.getElementById('carrier-cargo')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   return (
     <>
@@ -89,10 +97,17 @@ export default function CarriersPage({ commanderFilter }) {
               >
                 {sortedCarriers.length === 0 ? <div className="notice">{carriers.length === 0 ? 'No carriers found.' : 'No owned carriers found.'}</div> : (
                   <div className="card-grid card-grid-wide">
-                    {sortedCarriers.map((carrier) => <CarrierCard key={carrier.carrier_id} carrier={carrier} />)}
+                    {sortedCarriers.map((carrier) => <CarrierCard key={carrier.carrier_id} carrier={carrier} onShowCargo={showCargo} />)}
                   </div>
                 )}
               </Section>
+
+              <CarrierCargoSection
+                carriers={sortedCarriers}
+                // A carrier no longer shown (Show Unowned Carriers turned off, say) goes back to all of them.
+                carrierId={sortedCarriers.some((carrier) => carrier.carrier_id === cargoCarrierId) ? cargoCarrierId : null}
+                onCarrierChange={setCargoCarrierId}
+              />
             </>
           );
         }}

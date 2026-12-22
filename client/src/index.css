@@ -33,6 +33,9 @@
 
 * { box-sizing: border-box; }
 
+/* iOS Safari enlarges text it judges too small for a wide block (a table column made wide by one
+   long line, say), so one column's header and cells came out bigger than the rest. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body { margin: 0; background: var(--color-background); }
 
 h1, h2, h3 { margin: 0; font-weight: 600; }
@@ -59,6 +62,9 @@ input:focus, select:focus, textarea:focus { outline: 1px solid var(--color-accen
 
 .muted { color: var(--color-text-muted); }
 .small { font-size: 0.85em; }
+/* Commands and options in running text: the browser's plain monospace is barely different from the
+   text around it at small sizes, so it gets a tint of its own. */
+code { font-family: var(--font-mono); font-size: 0.9em; padding: 1px 4px; border-radius: 4px; background: rgba(255, 255, 255, 0.08); }
 
 /* Layout */
 .app { display: grid; grid-template-columns: 220px 1fr; min-height: 100vh; }
@@ -139,7 +145,9 @@ button.last-tick:hover { border-color: var(--color-border); }
   min-width: 0;
 }
 .section .section { background: transparent; border: none; padding: 0; margin: 16px 0 0; }
-.section-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.section-header { margin-bottom: 12px; }
+/* Actions wrap under the title only when the two don't fit side by side. */
+.section-title-row { display: flex; justify-content: space-between; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
 .section-description { margin: 4px 0 0; color: var(--color-text-muted); font-size: 0.9em; }
 .section-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; min-width: 0; max-width: 100%; }
 .section-actions select { max-width: 100%; min-width: 0; }
@@ -263,6 +271,14 @@ button.last-tick:hover { border-color: var(--color-border); }
 .data-table tbody tr:hover { background: rgba(255, 255, 255, 0.025); }
 .align-right { text-align: right !important; }
 .clickable-row { cursor: pointer; }
+/* Rows that open (DataTable getSubRows): the ▸ before the first cell, and the rows under an opened one. */
+.row-toggle { background: none; border: none; padding: 0; margin-right: 6px; width: 1em; color: var(--color-text-muted); font: inherit; line-height: 1; }
+.row-toggle:hover { color: var(--color-text); }
+.row-toggle-placeholder { display: inline-block; width: 1em; margin-right: 6px; }
+/* A sub-row's first cell starts a little further in than its row's text. */
+.row-toggle-spacer { display: inline-block; width: calc(1em + 12px); margin-right: 6px; }
+.data-table tr.open-row td { border-bottom-color: transparent; }
+.data-table tr.sub-row td { background: rgba(255, 255, 255, 0.02); color: var(--color-text-muted); }
 .empty-cell { text-align: center !important; color: var(--color-text-muted); padding: 18px !important; }
 .sort-button { background: none; border: none; padding: 0; color: inherit; font: inherit; text-transform: inherit; letter-spacing: inherit; white-space: nowrap; text-align: inherit; }
 .sort-indicator { margin-left: 4px; color: var(--color-accent); }
@@ -312,15 +328,16 @@ button.last-tick:hover { border-color: var(--color-border); }
 .path-picker-entries button:hover { background: var(--color-accent-soft); }
 .path-picker-empty { padding: 6px 8px; }
 /* Settings → AFK Monitor: a path box with its Browse button. */
-/* Wide enough for a path; the notes wrap to the same width as the fields. Both classes, to win
-   over .settings-form's narrower width further down. */
-.settings-form.afk-monitor-form { max-width: 640px; }
+/* The notes span the section, as other sections' text does; only the fields are held to a width
+   (wide enough for a path). Both classes, to win over .settings-form's narrower width further down. */
+.settings-form.afk-monitor-form { max-width: none; }
+.afk-monitor-form > label:not(.checkbox-label) { max-width: 640px; }
 .afk-monitor-path { display: flex; gap: 6px; }
 .settings-form .afk-monitor-path input { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: 0.85rem; }
 .afk-monitor-form p { margin: 0; }
 .afk-monitor-form p code { white-space: nowrap; }
 /* Settings → Database → Record chat messages: laid out as the AFK Monitor form, with room before the buttons below it. */
-.settings-form.chat-recording-setting { max-width: 640px; margin-bottom: 12px; }
+.settings-form.chat-recording-setting { max-width: none; margin-bottom: 12px; }
 .chat-recording-setting p { margin: 0; }
 /* A hidden AFK Monitor's console (components/TerminalView.jsx): its own fixed size, scrolled
    sideways on a screen too narrow even for the smallest font. */
@@ -369,7 +386,8 @@ button.last-tick:hover { border-color: var(--color-border); }
 .reporting-category { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .reporting-category-actions { display: flex; gap: 6px; flex-shrink: 0; }
 .reporting-category-actions button, .reporting-panel .settings-actions button { font-size: 0.8rem; padding: 2px 8px; }
-.reporting-service-list { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0 0 8px; }
+/* On the baseline: the descriptions are smaller than the names, so they'd otherwise sit a little high. */
+.reporting-service-list { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0 0 8px; align-items: baseline; }
 .reporting-service-list dt { font-weight: 600; display: flex; gap: 6px; align-items: center; }
 .reporting-service-list dd { margin: 0; }
 .reporting-table td { vertical-align: middle; }
@@ -385,6 +403,37 @@ button.last-tick:hover { border-color: var(--color-border); }
 .reporting-fields label { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 200px; max-width: 360px; }
 .reporting-fields label span { color: var(--color-text-muted); font-size: 0.85rem; display: flex; gap: 6px; align-items: center; }
 
+/* Settings → Frontier API: commanders' logins, and the API explorer. */
+.status-dot-off { background: var(--color-text-muted); }
+.frontier-table td { vertical-align: middle; }
+.frontier-status { display: flex; flex-direction: column; gap: 2px; }
+/* The detail under a status (why a login ended, what was last asked) wraps, so it can't make the column wide. */
+.frontier-status > .small { white-space: normal; min-width: 18ch; max-width: 36ch; }
+.frontier-status-label { display: inline-flex; align-items: center; gap: 6px; }
+.frontier-status-label .status-dot { width: 7px; height: 7px; margin-top: 0; }
+.frontier-table .checkbox-label { display: inline-flex; align-items: center; gap: 6px; }
+.frontier-table .checkbox-label input { margin: 0; }
+.frontier-actions { align-items: center; justify-content: flex-end; }
+/* Log In and Log Out the same width, so they line up down the table. */
+.frontier-actions button { min-width: 6.5em; }
+.frontier-login-panel { white-space: normal; }
+.frontier-login-steps { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+.frontier-login-steps code { font-size: 0.85em; }
+.frontier-paste-field { max-width: 640px !important; }
+.frontier-callback-notice { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.frontier-explorer { margin-top: 16px; }
+.frontier-query-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 12px; }
+.frontier-query-form label { display: flex; flex-direction: column; gap: 4px; }
+.frontier-query-form label span { color: var(--color-text-muted); font-size: 0.85rem; }
+.frontier-path-description { flex-basis: 100%; margin: 0; }
+.frontier-responses tr.is-selected td { background: var(--color-surface-raised); }
+.frontier-response { margin-top: 12px; display: grid; gap: 8px; }
+.frontier-response-header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.frontier-response-body-wrap { position: relative; }
+/* An icon button, as far in from the top as from the right. */
+.frontier-copy-button { position: absolute; top: 8px; right: 8px; display: inline-flex; padding: 5px; line-height: 0; }
+.frontier-response-body { max-height: 520px; overflow: auto; max-width: none; padding: 8px; border: 1px solid var(--color-border); border-radius: 6px; }
+
 /* Login (other devices) and the Settings page's forms. */
 .auth-screen { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px; }
 .auth-card { width: min(380px, 100%); display: flex; flex-direction: column; gap: 14px; }
@@ -396,7 +445,9 @@ button.last-tick:hover { border-color: var(--color-border); }
 .settings-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .settings-form label.checkbox-label { flex-direction: row; align-items: center; gap: 8px; }
 .settings-path { margin: 10px 0; overflow-wrap: anywhere; }
-.reset-database { max-width: 640px; margin-top: 12px; }
+/* Its warning and notes span the section; the confirmation fields keep the form's width. */
+.settings-form.reset-database { max-width: none; margin-top: 12px; }
+.reset-database > label:not(.checkbox-label) { max-width: 380px; }
 .reset-database ul { margin: 8px 0; padding-left: 20px; }
 .button-danger { background: var(--color-danger); border-color: var(--color-danger); color: #14161c; font-weight: 600; }
 /* A link that looks like a button (as the buttons above, from the shared button styles). */

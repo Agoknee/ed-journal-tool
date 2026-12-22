@@ -47,7 +47,7 @@ export default function RanksSection({ commanderId, picker }) {
   const profile = profileRequest.data?.commanders?.[0];
 
   return (
-    <Section id="commanders-ranks" title="Ranks & Reputation" description="Pilots’ Federation and navy ranks, reputation with the superpowers and minor factions, and Powerplay." actions={picker}>
+    <Section id="commanders-ranks" title="Ranks & Reputation" description="Pilots' Federation and navy ranks, reputation with the superpowers and minor factions, and Powerplay." actions={picker}>
       <LoadingState requestState={profileRequest}>
         {() => profile && (
           <>

@@ -145,7 +145,7 @@ export class AfkMonitorLauncher {
     next.runIn = next.runIn.trim();
     next.command = next.command.trim();
     if (next.showWindow && !this.canShowWindow) errors.showWindow = 'A window of its own is only for Windows.';
-    if (next.runIn && !isDirectory(next.runIn)) errors.runIn = 'There’s no such folder.';
+    if (next.runIn && !isDirectory(next.runIn)) errors.runIn = 'There\'s no such folder.';
     if (next.runIn && !path.isAbsolute(next.runIn)) errors.runIn = 'Give the whole path, from the drive.';
     const words = splitCommand(next.command);
     if (next.command && words.length === 0) errors.command = 'Give the program to run.';
@@ -154,8 +154,8 @@ export class AfkMonitorLauncher {
     if (words.length > 0 && !errors.command) {
       const program = words[0];
       const hasFolder = path.isAbsolute(program) || /[\\/]/.test(program);
-      if (!next.runIn && !path.isAbsolute(program)) errors.runIn = 'Choose the folder to run it in, or give the program’s whole path.';
-      else if (hasFolder && !existsSync(this.resolveProgram(program, next.runIn))) errors.command = `There’s no ${program}${path.isAbsolute(program) ? '' : ' in that folder'}.`;
+      if (!next.runIn && !path.isAbsolute(program)) errors.runIn = 'Choose the folder to run it in, or give the program\'s whole path.';
+      else if (hasFolder && !existsSync(this.resolveProgram(program, next.runIn))) errors.command = `There's no ${program}${path.isAbsolute(program) ? '' : ' in that folder'}.`;
     }
     if (Object.keys(errors).length > 0) return { errors };
     this.settings.setAfkMonitor(next);
@@ -265,10 +265,10 @@ export class AfkMonitorLauncher {
     const settings = this.getSettings();
     if (!settings.command) throw new AfkMonitorError('Set up AFK Monitor in Settings first: the command that starts it.', 409);
     const journal = this.findActiveJournal(commanderId);
-    if (!journal) throw new AfkMonitorError('That commander isn’t playing right now, so there’s no journal to watch.', 409);
+    if (!journal) throw new AfkMonitorError('That commander isn\'t playing right now, so there\'s no journal to watch.', 409);
     const key = journal.file_name.toLowerCase();
     // Only from the combat panel: one started without it would have nothing to stop it from.
-    if (!this.findPanelJournals().has(key)) throw new AfkMonitorError('AFK Monitor starts from the combat panel, which shows while the commander is fighting in a massacre stack’s system.', 409);
+    if (!this.findPanelJournals().has(key)) throw new AfkMonitorError('AFK Monitor starts from the combat panel, which shows while the commander is fighting in a massacre stack\'s system.', 409);
     const processes = await this.getProcesses({ isFresh: true });
     if (this.describeMonitor(journal, processes).isRunning) throw new AfkMonitorError('AFK Monitor is already watching this journal.', 409);
 
@@ -277,8 +277,8 @@ export class AfkMonitorLauncher {
     if (managed) throw new AfkMonitorError(`Leave ${managed} out of the AFK Monitor command in Settings: EDJT passes the journal itself.`);
     const programPath = this.resolveProgram(program, settings.runIn);
     const runIn = settings.runIn || path.dirname(programPath);
-    if (!isDirectory(runIn)) throw new AfkMonitorError(`The folder to run AFK Monitor in isn’t there any more: ${runIn}. Check Settings.`, 409);
-    if (path.isAbsolute(programPath) && !existsSync(programPath)) throw new AfkMonitorError(`AFK Monitor isn’t there any more: ${programPath}. Check Settings.`, 409);
+    if (!isDirectory(runIn)) throw new AfkMonitorError(`The folder to run AFK Monitor in isn't there any more: ${runIn}. Check Settings.`, 409);
+    if (path.isAbsolute(programPath) && !existsSync(programPath)) throw new AfkMonitorError(`AFK Monitor isn't there any more: ${programPath}. Check Settings.`, 409);
     const words = [programPath, ...extraArguments, '-j', journal.directory, '-s', journal.file_name, ...(this.isTestMode ? ['-t'] : [])];
 
     if (settings.showWindow && this.canShowWindow) {
@@ -291,7 +291,7 @@ export class AfkMonitorLauncher {
       }
       await new Promise((resolve, reject) => {
         const starter = this.spawnProcess(CMD_PATH, [commandLine], { cwd: runIn, windowsVerbatimArguments: true, windowsHide: true, stdio: 'ignore' });
-        starter.on('error', (error) => reject(new AfkMonitorError(`Couldn’t start AFK Monitor: ${error.message}`, 500)));
+        starter.on('error', (error) => reject(new AfkMonitorError(`Couldn't start AFK Monitor: ${error.message}`, 500)));
         starter.on('exit', resolve);
       });
       this.windowStarts.set(key, this.now());
@@ -342,7 +342,7 @@ export class AfkMonitorLauncher {
       if (monitor.exitCode !== undefined) return;
       monitor.exitCode = exitCode;
       monitor.error = error;
-      const ending = error ? `\r\n\r\n[Couldn’t start it: ${error}]\r\n` : `\r\n\r\n[${monitor.isStopping ? 'Stopped' : `Ended${exitCode === null ? '' : ` (exit code ${exitCode})`}`}]\r\n`;
+      const ending = error ? `\r\n\r\n[Couldn't start it: ${error}]\r\n` : `\r\n\r\n[${monitor.isStopping ? 'Stopped' : `Ended${exitCode === null ? '' : ` (exit code ${exitCode})`}`}]\r\n`;
       addOutput(ending);
       for (const listener of monitor.listeners) listener.onExit();
       logger.info(`AFK Monitor for ${monitor.journalFile} ${monitor.isStopping ? 'was stopped' : error ? `couldn't start: ${error}` : `ended (exit code ${exitCode})`}.`);
@@ -362,7 +362,7 @@ export class AfkMonitorLauncher {
    */
   async stop(commanderId) {
     const journal = this.findActiveJournal(commanderId);
-    if (!journal) throw new AfkMonitorError('That commander isn’t playing right now.', 409);
+    if (!journal) throw new AfkMonitorError('That commander isn\'t playing right now.', 409);
     if (!(await this.stopJournal(journal.file_name))) throw new AfkMonitorError('No AFK Monitor is watching this journal.', 409);
     logger.info(`Stopped AFK Monitor for ${journal.file_name}.`);
   }

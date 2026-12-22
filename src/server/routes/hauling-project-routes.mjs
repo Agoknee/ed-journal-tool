@@ -53,7 +53,7 @@ export function createHaulingProjectRoutes(database, eventHub, { getProjects = c
     const startAt = parseTime(body.startAt);
     if (!startAt) return { error: 'A start time is needed.' };
     const endAt = body.endAt === null || body.endAt === undefined || body.endAt === '' ? null : parseTime(body.endAt);
-    if (endAt === undefined) return { error: 'The end time isn’t a time.' };
+    if (endAt === undefined) return { error: 'The end time isn\'t a time.' };
     if (endAt && endAt <= startAt) return { error: 'The end has to be after the start.' };
     return { title, commanderId, startAt, endAt };
   };
@@ -83,7 +83,7 @@ export function createHaulingProjectRoutes(database, eventHub, { getProjects = c
     const project = readProject(request.body);
     if (project.error) return response.status(400).json({ error: project.error });
     const replacesKey = request.body.replacesKey ?? null;
-    if (replacesKey !== null && !FOUND_PROJECT_KEY_PATTERN.test(replacesKey)) return response.status(400).json({ error: 'Not a found project’s key.' });
+    if (replacesKey !== null && !FOUND_PROJECT_KEY_PATTERN.test(replacesKey)) return response.status(400).json({ error: 'Not a found project\'s key.' });
     const now = new Date().toISOString();
     // A found project whose times were changed: this replaces it, so it's hidden (keeping its title).
     if (replacesKey) saveOverride(replacesKey, (current) => ({ ...current, isHidden: 1 }), now);
@@ -111,7 +111,7 @@ export function createHaulingProjectRoutes(database, eventHub, { getProjects = c
 
   router.put('/hauling-project-overrides/:key', (request, response) => {
     const key = request.params.key;
-    if (!FOUND_PROJECT_KEY_PATTERN.test(key)) return response.status(400).json({ error: 'Not a found project’s key.' });
+    if (!FOUND_PROJECT_KEY_PATTERN.test(key)) return response.status(400).json({ error: 'Not a found project\'s key.' });
     const body = request.body ?? {};
     const title = body.title === undefined ? undefined : (typeof body.title === 'string' ? body.title.trim() : '') || null;
     if (title && title.length > MAX_PROJECT_TITLE_LENGTH) return response.status(400).json({ error: `Titles are limited to ${MAX_PROJECT_TITLE_LENGTH} characters.` });

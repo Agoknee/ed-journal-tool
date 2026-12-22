@@ -137,6 +137,7 @@ export default defineStatModule({
         summary: {
           credits: credits.get(profile.id)?.credits ?? null,
           currentWealth: credits.get(profile.id)?.currentWealth ?? null,
+          mercCoins: credits.get(profile.id)?.mercCoins ?? null,
           currentShip: fleets.get(profile.id)?.currentShip ?? null,
           shipCount: fleets.get(profile.id)?.shipCount ?? 0,
           fleetValue: fleets.get(profile.id)?.fleetValue ?? 0,

@@ -61,7 +61,7 @@ export default function TravelPage({ commanderFilter }) {
 
   return (
     <>
-      <Section title="Jumps" description="Supercharged jumps use a neutron star or white dwarf FSD boost. Synthesis-boosted jumps used FSD injection. A first visit is the commander’s first jump into a system in these journals.">
+      <Section title="Jumps" description="Supercharged jumps use a neutron star or white dwarf FSD boost. Synthesis-boosted jumps used FSD injection. A first visit is the commander's first jump into a system in these journals.">
         <FilterBar filters={filters} updateFilter={updateFilter} searchPlaceholder="Search system…">
           <select value={jumpType} onChange={(changeEvent) => setJumpType(changeEvent.target.value)} aria-label="Jump type">
             {JUMP_TYPE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
@@ -154,7 +154,7 @@ export default function TravelPage({ commanderFilter }) {
               render: (row) => (
                 <>
                   <CopyableSystem starSystem={row.star_system} />
-                  {Boolean(row.is_first_visit) && <span className="travel-first-visit" title="The commander’s first jump into this system">● new</span>}
+                  {Boolean(row.is_first_visit) && <span className="travel-first-visit" title="The commander's first jump into this system">● new</span>}
                 </>
               ),
             },

@@ -63,11 +63,11 @@ export default function TerminalView({ commanderId, columns, rows }) {
         eventSource.onerror = () => {
           // Refused (no console here, or logged out), or EDJT stopped: it isn't opened again.
           eventSource.close();
-          if (isCurrent) setError(hasOutput ? 'Lost touch with EDJT; close this and open it again to carry on.' : 'There’s no console to show for this journal.');
+          if (isCurrent) setError(hasOutput ? 'Lost touch with EDJT; close this and open it again to carry on.' : 'There\'s no console to show for this journal.');
         };
       })
       .catch((loadError) => {
-        if (isCurrent) setError(`Couldn’t load the console: ${loadError.message}`);
+        if (isCurrent) setError(`Couldn't load the console: ${loadError.message}`);
       });
     return () => {
       isCurrent = false;

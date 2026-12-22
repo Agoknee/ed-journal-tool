@@ -49,7 +49,7 @@ export default function DocksSection({ commanderFilter, rangeParams }) {
     <Section
       id="travel-docks"
       title="Docking"
-      description="Every time a commander docked at a station or carrier, in the time range above. A dock’s system is where it happened (by place, where the last dock happened), and it’s highlighted when a commander is in that system now."
+      description="Every time a commander docked at a station or carrier, in the time range above. A dock's system is where it happened (by place, where the last dock happened), and it's highlighted when a commander is in that system now."
     >
       <div className="section-toolbar">
         <Tabs tabs={VIEW_TABS} activeTab={view} onChange={setView} />

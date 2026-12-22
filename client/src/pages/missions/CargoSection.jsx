@@ -18,7 +18,7 @@ export function CargoSection({ commanderFilter }) {
     <Section
       id="missions-cargo"
       title="Mining & Cargo"
-      description="Open missions that need a commodity, with what’s been delivered and what’s in the hold now."
+      description="Open missions that need a commodity, with what's been delivered and what's in the hold now."
       actions={(
         <label className="checkbox">
           <input type="checkbox" checked={showAllTypes} onChange={(changeEvent) => setShowAllTypes(changeEvent.target.checked)} />
@@ -74,7 +74,7 @@ export function CargoSection({ commanderFilter }) {
                       if (isAllFilled(row)) return <Badge tone="live" title="Everything delivered; return to hand in">Filled</Badge>;
                       if (row.stillToFind) return <strong title={row.isInCargoExact ? undefined : APPROXIMATE_TITLE}>{row.isInCargoExact ? '' : '≈ '}{formatNumber(row.stillToFind)} t</strong>;
                       // What's left to deliver is all in the hold.
-                      return <Badge tone="live" title={row.isInCargoExact ? 'What’s left to deliver is in the hold' : APPROXIMATE_TITLE}>In Hold</Badge>;
+                      return <Badge tone="live" title={row.isInCargoExact ? 'What\'s left to deliver is in the hold' : APPROXIMATE_TITLE}>In Hold</Badge>;
                     },
                   },
                   {
@@ -176,7 +176,7 @@ function CargoOverview({ missions, commodities, currentShips }) {
         detail={readyMissions.length ? `${formatNumber(readyMissions.length)} filled ${readyMissions.length === 1 ? 'mission' : 'missions'}` : 'None filled yet'} />
       {/* What's still to mine is on hover: the commodity table's Still Needed shows it too, and a second line didn't fit. */}
       <StatCard label="Delivered" value={`${formatNumber(delivered)} t`}
-        title={`${isHoldApproximate ? '≈ ' : ''}${formatNumber(stillToMine)} t still to mine (still to deliver, less what’s in the hold)`}
+        title={`${isHoldApproximate ? '≈ ' : ''}${formatNumber(stillToMine)} t still to mine (still to deliver, less what's in the hold)`}
         detail={(
           <>
             <ProgressBar value={delivered} max={required} />
@@ -197,7 +197,7 @@ function renderTripsCard(remaining, missions, currentShips) {
   const ship = commanderIds.size === 1 ? currentShips.find((candidate) => commanderIds.has(candidate.commanderId)) : null;
   if (!remaining) return <StatCard label="Trips Left" value="0" detail="Everything delivered" />;
   if (!ship?.cargoCapacity) {
-    const reason = commanderIds.size > 1 ? 'Choose a commander' : 'Ship’s cargo capacity unknown';
+    const reason = commanderIds.size > 1 ? 'Choose a commander' : 'Ship\'s cargo capacity unknown';
     return <StatCard label="Trips Left" value="—" detail={reason} />;
   }
   const shipLabel = ship.shipName || ship.shipTypeName;
@@ -212,7 +212,7 @@ function sumOf(rows, getValue) {
   return rows.reduce((total, row) => total + (getValue(row) ?? 0), 0);
 }
 
-const APPROXIMATE_TITLE = 'Approximate: worked out from journal events, as the game’s own list of the hold isn’t available. It’s exact again after the next one (at the latest, at login).';
+const APPROXIMATE_TITLE = 'Approximate: worked out from journal events, as the game\'s own list of the hold isn\'t available. It\'s exact again after the next one (at the latest, at login).';
 
 function renderInHold(row) {
   if (row.isInCargoExact) return row.inCargo ? `${formatNumber(row.inCargo)} t` : <span className="muted">—</span>;

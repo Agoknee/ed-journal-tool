@@ -208,12 +208,28 @@ export const coreSchemaSql = `
   CREATE TABLE IF NOT EXISTS carrier_snapshots (
     id                INTEGER PRIMARY KEY,
     carrier_id        INTEGER NOT NULL,      -- the carrier's market id
-    source            TEXT NOT NULL,         -- market: Market.json, docked at the carrier | capi: Frontier's API (planned)
-    taken_at          TEXT NOT NULL,
-    covers_all_cargo  INTEGER NOT NULL DEFAULT 0,  -- 0: only the commodities listed (a market lists those with orders)
-    commodities       TEXT NOT NULL,         -- JSON: [{ commodity, name, stock, demand, buyPrice, sellPrice }]
+    source            TEXT NOT NULL,         -- market: Market.json, docked at the carrier | capi-market: Frontier's /market, docked at it | capi-carrier: Frontier's /fleetcarrier | capi-squadron: Frontier's /squadron
+    taken_at          TEXT NOT NULL,         -- capi-carrier: when Frontier made the copy (it serves one for an hour), not when it was asked
+    covers_all_cargo  INTEGER NOT NULL DEFAULT 0,  -- 0: only the commodities listed (a market lists those with orders) | 1: the whole hold (capi-carrier, capi-squadron)
+    commodities       TEXT NOT NULL,         -- JSON: [{ commodity, name, stock, demand, buyPrice, sellPrice, cargo (tonnes in the hold, covers_all_cargo only) }]
     entry_id          INTEGER,               -- the journal entry it came with
+    details           TEXT,                  -- capi-carrier, capi-squadron: JSON of the carrier's other details then (frontierCarrierDetails in carrier-snapshots.mjs)
     UNIQUE (carrier_id, source, taken_at)
+  );
+
+  -- Squadrons as Frontier's /squadron last described them, for the commanders in them who have the
+  -- Frontier API on. Only the squadron's own details and its open applications (names, as the user
+  -- asked) are kept: never the rest of its members.
+  CREATE TABLE IF NOT EXISTS frontier_squadrons (
+    squadron_id  INTEGER PRIMARY KEY,
+    taken_at     TEXT NOT NULL,
+    details      TEXT NOT NULL            -- JSON (frontierSquadronDetails in carrier-snapshots.mjs)
+  );
+  -- Which squadron /squadron last said each commander is in (none: no row).
+  CREATE TABLE IF NOT EXISTS frontier_squadron_members (
+    commander_id  INTEGER PRIMARY KEY,
+    squadron_id   INTEGER NOT NULL,
+    seen_at       TEXT NOT NULL
   );
 
   -- Journal integers too big for a JavaScript number, in fields EDJT doesn't expect them in

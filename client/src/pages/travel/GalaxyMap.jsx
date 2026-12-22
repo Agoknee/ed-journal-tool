@@ -98,8 +98,8 @@ export default function GalaxyMap({ params, commanderFilter }) {
     <div ref={frameRef} className={isFullscreen ? 'galaxy-map galaxy-map-fullscreen' : 'galaxy-map'} tabIndex={-1} onKeyDown={handleKeyDown}>
       <div ref={viewportRef} className="galaxy-viewport" />
 
-      {sceneError && <div className="galaxy-message">The map needs WebGL, which this browser can’t provide ({sceneError.message}).</div>}
-      {!sceneError && !data && <div className="galaxy-message">{mapRequest.error ? `Couldn’t load the map: ${mapRequest.error.message}` : 'Plotting your travels…'}</div>}
+      {sceneError && <div className="galaxy-message">The map needs WebGL, which this browser can't provide ({sceneError.message}).</div>}
+      {!sceneError && !data && <div className="galaxy-message">{mapRequest.error ? `Couldn't load the map: ${mapRequest.error.message}` : 'Plotting your travels…'}</div>}
       {!sceneError && isEmpty && <div className="galaxy-message">No jumps with known positions match these filters.</div>}
 
       {progress?.realTime && (

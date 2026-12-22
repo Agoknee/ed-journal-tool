@@ -8,8 +8,8 @@ EDJT only ever *reads* your journal files. It never changes them.
 
 - [Getting Started](#getting-started): Windows, Linux, Steam Deck, journal folders, and getting accurate starting points
 - [Finding Your Way Around](#finding-your-way-around): the sidebar, the commander picker, banners, and tables
-- [Commanders](#commanders): overview, fleet and loadouts, route planning, inventory, ranks, credits, and engineers
-- [Carriers](#carriers): overview, carrier details, notes, and jump and bank history
+- [Commanders](#commanders): overview, fleet and loadouts, route planning, inventory, ranks, credits, engineers, and squadron
+- [Carriers](#carriers): overview, carrier details, notes, trade orders and cargo, and jump and bank history
 - [Travel](#travel): jump history, the 3D galaxy map, and docking
 - [Trade](#trade)
 - [Depots](#depots)
@@ -19,7 +19,7 @@ EDJT only ever *reads* your journal files. It never changes them.
 - [Combat](#combat)
 - [Mining](#mining): the live mining panel, sessions, cores and the core cycle, and commodities
 - [Chat](#chat)
-- [Settings](#settings): password, updates, reporting to EDDN, Inara, and EDSM, AFK Monitor, database, SQL, and stat modules
+- [Settings](#settings): password, updates, reporting to EDDN, Inara, and EDSM, Frontier API, AFK Monitor, database, SQL, and stat modules
 - [Journals](#journals)
 - [Using EDJT from Your Phone or Another Computer](#using-edjt-from-your-phone-or-another-computer)
 - [Where Your Data Is Kept](#where-your-data-is-kept)
@@ -163,7 +163,7 @@ Some things are only written down in full when you open a particular screen in t
 | --- | --- | --- |
 | **Outfitting** | any station or carrier | every module you have in storage, wherever it's stored ([Stored Modules](#vehicles-and-stored-modules)) |
 | **Shipyard** | any station or carrier | every ship you own besides the one you're flying: where it is and what it's worth. A ship missing from the list is marked as sold or lost ([Fleet](#fleet)). |
-| **Commodity market** | your own carrier, while docked there | what's left on its trade orders ([Trade Orders](#trade-orders)) |
+| **Commodity market** | your own carrier, while docked there | what's left on its trade orders ([Trade Orders](#trade-orders)). With the [Frontier API](#frontier-api) on, docking is enough. |
 | **Each ship** | fly it, even just log in with it | its full loadout and engineering ([Ship Loadouts](#ship-loadouts)) |
 
 A carrier's commodity market writes nothing at all when it has nothing to list (no trade orders and no cargo for sale), so there's nothing to record until it has an order again. A sold-out sell order the game hasn't cleared still counts as something to list.
@@ -239,6 +239,8 @@ Banners across the top of the page tell you when something is happening or needs
 | **Reporting for CMDR … : messages from while EDJT wasn't running wait to be sent or discarded** | Journal entries were written while EDJT wasn't running, and you choose whether to **Send** or **Discard** them. See [Reporting](#reporting). |
 | **Reporting for CMDR … is paused** | Some or all reporting is paused for a commander, with a link to where you can resume it. |
 | **Reporting to … has stopped** | A reporting service has stopped for a commander, usually because it refused the API key, with the reason. |
+| **CMDR …'s Frontier API login has expired** | A commander's [Frontier API](#frontier-api) login has ended, with a link to log in again. Hover over the link to see why it ended. |
+| **CMDR …'s Frontier login ends in 2 days** | A commander's Frontier API login ends within 3 days, with a link to log in again before it does. **Dismiss** hides it until the next login. |
 
 ### Tables
 
@@ -287,6 +289,7 @@ Below the overview, each commander has a card. Commanders playing right now come
 - **Location:** the system they're in, and either the station they're **Docked at** (with its type) or the body they're **Near**. A fleet carrier shows its name and callsign, such as *N.A.C. Slurm Factory (1R9-9JP)*, once EDJT has learned its name from the carrier's own stats or from its signal in a system. Until then, it shows only the callsign.
 - **Ship:** the ship they're flying. Click it to jump to that ship's loadout in [Fleet](#fleet).
 - **Credits:** their balance. Click it to jump to their [Credits](#credits).
+- **Merc Coin,** once they have some or have ever earned some: how much they have, from the game's own statistics. The game only writes those when you log in, so it's as of the last login; hover over it to see when, and how much they've earned and spent in all (on Merc gear and on engineering). Accounts without Odyssey don't have Merc Coin.
 - **Fleet:** how many ships they own, and what the ships are worth
 - **Game mode,** while they're online: Open, Solo, or Private Group (with the group's name)
 - **Squadron:** their squadron and their rank in it
@@ -480,6 +483,21 @@ Unlocked engineers come first, then the others by standing. Pinned blueprints ar
 
 ![Engineers](images/engineers.png)
 
+### Squadron
+
+The commander's squadron, from the [Frontier API](#frontier-api): the journal only gives its name and your rank, so without the API on for the commander, this says how to turn it on. EDJT asks Frontier about it every 2 hours, once for all your commanders in the same squadron. It shows:
+
+- the squadron's name and tag, whether it's accepting new members, its motto and description, and how long ago Frontier described it
+- **Members**, and how many were active in the last 7 and 30 days
+- your **Rank**, and your other commanders in the squadron (**Also Yours**) with theirs
+- its **Allegiance**, **Power**, **Faction** (with its home system), **Perks**, **Carrier**, and when it was **Founded**
+- its bank: credits in each section, and commodities and materials
+- **Open Applications:** the commanders who've applied to join, and when
+
+Of the squadron's members, EDJT keeps only those with an open application, and only their names: Frontier lists everyone in the squadron, but other players' details aren't EDJT's to keep.
+
+![Squadron](images/squadron.png)
+
 ---
 
 ## Carriers
@@ -513,19 +531,19 @@ Click a commander, squadron, carrier name, ID, system, or jump timer to copy it.
 Each carrier has a card showing:
 
 - its name, ID, and type (**Fleet Carrier** or **Squadron Carrier**), and the commanders it's linked to (its owner, or the squadron members who use it)
-- **Location**, and how long it's been there. After a jump that EDJT hasn't seen it arrive from, the location reads **(Jumped, Unconfirmed)**.
+- **Location**, and how long it's been there. After a jump that EDJT hasn't seen it arrive from, the location reads **(Jumped, Unconfirmed)**. With the [Frontier API](#frontier-api) on, a jump made while none of your commanders were playing shows once Frontier says where the carrier is.
 - **Pending Jump:** where it's headed, and when it departs
 - **Docking:** who can dock (**All**, **None**, **Friends**, **Squadron**, or **Squadron & Friends**), and whether notorious commanders are allowed
 - **Jump Range:** the current and maximum range
-- **Stats Updated:** when the game last reported the carrier's details
+- **Stats Updated:** when the game last reported the carrier's details. When Frontier's copy of the carrier is newer (see [Trade Orders & Cargo](#trade-orders--cargo)), its docking, fuel, space, and balances are shown instead, marked **· Frontier** here and by **Location Since** when the location came from it too.
 - **Balance**, the **Available** balance, and the **Reserve** (with its percentage)
-- **Tax Rates** for each service
+- **Tax Rates** for each service that charges one (none shown when they're all 0%)
 - when it was **Purchased** and for how much, or when EDJT **First Seen** it when the purchase isn't in your journals
 - **Decommissioning** (with when it will happen) or **Decommissioned** badges
 - **Fuel:** a bar showing the tritium in its depot, out of 1,000 tonnes
 - **Space:** a bar showing how much of its capacity is used, with its free space and its cargo
 - its installed services (such as Refuel, Repair, Shipyard, Outfitting, and Bartender). A service that's suspended has a pause symbol.
-- its **Trade Orders**: expand them to see each buy and sell order (see below)
+- how many **Trade Orders** it has (and how many are done), and with the [Frontier API](#frontier-api) on, how much **Cargo** is aboard. Click that line to see them in [Trade Orders & Cargo](#trade-orders--cargo), below the cards.
 
 The orange route button in the card's header opens Spansh's Fleet Carrier Router for the carrier (see [Route Planning](#route-planning)).
 
@@ -533,21 +551,47 @@ The orange route button in the card's header opens Spansh's Fleet Carrier Router
 
 ![Carrier cards](images/carrier-cards.png)
 
+### Trade Orders & Cargo
+
+Below the carrier cards, two tables show your carriers' trade orders and cargo: every carrier's together, or the one chosen in the menu at the top right (clicking a card's trade orders line chooses its carrier). With every carrier shown, each row says whose it is. Click a column heading to sort by it.
+
 #### Trade Orders
 
-A carrier's **Trade Orders** list each buy and sell order, newest first, with its commodity, the quantity it was set to, what's **Left** on it, its price, and when it was set.
+**Trade Orders** lists each buy and sell order, newest first, with its commodity, the quantity it was set to, what's **Left** on it, its price, and when it was set.
 
-The journal never records other players buying from or selling to your carrier, so **Left** comes from the carrier's commodity market instead. Every time you open that market while docked at the carrier, EDJT saves what it shows, and **Left** is as of then. The note under the list says how long ago that was. An order set since then shows **—** until you next open the market. Managing the carrier's orders from elsewhere doesn't update **Left**: the game only writes down what the market shows when someone opens it.
+The journal never records other players buying from or selling to your carrier, so **Left** comes from the carrier's commodity market instead. Every time you open that market while docked at the carrier, EDJT saves what it shows, and **Left** is as of then. The line under the **Trade Orders** heading says how long ago that was, and where it came from (with every carrier shown, hover over a figure to see). An order set since then shows **—** until you next open the market. Managing the carrier's orders from elsewhere doesn't update **Left**: the game only writes down what the market shows when someone opens it.
 
-The game keeps a sell order open after it has sold out, until you cancel it. Those show as **Sold out**, greyed out and listed last, and the list's heading counts them ("6 Trade Orders · 3 done"). A buy order that's filled is removed by the game without a journal entry, so once the market no longer lists it, it's no longer shown here. A market with nothing left to list writes nothing at all, though, so when the last buy order is filled, carrier management tells EDJT instead: once opening it shows no cargo space reserved for buy orders, every buy order set before then is no longer shown. [Carrier History](#carrier-history) still has them.
+With the [Frontier API](#frontier-api) on for a commander, **Left** stays more up to date:
 
-The cargo by commodity isn't shown: the journal can't say what other players bought or sold.
+- **Docking is enough.** When the commander docks at a carrier, EDJT asks Frontier for its market, so you don't need to open it. Setting an order or trading there afterwards asks again. Frontier answers for the last place the commander docked, even after they log out, so this only works for a carrier while that's where they last docked.
+- **Your own carrier, from anywhere.** Every 2 hours, EDJT asks Frontier for each fleet carrier the commander owns, whether you're playing or not. Frontier makes a copy of the carrier when asked and sends that same copy for the next hour, so **Left** from it is as of the copy. **Refresh** (see [Cargo](#cargo)) asks for a new one sooner.
+- **Your squadron's carrier, from anywhere.** Every 2 hours, EDJT asks Frontier about the squadron of each commander who's in one, which includes its carrier's orders and cargo. That answer is always current. Squadron carriers are listed with **Show Unowned Carriers** on.
+
+Whichever is newest is shown, including a market you opened in the game.
+
+On a squadron carrier, orders other members set aren't in your journals. Frontier lists them, so they're shown too, with **—** for the quantity and **Not by you** for when they were set, as only what's left on them and their price are known.
+
+The game keeps a sell order open after it has sold out, until you cancel it. Those show as **Sold out**, greyed out and listed last, and the carrier card counts them ("6 Trade Orders (3 done)"). A buy order that's filled is removed by the game without a journal entry, so once the market no longer lists it, it's no longer shown here. A market with nothing left to list writes nothing at all, though, so when the last buy order is filled, carrier management tells EDJT instead: once opening it shows no cargo space reserved for buy orders, every buy order set before then is no longer shown. [Carrier History](#carrier-history) still has them.
 
 ![A carrier's trade orders, with sold-out sell orders still open](images/carrier-trade-orders.png)
 
+#### Cargo
+
+The journal can't say what other players bought from or sold to your carrier, so its cargo by commodity only comes from the [Frontier API](#frontier-api). With it on for the carrier's owner, or for a member of a squadron carrier's squadron, **Cargo** lists each commodity aboard and its tonnes, most first, and the carrier card shows the total. Without it, **Cargo** says how to turn it on.
+
+EDJT asks Frontier for a new copy of the carrier every 2 hours. In between, EDJT adds what your own commanders move: transfers between ship and carrier, and buying from or selling to its market. Other players' trades on your orders show up in Frontier's next copy. With one carrier chosen, the line under the heading gives its total, how old Frontier's copy is (hover over it for the time), and how many of your own moves have been added since; with every carrier shown, **As Of** gives each copy's age.
+
+**Refresh** (with one carrier chosen) asks Frontier for a new copy now, using a logged-in commander who owns the carrier, or for a squadron carrier, one in its squadron. For your own carrier, Frontier sends the same copy for an hour after making it, so Refresh waits until then, and the button says how long that is. A squadron carrier's can be refreshed any time (Frontier allows one request a minute).
+
+![A carrier's cargo by commodity, from the Frontier API](images/carrier-cargo.png)
+
+**Group by Commodity** (with every carrier shown, once more than one carrier's cargo is known) lists each commodity once instead: its total **Tonnes** across your carriers, which **Carrier** holds it (or how many), **As Of** (the oldest of their copies, since the total is only as current as that), and **Open Orders** on it ("Sell ×2 · Buy"). Click a commodity held by more than one carrier, or its **▸**, to open it to each carrier's tonnes, copy age, and orders (with what's left on them). EDJT remembers whether it's on.
+
+![Every carrier's cargo grouped by commodity, one opened](images/carrier-cargo-grouped.png)
+
 ### Carrier History
 
-The search box and period menu at the top of *Carrier History* filter its tables by carrier, system, or commodity, and by time.
+The search box and period menu at the top of *Carrier History* filter all three of its tables. The search matches the carrier (name or callsign) and the commander in each, plus a jump's system, a bank transfer's type (deposit or withdraw), and a trade order's commodity.
 
 **Jumps** lists every jump requested, cancelled, or completed (*arrived*), with the time, the carrier, the system and body, the departure time, and the commander who scheduled it.
 
@@ -1089,7 +1133,7 @@ Click a session's start time to see only that session on the whole page: the til
 
 ![One session](images/combat-session.png)
 
-**Kills** lists every kill with its time, commander, kind (**Bounty**, **Combat Bond**, or **Capital Ship** bond), the victim, its faction, the reward, your ship, and where it was. The victim is the ship you destroyed, with the pilot's name and rank underneath when you'd scanned them. Filter the kills by kind, victim, and faction.
+**Kills** lists every kill with its time, commander, kind (**Bounty**, **Combat Bond**, or **Capital Ship** bond), the victim, its faction, the reward, your ship, and where it was. The victim is the ship you destroyed, with the pilot's name and rank underneath when you'd scanned them. Filter the kills by kind, victim, faction, and your ship.
 
 Thargoid kills are named by variant, such as **Cyclops Interceptor** or **Hydra Interceptor**. The journal logs a Thargoid bond without the ship, but each variant pays a fixed amount, so EDJT works it out from the reward. A reward that doesn't match a known variant shows as **Thargoid (unidentified)**.
 
@@ -1106,7 +1150,7 @@ Thargoid kills are named by variant, such as **Cyclops Interceptor** or **Hydra 
 - **Overheated:** heat damage just before the death
 - **No killer logged:** a crash, the environment, or something else the journal doesn't name
 
-Filter the deaths by cause, killer, and system. The table lists each death with its time, commander, cause, killer (with their rank, and how many others took part), the killer's ship, your ship, the system, and the vouchers lost.
+Filter the deaths by cause, killer, system, and your ship. The table lists each death with its time, commander, cause, killer (with their rank, and how many others took part), the killer's ship, your ship, the system, and the vouchers lost.
 
 ![Deaths](images/combat-deaths.png)
 
@@ -1237,7 +1281,7 @@ The filter bar searches messages and sender names, chooses the period, and choos
 
 ### Password
 
-Other devices (a phone, or another computer) need this password to use the dashboard. On the computer running EDJT, it's never asked. **Until you set a password, other devices can't use EDJT at all.** The badge at the top right of the section says whether one is set.
+Other devices (a phone, or another computer) need this password to use the dashboard. On the computer running EDJT, it's never asked. **Until you set a password, other devices can't use EDJT at all.** The badge at the top right of the section says **Password Set** or **Password Not Set**.
 
 - **Set Password** or **Change Password:** the password needs at least 8 characters. Changing it logs every other device out.
 - **Remove Password:** turns off access from other devices again (after asking).
@@ -1247,7 +1291,7 @@ The password can only be set, changed, or removed on the computer running EDJT, 
 
 ### Updates
 
-EDJT checks GitHub once an hour for a new release. When there's one, a banner appears at the top of every page, and this section shows a **Download** button and an **Update available** badge. The section lists:
+EDJT checks GitHub once an hour for a new release. When there's one, a banner appears at the top of every page, and this section shows a **Download** button and an **Update Available** badge. The section lists:
 
 - **This Version:** the version you're running
 - **Latest Release:** the newest release on GitHub, and whether you're up to date
@@ -1255,7 +1299,7 @@ EDJT checks GitHub once an hour for a new release. When there's one, a banner ap
 
 **Check Now** asks GitHub straight away, instead of waiting for the next hourly check. If GitHub can't be reached, it says why. EDJT never downloads or installs anything itself; see [Getting Started](#getting-started) for how to update.
 
-Untick **Automatically check for updates** to stop the hourly checks. **Check Now** still works then, since you've asked for it. Nothing is sent to GitHub besides the request itself.
+Untick **Automatically Check For Updates** to stop the hourly checks. **Check Now** still works then, since you've asked for it. Nothing is sent to GitHub besides the request itself.
 
 ![Settings](images/settings.png)
 
@@ -1288,12 +1332,52 @@ How sending works:
 
 The main [README](../../README.md#how-it-works) lists exactly what's sent to each service.
 
+### Frontier API
+
+Frontier's Companion API (CAPI) has information the journal doesn't, such as exactly what's in a fleet carrier's cargo hold. EDJT can log in to it for each commander. It's off until you log in. So far, the [Carriers](#carriers) page uses it: what's left on [Trade Orders](#trade-orders), and your own carrier's [Cargo](#cargo). Nothing else on the dashboard changes with it on or off, and the **API Explorer** at the bottom of the section shows what it gives.
+
+The table has a row for each commander:
+
+- **Status:**
+  - **Not Logged In**
+  - **Logged In:** not yet checked with Frontier since EDJT started.
+  - **Connected:** with what EDJT last asked and when.
+  - **Off:** logged in, but polling is turned off.
+  - **Login Needed:** the login has ended. The reason is shown underneath.
+  - **Frontier API Not Answering** or **Frontier API Under Maintenance**
+  - **Frontier API Refused:** Frontier turned the request away with the login still working. **Log In Again** shows, as a new login may fix it.
+  - **Waiting for the Game:** an Epic account. Frontier only answers for one while the game is running on it, and for about an hour after, so EDJT stops asking until that commander plays again. Logging in again doesn't help.
+- **Login:** the kind of account (Frontier, Steam, Epic, Xbox, or PlayStation), and when the login expires.
+- **Polling:** whether EDJT uses Frontier API for the commander. Logging in turns it on.
+- **Log In**, **Log In Again** (once the login has ended, within 3 days of it ending, or when Frontier refused it), and **Log Out**.
+
+To log in:
+
+1. Click **Log In**. Frontier's login page opens in a new tab.
+2. Log in with that commander's Frontier account, and approve ED Journal Tool.
+3. Frontier sends the tab to ED Journal Tool's login page on GitHub (`agoknee.github.io`), which passes it straight back to EDJT, and the login finishes by itself. You can close that tab. From another device over HTTPS, the page first asks you to confirm the address it's sending you to is your own EDJT: only continue if it is.
+4. If the tab doesn't come back to EDJT, copy the whole address it ends on from the address bar, paste it into **Address After Approving**, and click **Finish Login**.
+
+Finish logging in within 10 minutes. A login only counts for the commander whose account it is. EDJT checks it against the Frontier ID in the commander's journals, so a commander whose journals don't have one says **No Frontier ID in the journals** instead of offering **Log In**.
+
+Frontier ends a login after 25 days, or when you log in with EDJT somewhere else (on another computer, say). A banner reminds you 3 days before it ends, and another says when it has expired (see [Banners](#banners)). **Log Out** makes EDJT forget the login. Frontier still lists ED Journal Tool as approved for your account until you remove it on Frontier's site.
+
+EDJT keeps only your Frontier account number and the kind of account, never your name or email address. The login itself is stored encrypted, like the reporting services' API keys.
+
+Logging in, logging out, and turning polling on only work on the computer running EDJT, or over HTTPS. Turning polling off and the API Explorer work from any device.
+
+**API Explorer** (click it to expand it) sends a request to Frontier API and shows exactly what comes back, headers included:
+
+- Pick a commander and an endpoint: `/profile`, `/market`, `/shipyard`, `/fleetcarrier`, `/squadron`, `/communitygoals`, `/journal`, or `/decode`. For `/journal`, pick a **Day**, or leave it empty for today. `/decode` shows what Frontier's login server says about the login, showing values only for fields known to be safe. Everything else, such as your name, email address, and your Steam or Epic login, says *removed by EDJT*.
+- Each endpoint can be asked once a minute for each commander, as Frontier asks. The button counts down until it can be asked again.
+- The responses (the last 30 for each commander) are listed below, until EDJT restarts. Click one to show it. The copy button (two squares) at the top right of the response copies what came back.
+
 ### AFK Monitor
 
 Sets up the button on the [live combat panel](#starting-afk-monitor) that starts [Pab's AFK Monitor](https://github.com/PsiPab/ED-AFK-Monitor) for a commander's journal. AFK Monitor itself is a separate download (its standalone EXE, or its Python version).
 
-- **Run in:** the folder AFK Monitor is in. **Browse…** opens a picker for the folders on the computer running EDJT, or type or paste the path.
-- **Command:** the program, such as `afk_monitor.exe` (or `py afk_monitor.py` for the Python version), and any options of your own after it, such as `-p` and a profile name. **Browse…** picks the program, and fills in **Run in** too if it's empty. Leave out `-j`, `-s`, and `-f`: EDJT adds the journal itself (`-j` with its folder and `-s` with the file). Clear the command to stop offering AFK Monitor.
+- **Run In:** the folder AFK Monitor is in. **Browse…** opens a picker for the folders on the computer running EDJT, or type or paste the path.
+- **Command:** the program, such as `afk_monitor.exe` (or `py afk_monitor.py` for the Python version), and any options of your own after it, such as `-p` and a profile name. **Browse…** picks the program, and fills in **Run In** too if it's empty. Leave out `-j`, `-s`, and `-f`: EDJT adds the journal itself (`-j` with its folder and `-s` with the file). Clear the command to stop offering AFK Monitor.
 - **Window Mode** (Windows only): on, AFK Monitor opens in a terminal window of its own on the PC running EDJT, just as if you'd started it, and it keeps running if EDJT stops. Off (the default), it runs hidden, and the combat panel's **Show Console** shows its screen on any device. A hidden monitor stops when EDJT does. Either way, it stops when its [combat panel](#starting-afk-monitor) goes.
 
 This section only works on the computer running EDJT, or over HTTPS, since it names a program for EDJT to run. From another device it also asks for the password. Starting and stopping AFK Monitor from the combat panel works from any device that's logged in.
@@ -1430,6 +1514,8 @@ EDJT serves the dashboard over plain HTTP, so the password and everything else t
 
 - set, change, or remove the password
 - turn reporting services on or off, or enter API keys
+- log in to or out of the [Frontier API](#frontier-api), or turn its polling on
+- set up AFK Monitor
 - reset the database
 
 Use EDJT from other devices only on networks you trust.
@@ -1442,10 +1528,10 @@ To use EDJT over HTTPS, such as from outside your home network, put a reverse pr
 
 - **Database and settings:** `%LOCALAPPDATA%\edjt` on Windows (usually `C:\Users\<you>\AppData\Local\edjt`), or `~/.local/share/edjt` on Linux. This folder holds:
   - `journals.db`: everything read from your journals, plus your notes, BGS adjustments, and hauling projects, and the BGS tick history
-  - `settings.json`: your settings, the password's hash (never the password itself), and your encrypted API keys
+  - `settings.json`: your settings, the password's hash (never the password itself), and your encrypted API keys and Frontier logins
   - on Windows, `edjt.log` (EDJT's log, which the tray icon's **Show Log** opens) and the tray icon's small helper program
   - the rank, Powerplay, and engineer images downloaded from Inara
-- **The key for your API keys,** on Linux: `~/.config/edjt/secret.key`, readable only by you. On Windows, API keys are encrypted with Windows' own protected storage, which only your Windows account on that computer can decrypt. If you copy your data folder to another computer, everything works as before, except that you have to enter your API keys again.
+- **The key for your API keys,** on Linux: `~/.config/edjt/secret.key`, readable only by you. On Windows, API keys are encrypted with Windows' own protected storage, which only your Windows account on that computer can decrypt. The same goes for Frontier logins. If you copy your data folder to another computer, everything works as before, except that you have to enter your API keys and log in to Frontier again.
 - **Your journals** are only ever read, never changed. Once EDJT has read them, they can be deleted.
 
 To move or back up your data, quit EDJT and copy the data folder. To start completely afresh, quit EDJT and delete the folder.
@@ -1459,6 +1545,7 @@ Nothing about you or your journals is sent anywhere, except to the reporting ser
 - **The BGS tick tracker** ([tick.infomancer.uk](http://tick.infomancer.uk/)), every 5 minutes
 - **Inara,** to download the rank, Powerplay, and engineer pictures, the first time EDJT runs and whenever some are missing
 - **EDDN, Inara, and EDSM,** only for the commanders and services you've turned on (EDSM's list of events it doesn't want is also checked every 2 hours)
+- **Frontier's login server and Companion API,** only for commanders you've logged in: to check each login when EDJT starts, to keep it going, for carriers (every 2 hours for each fleet carrier the commander owns and for their squadron's carrier, when you click Refresh, and when they dock at a carrier), and for what you ask in the API Explorer. Logging in also passes through ED Journal Tool's page on GitHub, in your browser.
 
 Websites you open from the dashboard (such as Spansh, EDSY, Coriolis, and the Wanderer's Toolbox) are opened by your browser, not by EDJT.
 
