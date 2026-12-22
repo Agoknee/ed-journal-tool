@@ -171,7 +171,24 @@ export class FrontierApi {
   canAsk(commander) {
     const stored = this.frontierSettings.getCommander(commander.key);
     const killSwitch = this.killSwitches?.check('frontier') ?? { isOff: false };
-    return Boolean(stored.enabled && stored.login && !stored.loginNeeded && !killSwitch.isOff);
+    return Boolean(stored.enabled && stored.login && !stored.loginNeeded && !killSwitch.isOff && !this.isWaitingForGame(commander));
+  }
+
+  /**
+   * Whether an Epic login was refused and its commander hasn't played since. Frontier only answers
+   * for an Epic account while the game is running on it and for about an hour after; otherwise every
+   * endpoint answers 400 "Visit the store to purchase Elite: Dangerous", even just after logging in
+   * (watched 2026-12-22: answered until about an hour after a short session, then refused from then
+   * on, through a token refresh). Asking then only gets refused, so EDJT waits for a journal entry
+   * newer than the refusal: the game running again. The explorer can still ask. Other platforms
+   * aren't held back: a refusal there isn't known to pass by itself.
+   */
+  isWaitingForGame(commander) {
+    const stored = this.frontierSettings.getCommander(commander.key);
+    const activity = this.lastActivity.get(commander.key);
+    if (stored.login?.platform !== 'epic' || activity?.kind !== 'refused' || activity.action !== 'query') return false;
+    const { last } = this.database.prepare('SELECT MAX(timestamp) AS last FROM journal_entries WHERE commander_id = ?').get(commander.id);
+    return !(last && Date.parse(last) > Date.parse(activity.at));
   }
 
   /** Checks the logins of commanders who have it on, so their status is known from the start. */
@@ -236,6 +253,7 @@ export class FrontierApi {
         endsAt: loggedInAt ? new Date(Date.parse(loggedInAt) + LOGIN_LIFETIME_MS).toISOString() : null,
       } : null,
       loginNeeded: stored.loginNeeded,
+      isWaitingForGame: this.isWaitingForGame(commander),
       isLoggingIn: [...this.pendingLogins.values()].some((pending) => pending.commanderId === commander.id && !this.isExpired(pending)),
       lastActivity: activity,
       lastQueries,

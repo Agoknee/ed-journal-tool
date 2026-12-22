@@ -218,6 +218,31 @@ test('frontier: queries refresh the access token, are kept, and can\'t come more
   }
 });
 
+test('frontier: a refused Epic login isn\'t asked again until its commander plays', async () => {
+  const setup = await createFrontierFixture();
+  try {
+    await logIn(setup, { platform: 'epic' });
+    const commander = setup.frontierApi.findCommander(setup.commanderId());
+    assert.equal(setup.frontierApi.canAsk(commander), true);
+
+    // Frontier refuses an Epic account while its game isn't running.
+    await setup.control('refusing');
+    assert.equal((await setup.frontierApi.query(setup.commanderId(), '/fleetcarrier')).httpStatus, 400);
+    assert.equal(setup.summary().isWaitingForGame, true);
+    assert.equal(setup.frontierApi.canAsk(commander), false, 'polling stops asking');
+    // The explorer can still ask.
+    assert.equal((await setup.frontierApi.query(setup.commanderId(), '/profile')).httpStatus, 400);
+
+    // The game runs again: a journal entry newer than the refusal.
+    setup.fixture.writeJournal(sessionStart({ commander: 'TESTER', fid: 'F1234567', at: new Date(setup.clock.now + 60 * 1000).toISOString() }));
+    await setup.fixture.build();
+    assert.equal(setup.summary().isWaitingForGame, false);
+    assert.equal(setup.frontierApi.canAsk(commander), true);
+  } finally {
+    await setup.close();
+  }
+});
+
 test('frontier: an ended login asks for a new one; maintenance is a problem, not a lost login', async () => {
   const setup = await createFrontierFixture();
   try {
@@ -235,6 +260,9 @@ test('frontier: an ended login asks for a new one; maintenance is a problem, not
     assert.equal((await setup.frontierApi.query(setup.commanderId(), '/profile')).httpStatus, 400);
     assert.deepEqual([setup.summary().status, setup.summary().lastActivity.kind], ['problem', 'refused']);
     assert.equal(setup.summary().lastActivity.message, 'Frontier\'s API refused /profile (400): "Please Visit the store to purchase Elite: Dangerous."');
+    // Not an Epic login: still asked (a refusal there isn't known to pass by itself).
+    assert.equal(setup.summary().isWaitingForGame, false);
+    assert.equal(setup.frontierApi.canAsk(setup.frontierApi.findCommander(setup.commanderId())), true);
     await setup.control('normal');
     await setup.frontierApi.query(setup.commanderId(), '/market');
     assert.equal(setup.summary().status, 'connected');

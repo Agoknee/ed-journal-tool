@@ -1322,9 +1322,11 @@ The table has a row for each commander:
   - **Off:** logged in, but polling is turned off.
   - **Login Needed:** the login has ended. The reason is shown underneath.
   - **Frontier API Not Answering** or **Frontier API Under Maintenance**
+  - **Frontier API Refused:** Frontier turned the request away with the login still working. **Log In Again** shows, as a new login may fix it.
+  - **Waiting for the Game:** an Epic account. Frontier only answers for one while the game is running on it, and for about an hour after, so EDJT stops asking until that commander plays again. Logging in again doesn't help.
 - **Login:** the kind of account (Frontier, Steam, Epic, Xbox, or PlayStation), and when the login expires.
 - **Polling:** whether EDJT uses Frontier's API for the commander. Logging in turns it on.
-- **Log In**, **Log In Again** (once the login has ended, or within 3 days of it ending), and **Log Out**.
+- **Log In**, **Log In Again** (once the login has ended, within 3 days of it ending, or when Frontier refused it), and **Log Out**.
 
 To log in:
 

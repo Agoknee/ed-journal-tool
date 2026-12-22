@@ -121,6 +121,17 @@ function describeFrontierStatus(commander) {
   if (commander.status === 'login-needed') return { tone: 'warning', label: 'Login Needed', detail: commander.loginNeeded?.reason };
   if (commander.status === 'logged-out') return { tone: null, label: 'Not Logged In', detail: null };
   if (!commander.enabled) return { tone: null, label: 'Off', detail: 'Logged in, but EDJT doesn\'t poll Frontier API for this commander.' };
+  if (commander.isWaitingForGame) {
+    // An Epic login: Frontier answers again once the game runs on the account (frontier-api.mjs).
+    return {
+      tone: 'warning',
+      label: 'Waiting for the Game',
+      detail: describeActivity(activity),
+      hint: 'Resumes once you play.',
+      hintTitle: 'Frontier only answers for an Epic account while the game is running, and for about an hour after.',
+      fullMessage: activity?.message,
+    };
+  }
   if (commander.status === 'problem') {
     const label = { maintenance: 'Frontier API Under Maintenance', refused: 'Frontier API Refused' }[activity?.kind] ?? 'Frontier API Not Answering';
     // Seen with an Epic login that still refreshed: logging in again is the thing to try.
@@ -151,7 +162,7 @@ function StatusLabel({ commander }) {
         {status.label}
       </span>
       {status.detail && <span className="muted small" title={status.fullMessage ?? undefined}>{status.detail}</span>}
-      {status.hint && <span className="muted small">{status.hint}</span>}
+      {status.hint && <span className="muted small" title={status.hintTitle ?? undefined}>{status.hint}</span>}
     </div>
   );
 }
@@ -208,9 +219,10 @@ function CommanderRow({ commander, canChange, isLoggingInHere, onLoginStarted })
     }
   }
 
-  // A refused request with a working login (seen with Epic logins) is offered a new login too.
+  // A refused request with a working login is offered a new login too.
   const needsLogin = commander.status === 'logged-out' || commander.status === 'login-needed'
-    || (commander.status === 'problem' && commander.lastActivity?.kind === 'refused');
+    // Not an Epic login waiting for the game: logging in again doesn't help there.
+    || (commander.status === 'problem' && commander.lastActivity?.kind === 'refused' && !commander.isWaitingForGame);
   const loginTitle = !canChange ? 'Only on the computer running EDJT or over HTTPS' : undefined;
   return (
     <tr>

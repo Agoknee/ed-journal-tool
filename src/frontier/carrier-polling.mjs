@@ -137,6 +137,11 @@ export class FrontierCarrierPolling {
    */
   async refreshCarrier(carrierId) {
     const owner = this.listAskable().find((commander) => this.listOwnedCarriers(commander.id).includes(carrierId));
+    const waitingOwner = !owner && this.frontierApi.listCommanders()
+      .find((commander) => this.frontierApi.isWaitingForGame?.(commander) && this.listOwnedCarriers(commander.id).includes(carrierId));
+    if (waitingOwner) {
+      throw Object.assign(new FrontierError(`Frontier only answers for an Epic account while the game is running on it, and for about an hour after: play CMDR ${waitingOwner.name} to refresh this carrier.`, { kind: 'refused' }), { code: 'waiting-for-game' });
+    }
     if (!owner) throw Object.assign(new FrontierError('No commander who owns this carrier is logged in to Frontier\'s API.', { kind: 'login-needed' }), { code: 'no-login' });
     const freshFrom = (copyTime) => {
       const at = copyTime ? Date.parse(copyTime) + FLEET_CARRIER_COPY_MS + COPY_MARGIN_MS : -Infinity;

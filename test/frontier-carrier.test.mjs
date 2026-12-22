@@ -285,6 +285,10 @@ test('frontier carrier: Refresh asks for a new copy once the last is an hour old
     // No owner logged in.
     isLoggedIn = false;
     await assert.rejects(polling.refreshCarrier(CARRIER_ID), { code: 'no-login' });
+
+    // An Epic login refused while its game isn't running: says to play.
+    frontierApi.isWaitingForGame = () => true;
+    await assert.rejects(polling.refreshCarrier(CARRIER_ID), { code: 'waiting-for-game' });
   } finally {
     polling?.close();
     await fixture.close();
