@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState } from 'react';
 import { deleteJson, postJson, putJson } from '../../api.js';
 import { copyToClipboard } from '../../clipboard.js';
+import CopyIcon from '../../components/CopyIcon.jsx';
 import { Badge, Section } from '../../components/ui.jsx';
 import { formatBytes, formatDate, formatDateTime, formatRelativeTime } from '../../format.js';
 import { useApi } from '../../hooks/use-api.js';
@@ -439,11 +440,18 @@ function ResponseView({ responseId }) {
   // A kept answer never changes, so no live refresh.
   const responseRequest = useApi(`/api/frontier/responses/${responseId}`, {}, []);
   const record = responseRequest.data;
-  const [copyLabel, setCopyLabel] = useState('Copy Body');
+  // What the copy button says (its tooltip, and to screen readers); a tick shows once copied.
+  const [copyLabel, setCopyLabel] = useState('Copy');
 
   if (responseRequest.error) return <div className="notice notice-error">{responseRequest.error.message}</div>;
   if (!record) return <p className="muted">Loading…</p>;
   const body = record.contentType?.includes('json') ? formatJournalJson(record.body) : record.body;
+
+  // The body as shown (JSON laid out), then the label goes back to Copy.
+  async function copyBody() {
+    setCopyLabel(await copyToClipboard(body) ? 'Copied' : 'Couldn\'t copy');
+    setTimeout(() => setCopyLabel('Copy'), 2000);
+  }
   return (
     <div className="frontier-response">
       <div className="frontier-response-header">
@@ -453,15 +461,20 @@ function ResponseView({ responseId }) {
           {record.statusText} · {formatDateTime(record.requestedAt)} · {(record.durationMs / 1000).toFixed(1)} s · {formatBytes(record.size)}
           {record.isCut && ' · cut short (too long to keep whole)'}
         </span>
-        {record.body && (
-          <button type="button" className="link-button" onClick={async () => setCopyLabel(await copyToClipboard(record.body) ? 'Copied' : 'Couldn\'t copy')}>{copyLabel}</button>
-        )}
       </div>
       <details className="details">
         <summary>Headers ({Object.keys(record.headers).length})</summary>
         <pre className="json-block">{Object.entries(record.headers).map(([name, value]) => `${name}: ${value}`).join('\n')}</pre>
       </details>
-      {record.body ? <pre className="json-block frontier-response-body">{body}</pre> : <p className="muted">No body ({record.httpStatus === 204 ? 'nothing to send' : 'empty'}).</p>}
+      {record.body ? (
+        // The button sits on the body's corner, outside the part that scrolls, so it stays put.
+        <div className="frontier-response-body-wrap">
+          <pre className="json-block frontier-response-body">{body}</pre>
+          <button type="button" className="frontier-copy-button" title={copyLabel} aria-label={copyLabel} onClick={copyBody}>
+            <CopyIcon isDone={copyLabel === 'Copied'} />
+          </button>
+        </div>
+      ) : <p className="muted">No body ({record.httpStatus === 204 ? 'nothing to send' : 'empty'}).</p>}
     </div>
   );
 }

@@ -48,7 +48,44 @@ export const FRONTIER_QUERY_PATHS = [
   { path: '/squadron', description: 'Your squadron, and its carrier if it has one.' },
   { path: '/communitygoals', description: 'Current community goals and your part in them.' },
   { path: '/journal', description: 'Today\'s journal, or a day\'s with /YYYY/MM/DD. 206 means only part of it came; 204 that nothing was played.', takesDate: true },
+  // From the login server, not the API: to see what Frontier says about a login (which platform an
+  // Epic or Steam login reports, say). Only fields known to be safe keep their values.
+  { path: '/decode', description: 'Frontier\'s login server: what it says about this login (account number, platform, scope, expiry). Only fields known to be safe are shown; the rest (name, email address, the store\'s own login) say removed.', isLoginServer: true },
 ];
+
+/**
+ * The /decode fields whose values are shown, by path. Everything else is replaced, however deep:
+ * besides the name and email address, an Epic login's answer carries the Epic login itself
+ * (usr.thirdPartyResponse: live access and refresh tokens), and Frontier may add more. So it's a
+ * list of what's safe, not of what isn't.
+ */
+const SAFE_DECODE_FIELDS = new Set([
+  'iss', 'iat', 'exp', 'scope', '2fa', 'crossplay',
+  'usr.customer_id', 'usr.platform', 'usr.thirdPartyPlatform', 'usr.developer', 'usr.roles', 'usr.allowedDownloads', 'usr.parent_id',
+]);
+const REMOVED = '(removed by EDJT)';
+
+/**
+ * A /decode answer with only SAFE_DECODE_FIELDS' values: every other field is still listed, so what
+ * Frontier sends can be seen, but its value is replaced (an object's fields are listed the same way,
+ * an array's items aren't). One that isn't JSON isn't kept at all, as it can't be checked.
+ */
+export function withoutPersonalDetails(bodyText) {
+  let body;
+  try {
+    body = JSON.parse(bodyText);
+  } catch {
+    return bodyText ? '(not JSON, so not kept: it might hold personal details)' : bodyText;
+  }
+  const keepSafe = (value, path) => {
+    if (SAFE_DECODE_FIELDS.has(path)) return value;
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      return Object.fromEntries(Object.entries(value).map(([key, field]) => [key, keepSafe(field, path ? `${path}.${key}` : key)]));
+    }
+    return REMOVED;
+  };
+  return JSON.stringify(keepSafe(body, ''), null, 2);
+}
 
 const JOURNAL_DATE_PATTERN = /^\/journal(\/\d{4}\/\d{2}\/\d{2})?$/;
 
@@ -58,9 +95,9 @@ const JOURNAL_DATE_PATTERN = /^\/journal(\/\d{4}\/\d{2}\/\d{2})?$/;
  */
 export function normalizeQueryPath(path) {
   const trimmed = String(path ?? '').trim().replace(/\/+$/, '');
-  if (JOURNAL_DATE_PATTERN.test(trimmed)) return { path: trimmed, base: '/journal' };
+  if (JOURNAL_DATE_PATTERN.test(trimmed)) return { path: trimmed, base: '/journal', isLoginServer: false };
   const known = FRONTIER_QUERY_PATHS.find((entry) => entry.path === trimmed);
-  return known ? { path: known.path, base: known.path } : null;
+  return known ? { path: known.path, base: known.path, isLoginServer: known.isLoginServer === true } : null;
 }
 
 /**
@@ -130,8 +167,10 @@ export class FrontierApi {
     }
   }
 
+  // Oldest account first (by its first journal entry), so the Settings table keeps one order
+  // instead of moving whenever another commander plays or logs in.
   listCommanders() {
-    return this.database.prepare('SELECT id, commander_key AS key, fid, name FROM commanders ORDER BY last_seen DESC, id').all();
+    return this.database.prepare('SELECT id, commander_key AS key, fid, name FROM commanders ORDER BY first_seen IS NULL, first_seen, id').all();
   }
 
   findCommander(commanderId) {
@@ -354,7 +393,8 @@ export class FrontierApi {
     }
     this.lastQueryAt.set(cooldownKey, this.now());
 
-    const host = this.isLegacy(commander) ? this.endpoints.legacyCompanion : this.endpoints.liveCompanion;
+    const host = target.isLoginServer ? this.endpoints.authServer
+      : this.isLegacy(commander) ? this.endpoints.legacyCompanion : this.endpoints.liveCompanion;
     const timeoutMs = target.base === '/fleetcarrier' ? FLEET_CARRIER_TIMEOUT_MS : DEFAULT_QUERY_TIMEOUT_MS;
     try {
       let token = await this.getAccessToken(commander);
@@ -367,6 +407,8 @@ export class FrontierApi {
           this.endLogin(commander, new FrontierError('Frontier\'s API refused the login even after refreshing it.', { kind: 'login-needed', httpStatus: result.response.status }));
         }
       }
+      // Before it's kept or shown anywhere.
+      if (target.isLoginServer) result.bodyText = withoutPersonalDetails(result.bodyText);
       const record = await this.keepResponse(commander, target.path, result);
       const status = result.response.status;
       if (status === 418) {

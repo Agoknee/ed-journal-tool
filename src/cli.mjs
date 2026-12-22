@@ -71,7 +71,7 @@ export function parseTrustedProxies(values) {
 
 /**
  * Parses command-line options.
- * @returns {{ port: number, bind: string, trustProxy?: string[], debug: boolean, journaldir: string[], isJournalDirAutomatic: boolean, database: string, devClient: boolean, rebuildStats: boolean, downloadImages: boolean, chat?: boolean, mockReporting: boolean, tray?: boolean, logFile?: string, console: boolean }}
+ * @returns {{ port: number, bind: string, trustProxy?: string[], debug: boolean, journaldir: string[], isJournalDirAutomatic: boolean, database: string, devClient: boolean, rebuildStats: boolean, downloadImages: boolean, chat?: boolean, mockReporting: boolean, realFrontier: boolean, tray?: boolean, logFile?: string, console: boolean }}
  */
 export function parseCommandLineOptions(argv = process.argv) {
   const options = yargs(hideBin(argv))
@@ -140,6 +140,13 @@ export function parseCommandLineOptions(argv = process.argv) {
       default: false,
       describe: 'For testing EDJT itself: send EDDN, Inara and EDSM reports to the local stand-ins (npm run mock-reporting) instead of the real services. npm start (the development server) does this',
     })
+    // Not in --help: only for trying the development server (npm start -- --real-frontier) against
+    // the real Frontier, while reporting still goes to the stand-ins (frontier-endpoints.mjs).
+    .option('real-frontier', {
+      type: 'boolean',
+      default: false,
+      hidden: true,
+    })
     .option('tray', {
       type: 'boolean',
       defaultDescription: 'on (Windows)',
@@ -155,6 +162,8 @@ export function parseCommandLineOptions(argv = process.argv) {
       describe: 'Windows executable: keep running in this console window, instead of in the background with only the tray icon',
     })
     .check((options) => {
+      // Without --mock-reporting, Frontier is the real one anyway; with it alone, the stand-in.
+      if (options.realFrontier && !options.mockReporting) throw new Error('--real-frontier is for the development server: use it with --mock-reporting (npm start -- --real-frontier)');
       if (!Number.isInteger(options.port) || options.port < 1 || options.port > 65535) {
         throw new Error('Port must be an integer between 1 and 65535');
       }

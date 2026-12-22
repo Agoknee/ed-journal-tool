@@ -152,9 +152,13 @@ export async function decodeToken({ authServer, accessToken, tokenType = 'Bearer
   if (!response.ok || (typeof customerId !== 'string' && typeof customerId !== 'number')) {
     throw new FrontierError(`Frontier didn't say whose account this is (${response.status}).`, { kind: response.status === 401 ? 'login-needed' : 'refused', httpStatus: response.status });
   }
+  // An Epic (or Steam) login is a Frontier account linked to the store's: usr.platform says
+  // "frontier", and thirdPartyPlatform says which store it came through ("epic"). The store's own
+  // user ID (thirdPartyUserId) isn't kept.
+  const thirdPartyPlatform = typeof body.usr.thirdPartyPlatform === 'string' && body.usr.thirdPartyPlatform ? body.usr.thirdPartyPlatform : null;
   return {
     customerId: String(customerId),
-    platform: typeof body.usr.platform === 'string' ? body.usr.platform : null,
+    platform: thirdPartyPlatform ?? (typeof body.usr.platform === 'string' ? body.usr.platform : null),
     expiresAt: Number.isFinite(body.exp) ? new Date(body.exp * 1000).toISOString() : null,
   };
 }

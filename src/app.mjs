@@ -176,11 +176,16 @@ export async function startApp() {
   });
   const mockReportingServers = options.mockReporting ? await startMockReporting() : null;
   // Frontier's API: off until a commander logs in from Settings. The development server uses a
-  // stand-in (on the reporting stand-ins' server), never the real Frontier (frontier-endpoints.mjs).
+  // stand-in (on the reporting stand-ins' server), unless --real-frontier asks for the real Frontier
+  // (frontier-endpoints.mjs).
+  const useFrontierMocks = options.mockReporting && !options.realFrontier;
+  if (options.realFrontier) {
+    logger.warn('--real-frontier: logging in to the real Frontier, with reporting still on the stand-ins. A login here ends the same account\'s login in any other EDJT (Frontier keeps one per account).');
+  }
   const frontierApi = new FrontierApi({
     database,
     frontierSettings: new FrontierSettings({ settings, secrets }),
-    endpoints: frontierEndpoints({ useMocks: options.mockReporting }),
+    endpoints: frontierEndpoints({ useMocks: useFrontierMocks }),
     eventHub,
     killSwitches,
   });

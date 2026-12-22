@@ -419,6 +419,9 @@ button.last-tick:hover { border-color: var(--color-border); }
 .frontier-responses tr.is-selected td { background: var(--color-surface-raised); }
 .frontier-response { margin-top: 12px; display: grid; gap: 8px; }
 .frontier-response-header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.frontier-response-body-wrap { position: relative; }
+/* An icon button, as far in from the top as from the right. */
+.frontier-copy-button { position: absolute; top: 8px; right: 8px; display: inline-flex; padding: 5px; line-height: 0; }
 .frontier-response-body { max-height: 520px; overflow: auto; max-width: none; padding: 8px; border: 1px solid var(--color-border); border-radius: 6px; }
 
 /* Login (other devices) and the Settings page's forms. */

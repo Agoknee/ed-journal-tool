@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import express from 'express';
+import { parseCommandLineOptions } from '../src/cli.mjs';
 import { EventHub } from '../src/events/event-hub.mjs';
-import { FrontierApi, normalizeQueryPath, readCallbackParameters } from '../src/frontier/frontier-api.mjs';
-import { FRONTIER_REDIRECT_URI, frontierEndpoints, mockFrontierEndpoints } from '../src/frontier/frontier-endpoints.mjs';
+import { FrontierApi, normalizeQueryPath, readCallbackParameters, withoutPersonalDetails } from '../src/frontier/frontier-api.mjs';
+import { FRONTIER_REDIRECT_URI, frontierEndpoints, LIVE_FRONTIER_ENDPOINTS, mockFrontierEndpoints } from '../src/frontier/frontier-endpoints.mjs';
 import { FrontierSettings, withoutFrontierLogins } from '../src/frontier/frontier-settings.mjs';
 import { startMockReportingServers } from '../src/reporting/mock-servers.mjs';
 import { createFrontierCallback, createFrontierRoutes } from '../src/server/routes/frontier-routes.mjs';
@@ -94,7 +97,7 @@ async function logIn(setup, options) {
   return setup.frontierApi.completeLogin(readCallbackParameters(await approveInBrowser(authorizeUrl, options)));
 }
 
-test('frontier: logging in keeps the refresh token encrypted and none of the account’s personal details', async () => {
+test('frontier: logging in keeps the refresh token encrypted and none of the account\'s personal details', async () => {
   const setup = await createFrontierFixture();
   try {
     assert.equal(setup.summary().status, 'logged-out');
@@ -131,7 +134,7 @@ test('frontier: logging in keeps the refresh token encrypted and none of the acc
   }
 });
 
-test('frontier: a login with another account, a cancelled one, and an unknown or reused one aren’t kept', async () => {
+test('frontier: a login with another account, a cancelled one, and an unknown or reused one aren\'t kept', async () => {
   const setup = await createFrontierFixture();
   try {
     await assert.rejects(logIn(setup, { customerId: '999' }), /That Frontier account is another commander's, not CMDR TESTER's/);
@@ -155,7 +158,7 @@ test('frontier: a login with another account, a cancelled one, and an unknown or
   }
 });
 
-test('frontier: queries refresh the access token, are kept, and can’t come more than once a minute', async () => {
+test('frontier: queries refresh the access token, are kept, and can\'t come more than once a minute', async () => {
   const setup = await createFrontierFixture();
   try {
     await logIn(setup);
@@ -191,6 +194,25 @@ test('frontier: queries refresh the access token, are kept, and can’t come mor
     assert.equal(journal.httpStatus, 204, 'nothing played that day');
     assert.deepEqual(setup.frontierApi.listResponses(setup.commanderId()).map((response) => response.path), ['/journal/2026/12/19', '/profile', '/profile']);
     assert.equal(setup.frontierApi.getResponse(journal.id).path, '/journal/2026/12/19');
+
+    // The login server's /decode, without the name and email address it sends.
+    const decoded = await setup.frontierApi.query(setup.commanderId(), '/decode');
+    assert.equal(decoded.httpStatus, 200);
+    assert.ok(setup.mockServers.requests.some((record) => record.url.endsWith('/auth-server/decode') && record.headers.authorization), 'asked of the login server');
+    const kept = JSON.parse(setup.frontierApi.getResponse(decoded.id).body);
+    // A Steam login, as Frontier tells it: a Frontier account, from Steam. Its summary says Steam.
+    assert.deepEqual([kept.usr.customer_id, kept.usr.platform, kept.usr.thirdPartyPlatform], ['1234567', 'frontier', 'steam']);
+    assert.equal(setup.summary().login.platform, 'steam');
+    assert.deepEqual([kept.usr.firstname, kept.usr.lastname, kept.usr.email, kept.usr.thirdPartyUserId], Array(4).fill('(removed by EDJT)'));
+    // Fields not known to be safe are still listed, but say removed: the store's own login above all.
+    assert.equal(kept.usr.thirdPartyResponse.refresh_token, '(removed by EDJT)');
+    assert.equal(kept.usr.mfa.totp_enabled, '(removed by EDJT)');
+    assert.deepEqual([kept.iss, kept.scope], ['https://auth.frontierstore.net', 'auth capi']);
+    for (const personal of ['Mock', 'Pilot', 'mock.pilot@example.invalid', 'mock-store-user-0001', 'mock-store-access-token', 'mock-store-refresh-token']) {
+      assert.equal(JSON.stringify(setup.frontierApi.listResponses(setup.commanderId())).includes(personal), false, personal);
+      assert.equal(JSON.stringify(setup.frontierApi.getResponse(decoded.id)).includes(personal), false, personal);
+    }
+    assert.equal(withoutPersonalDetails('<html>someone@example.com</html>').includes('someone'), false, 'not JSON: not kept');
   } finally {
     await setup.close();
   }
@@ -304,7 +326,7 @@ test('frontier: logging in and turning it on need a secure connection; the callb
   }
 });
 
-test('frontier: the test copy’s settings keep whether it’s on, but not the logins', () => {
+test('frontier: the test copy\'s settings keep whether it\'s on, but not the logins', () => {
   const settings = {
     settings: { recordChat: true },
     frontierApi: { commanders: { F1: { enabled: true, login: { refreshToken: { method: 'dpapi', value: 'secret' }, customerId: '1' }, loginNeeded: null } } },
@@ -317,8 +339,9 @@ test('frontier: the test copy’s settings keep whether it’s on, but not the l
 });
 
 test('frontier: query paths and pasted addresses are read strictly', () => {
-  assert.deepEqual(normalizeQueryPath('/journal/2026/12/01'), { path: '/journal/2026/12/01', base: '/journal' });
-  assert.deepEqual(normalizeQueryPath('/fleetcarrier/'), { path: '/fleetcarrier', base: '/fleetcarrier' });
+  assert.deepEqual(normalizeQueryPath('/journal/2026/12/01'), { path: '/journal/2026/12/01', base: '/journal', isLoginServer: false });
+  assert.deepEqual(normalizeQueryPath('/fleetcarrier/'), { path: '/fleetcarrier', base: '/fleetcarrier', isLoginServer: false });
+  assert.deepEqual(normalizeQueryPath('/decode'), { path: '/decode', base: '/decode', isLoginServer: true });
   assert.equal(normalizeQueryPath('/journal/2026/12'), null);
   assert.equal(normalizeQueryPath('/profile?x=1'), null);
   assert.equal(normalizeQueryPath('https://example.com/profile'), null);
@@ -378,6 +401,18 @@ test('frontier: the forwarding page sends logins on to this computer, asks befor
   assert.equal(runForwardingPage({ code: 'abc' }).shown, 'unknown');
 });
 
+test('frontier: --real-frontier is a hidden option for the development server', () => {
+  const argv = (...options) => ['node', 'edjt', ...options];
+  const options = parseCommandLineOptions(argv('--mock-reporting', '--real-frontier'));
+  assert.deepEqual([options.mockReporting, options.realFrontier], [true, true]);
+  assert.equal(parseCommandLineOptions(argv()).realFrontier, false);
+  const help = execFileSync(process.execPath, [fileURLToPath(new URL('../src/index.mjs', import.meta.url)), '--help'], { encoding: 'utf8' });
+  assert.match(help, /--mock-reporting/);
+  assert.equal(help.includes('real-frontier'), false, 'not in --help');
+  // What it switches to: the real Frontier, coming back through the GitHub Pages page.
+  assert.deepEqual(frontierEndpoints({ useMocks: false }), { ...LIVE_FRONTIER_ENDPOINTS, redirectUri: FRONTIER_REDIRECT_URI, isMock: false });
+});
+
 test('frontier: the stand-in serves the forwarding page as its redirect address', async () => {
   const setup = await createFrontierFixture();
   try {
@@ -386,6 +421,26 @@ test('frontier: the stand-in serves the forwarding page as its redirect address'
     assert.match(await page.text(), /function readForwarding/);
     assert.equal(frontierEndpoints({ useMocks: false }).redirectUri, FRONTIER_REDIRECT_URI);
     assert.match(FRONTIER_REDIRECT_URI, /^https:\/\//, 'Frontier only accepts HTTPS');
+  } finally {
+    await setup.close();
+  }
+});
+
+test('frontier: commanders are listed oldest account first, whoever played last or is logged in', async () => {
+  const setup = await createFrontierFixture();
+  try {
+    // TESTER (the fixture's, from 2026-01-01) is the older account; NEWER started later but played last.
+    setup.fixture.writeJournal(sessionStart({ commander: 'NEWER', fid: 'F7654321', at: '2026-03-01T00:00:00Z' }));
+    setup.fixture.writeJournal(sessionStart({ commander: 'NEWER', fid: 'F7654321', at: '2026-06-01T00:00:00Z' }));
+    await setup.fixture.build();
+    const names = () => setup.frontierApi.getSummary().commanders.map((commander) => commander.name);
+    assert.deepEqual(names(), ['TESTER', 'NEWER']);
+    // Logging one in doesn't move it either.
+    const newer = setup.frontierApi.getSummary().commanders.find((commander) => commander.name === 'NEWER');
+    const { authorizeUrl } = setup.frontierApi.startLogin(newer.id, { returnAddress: RETURN_ADDRESS });
+    await setup.frontierApi.completeLogin(readCallbackParameters(await approveInBrowser(authorizeUrl, { customerId: '7654321' })));
+    assert.equal(setup.frontierApi.getSummary().commanders[1].status, 'connected');
+    assert.deepEqual(names(), ['TESTER', 'NEWER']);
   } finally {
     await setup.close();
   }

@@ -1324,9 +1324,9 @@ Logging in, logging out, and turning polling on only work on the computer runnin
 
 **API Explorer** (click it to expand it) sends a request to Frontier's API and shows exactly what comes back, headers included:
 
-- Pick a commander and an endpoint: `/profile`, `/market`, `/shipyard`, `/fleetcarrier`, `/squadron`, `/communitygoals`, or `/journal`. For `/journal`, pick a **Day**, or leave it empty for today.
+- Pick a commander and an endpoint: `/profile`, `/market`, `/shipyard`, `/fleetcarrier`, `/squadron`, `/communitygoals`, `/journal`, or `/decode`. For `/journal`, pick a **Day**, or leave it empty for today. `/decode` shows what Frontier's login server says about the login, showing values only for fields known to be safe. Everything else, such as your name, email address, and your Steam or Epic login, says *removed by EDJT*.
 - Each endpoint can be asked once a minute for each commander, as Frontier asks. The button counts down until it can be asked again.
-- The responses (the last 30 for each commander) are listed below, until EDJT restarts. Click one to show it. **Copy Body** copies what came back.
+- The responses (the last 30 for each commander) are listed below, until EDJT restarts. Click one to show it. The copy button (two squares) at the top right of the response copies what came back.
 
 ### AFK Monitor
 

@@ -156,7 +156,21 @@ ${['redirect_uri', 'state', 'code_challenge', 'code_challenge_method', 'client_i
         status: 200,
         body: {
           iss: 'https://auth.frontierstore.net',
-          usr: { customer_id: access.customerId, firstname: 'Mock', lastname: 'Pilot', email: 'mock.pilot@example.invalid', platform: access.platform },
+          // As Frontier answers: a Steam or Epic login is a linked Frontier account, the store in thirdPartyPlatform.
+          usr: {
+            customer_id: access.customerId,
+            firstname: 'Mock',
+            lastname: 'Pilot',
+            email: 'mock.pilot@example.invalid',
+            platform: 'frontier',
+            // An Epic login's answer carries the Epic login itself, tokens included: EDJT must never keep them.
+            ...(access.platform !== 'frontier' && {
+              thirdPartyResponse: { token_type: 'bearer', access_token: 'mock-store-access-token', refresh_token: 'mock-store-refresh-token', account_id: 'mock-store-user-0001' },
+              thirdPartyUserId: 'mock-store-user-0001',
+              thirdPartyPlatform: access.platform,
+            }),
+            mfa: { email_enabled: 'mock.pilot@example.invalid', totp_enabled: false },
+          },
           iat: Math.floor((access.expiresAt - DEFAULT_ACCESS_SECONDS * 1000) / 1000),
           exp: Math.floor(access.expiresAt / 1000),
           scope: 'auth capi',
