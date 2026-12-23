@@ -195,16 +195,22 @@ function PauseIcon() {
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
- * The Upkeep tooltip: what it covers, and how long the balance lasts at that upkeep, counted from
- * when the balance was last reported. Jumps cost extra, so with any it runs out sooner.
+ * The Upkeep tooltip: what it covers, and how long the balance lasts, counted from when the balance
+ * was last reported. Each week costs the upkeep plus the carrier's usual jumps (its rate over the
+ * last 8 weeks of Carrier History, at Frontier's cost per jump when known, or the estimate).
  */
 function upkeepTitle(carrier, finance) {
   const description = 'Per week: the carrier\'s core cost plus its installed services. Doesn\'t include the cost of jumps.';
   const balance = finance.carrierBalance;
   const balanceAt = Date.parse(carrier.stats_updated_at);
   if (!(carrier.weekly_upkeep > 0) || !Number.isFinite(balance) || !Number.isFinite(balanceAt)) return description;
-  const fundedUntil = new Date(balanceAt + Math.max(0, balance) / carrier.weekly_upkeep * WEEK_MS);
-  return `${description}\nFunded Until ${formatDate(fundedUntil.toISOString())}`;
+  const perWeek = carrier.jumps?.perWeek ?? 0;
+  const costPerJump = carrier.jumps?.costPerJump ?? 0;
+  const fundedUntil = new Date(balanceAt + Math.max(0, balance) / (carrier.weekly_upkeep + perWeek * costPerJump) * WEEK_MS);
+  const jumpNote = perWeek > 0
+    ? `, with ${formatNumber(Math.round(perWeek * 10) / 10)} jumps a week at ${formatFullCredits(costPerJump)} each (${carrier.jumps.costFrom ? 'Frontier\'s cost' : 'estimated'})`
+    : '';
+  return `${description}\nFunded Until ${formatDate(fundedUntil.toISOString())}${jumpNote}`;
 }
 
 /**
