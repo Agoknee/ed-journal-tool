@@ -54,7 +54,9 @@ export default defineStatModule({
   description: 'Fleet carrier and squadron carrier details: location, jumps, finances, crew services and trade orders.',
   // 10: system_address columns without a type (addresses past 2^53 as text: journal-json.mjs).
   version: 10,
-  dependsOn: ['markets', 'commanders'],
+  // hauling: its record of the commanders' own cargo moves, added to the hold (buildCarrierHold), so
+  // a transfer at the carrier refreshes the page. Hauling reads the carriers table in turn.
+  dependsOn: ['markets', 'commanders', 'hauling'],
   events: [
     'CarrierStats', 'CarrierBuy', 'CarrierLocation', 'CarrierJumpRequest', 'CarrierJumpCancelled', 'CarrierJump',
     'CarrierFinance', 'CarrierBankTransfer', 'CarrierCrewServices', 'CarrierDepositFuel', 'CarrierNameChange',
@@ -834,7 +836,8 @@ export function buildCarrierHold(snapshot, readMovesSince) {
     row.tonnes = Math.max(0, row.tonnes + change);
     commodities.set(move.commodity, row);
   }
-  const rows = [...commodities.values()].filter((row) => row.tonnes > 0 || row.inSnapshot > 0)
+  // A commodity taken off the carrier since isn't in its hold any more.
+  const rows = [...commodities.values()].filter((row) => row.tonnes > 0)
     .sort((first, second) => second.tonnes - first.tonnes || first.name.localeCompare(second.name));
   return {
     takenAt: snapshot.takenAt,

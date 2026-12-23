@@ -86,14 +86,19 @@ test('frontier carrier: the hold is the newest copy plus the commanders\' own mo
     transfer('silver', 5, 'tocarrier', T(2, 30)),
     transfer('alexandrite', 100, 'toship', T(2, 31)),
     event('MarketSell', { MarketID: CARRIER_ID, Type: 'gold', Count: 7, SellPrice: 50000, TotalSale: 350000 }, T(2, 32)),
+    // Every tonne of it taken off: gone from the hold.
+    transfer('painite', 20, 'toship', T(2, 33)),
   ], async (getCarrier, fixture) => {
     assert.equal((await getCarrier()).hold, null, 'no hold without Frontier\'s API');
-    recordFrontierSnapshot(fixture.database, '/fleetcarrier', fleetCarrierAnswer(T(2), { cargo: [stack('Silver', 51), stack('Alexandrite', 868)] }), Date.parse(T(2, 20)));
+    recordFrontierSnapshot(fixture.database, '/fleetcarrier', fleetCarrierAnswer(T(2), { cargo: [stack('Silver', 51), stack('Alexandrite', 868), stack('Painite', 20)] }), Date.parse(T(2, 20)));
     const { hold } = await getCarrier();
     assert.equal(hold.takenAt, T(2), 'when the copy was made, not when it was asked');
-    assert.equal(hold.movesSince, 3);
+    assert.equal(hold.movesSince, 4);
     assert.deepEqual(hold.commodities.map((row) => [row.commodity, row.tonnes]), [['alexandrite', 768], ['silver', 56], ['gold', 7]]);
     assert.equal(hold.totalTonnes, 831);
+
+    // The moves are the hauling module's: a change there refreshes the Carriers page too.
+    assert.ok(fixture.statsEngine.withDependentModules(['hauling']).includes('carriers'));
 
     // The same copy again (Frontier serves it for an hour) isn't saved twice.
     assert.equal(recordFrontierSnapshot(fixture.database, '/fleetcarrier', fleetCarrierAnswer(T(2), { cargo: [stack('Silver', 51)] }), Date.parse(T(2, 50))), null);
