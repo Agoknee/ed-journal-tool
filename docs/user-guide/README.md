@@ -1377,7 +1377,7 @@ Logging in, logging out, and turning polling on or off only work on the computer
 
 - Pick a commander and an endpoint: `/profile`, `/market`, `/shipyard`, `/fleetcarrier`, `/squadron`, `/communitygoals`, `/journal`, or `/decode`. For `/journal`, pick a **Day**, or leave it empty for today. `/decode` shows what Frontier's login server says about the login, showing values only for fields known to be safe. Everything else, such as your name, email address, and your Steam or Epic login, says *removed by EDJT*.
 - Each endpoint can be asked once a minute for each commander, as Frontier asks. The button counts down until it can be asked again.
-- The responses (the last 30 for each commander) are listed below, until EDJT restarts. Click one to show it. The copy button (two squares) at the top right of the response copies what came back.
+- The responses (the last 30 for each commander) are listed below, until EDJT restarts. Click one to show it. Bodies are kept for the newest responses, up to 20 MB in all; an older one still shows its status and headers, and says its body is no longer kept. The copy button (two squares) at the top right of the response copies what came back.
 
 ### AFK Monitor
 

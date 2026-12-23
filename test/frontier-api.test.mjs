@@ -218,6 +218,37 @@ test('frontier: queries refresh the access token, are kept, and can\'t come more
   }
 });
 
+test('frontier: kept answers keep the newest bodies, up to a total; older ones keep their headers', async () => {
+  const setup = await createFrontierFixture();
+  try {
+    const api = setup.frontierApi;
+    const answer = (sizeBytes) => ({
+      response: new Response(null, { status: 200, headers: { 'content-type': 'application/json', age: '12' } }),
+      bodyText: 'x'.repeat(sizeBytes),
+      startedAt: setup.clock.now,
+      durationMs: 1,
+    });
+    const megabytes = 1024 * 1024;
+    const first = { id: 1, key: 'F1' };
+    const second = { id: 2, key: 'F2' };
+    // 4 MB each, the two commanders taking turns: the sixth goes past 20 MB in all.
+    const records = [];
+    for (let index = 0; index < 6; index += 1) records.push(await api.keepResponse(index % 2 ? second : first, '/fleetcarrier', answer(4 * megabytes)));
+    assert.deepEqual(records.map((record) => Boolean(record.isBodyDropped)), [true, false, false, false, false, false], 'the oldest, whoever\'s it was');
+    assert.equal(api.getResponse(records[0].id).body, null);
+    assert.equal(api.getResponse(records[0].id).headers.age, '12', 'its headers are still there');
+    assert.equal(api.getResponse(records[5].id).body.length, 4 * megabytes);
+
+    // The newest is always kept whole, even when it alone is near the limit.
+    const big = await api.keepResponse(first, '/fleetcarrier', answer(5 * megabytes));
+    assert.equal(big.body.length, 5 * megabytes);
+    const keptLength = [...api.responses.values()].flat().reduce((total, record) => total + (record.body?.length ?? 0), 0);
+    assert.ok(keptLength <= 20 * megabytes, `${keptLength / megabytes} MB kept`);
+  } finally {
+    await setup.close();
+  }
+});
+
 test('frontier: a refused Epic login isn\'t asked again until its commander plays', async () => {
   const setup = await createFrontierFixture();
   try {

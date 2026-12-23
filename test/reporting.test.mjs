@@ -190,6 +190,43 @@ test('reporting: a catch-up\'s message is skipped when a newer one sent since se
   }
 });
 
+test('reporting: while a catch-up waits, only what it could be compared with is kept; held messages too old to send are skipped', async () => {
+  const comparing = createFakeService({ name: 'comparing', title: 'Comparing', stateKeys: (message) => [message.event], maxMessageAgeMs: 30 * 24 * 60 * 60 * 1000 });
+  const plain = createFakeService({ name: 'plain', title: 'Plain' });
+  const setup = await createReportingFixture({ services: [comparing, plain] });
+  try {
+    setup.fixture.writeJournal(sessionStart());
+    await setup.fixture.build();
+    const commanderId = setup.fixture.commanderId();
+    const insert = setup.fixture.database.prepare(`
+      INSERT INTO report_outbox (service, commander_id, event, category, event_timestamp, message, state, reason, created_at, updated_at)
+      VALUES (?, ?, ?, 'other', ?, '{}', ?, ?, ?, ?)
+    `);
+    const add = (service, event, at, state, reason = null) => insert.run(service, commanderId, event, at, state, reason, at, at);
+    add('comparing', 'sent before the catch-up', '2026-01-05T00:00:00Z', 'sent');
+    add('comparing', 'held', '2026-02-10T00:00:00Z', 'held', 'catch-up');
+    add('comparing', 'sent after the catch-up', '2026-02-11T00:00:00Z', 'sent');
+    add('comparing', 'held too long', '2026-01-20T00:00:00Z', 'held', 'paused');
+    add('plain', 'held', '2026-01-01T00:00:00Z', 'held', 'catch-up');
+    add('plain', 'sent', '2026-02-11T00:00:00Z', 'sent');
+    setup.clock.now = Date.parse('2026-03-01T00:00:00Z');
+
+    setup.reporter.prune();
+    const outbox = setup.fixture.database.prepare('SELECT service, event, state, reason FROM report_outbox ORDER BY id').all().map((row) => [row.service, row.event, row.state, row.reason]);
+    assert.deepEqual(outbox, [
+      // Older than any held message: never compared with, so it goes.
+      ['comparing', 'held', 'held', 'catch-up'],
+      ['comparing', 'sent after the catch-up', 'sent', null],
+      // Over the service's 30 days: sending would skip it.
+      ['comparing', 'held too long', 'skipped', 'too old for the service'],
+      // No age limit: it waits. The service compares nothing, so what it sent goes.
+      ['plain', 'held', 'held', 'catch-up'],
+    ]);
+  } finally {
+    await setup.close();
+  }
+});
+
 test('reporting: a journal read long after it was written counts as a catch-up too', async () => {
   const setup = await createReportingFixture();
   try {

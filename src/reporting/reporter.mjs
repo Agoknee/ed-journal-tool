@@ -4,6 +4,7 @@ import { getEntryCodec } from '../database/entry-compression.mjs';
 import { removeMessageFields } from '../github/kill-switches.mjs';
 import { COMMANDER_IDENTITY_EVENTS } from '../journals/journal-ingester.mjs';
 import { parseJournalJson } from '../journals/journal-json.mjs';
+import { toJournalTimestamp } from '../journals/journal-timestamp.mjs';
 import { logger } from '../logger.mjs';
 import { DROPPED_WHEN_PAUSED, REPORTING_SERVICES } from './services.mjs';
 
@@ -508,16 +509,34 @@ export class Reporter {
   }
 
   /**
-   * Forgets finished messages after a while (failed ones are kept longer, to look into). While a
-   * catch-up waits, what was sent for that service and commander is kept: sending it compares with
-   * what went since (skipReplaced).
+   * Forgets finished messages after a while (failed ones are kept longer, to look into).
+   *
+   * While a catch-up waits, sending it compares each held message with what was sent for that
+   * service and commander after it (skipReplaced): so for a service that does that (stateKeys),
+   * sent messages newer than its oldest held one are kept. Nothing older is ever compared, and
+   * other services compare nothing, so the rest is forgotten as usual. Held messages too old for
+   * their service are skipped here, as sending would skip them, so they keep nothing either.
    */
   prune() {
     const now = this.now();
+    let skippedHeldCount = 0;
+    for (const service of this.services) {
+      if (service.maxMessageAgeMs === null) continue;
+      skippedHeldCount += this.database.prepare(`
+        UPDATE report_outbox SET state = 'skipped', reason = 'too old for the service', updated_at = ?
+        WHERE service = ? AND state = 'held' AND event_timestamp < ?
+      `).run(new Date(now).toISOString(), service.name, toJournalTimestamp(now - service.maxMessageAgeMs)).changes;
+    }
+    // The catch-up banner counts held messages.
+    if (skippedHeldCount > 0) this.publish();
+    const comparingServices = JSON.stringify(this.services.filter((service) => service.stateKeys).map((service) => service.name));
     this.database.prepare(`
       DELETE FROM report_outbox WHERE state IN ('sent', 'skipped') AND updated_at < ?
-        AND NOT EXISTS (SELECT 1 FROM report_outbox held WHERE held.service = report_outbox.service AND held.commander_id = report_outbox.commander_id AND held.state = 'held' AND held.reason = 'catch-up')
-    `).run(new Date(now - KEEP_FINISHED_MS).toISOString());
+        AND (service NOT IN (SELECT value FROM json_each(?)) OR NOT EXISTS (
+          SELECT 1 FROM report_outbox held WHERE held.service = report_outbox.service AND held.commander_id = report_outbox.commander_id
+            AND held.state = 'held' AND held.reason = 'catch-up' AND held.event_timestamp <= report_outbox.event_timestamp
+        ))
+    `).run(new Date(now - KEEP_FINISHED_MS).toISOString(), comparingServices);
     this.database.prepare("DELETE FROM report_outbox WHERE state = 'failed' AND updated_at < ?").run(new Date(now - KEEP_FAILED_MS).toISOString());
   }
 
