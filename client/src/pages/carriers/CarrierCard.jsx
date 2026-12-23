@@ -34,6 +34,12 @@ export function CarrierCard({ carrier, onShowCargo }) {
             {carrier.callsign ? <CopyableText copyText={carrier.callsign}>{carrier.callsign}</CopyableText> : '—'}
             {' · '}{carrier.commanders.map((link) => `CMDR ${link.commander_name} (${link.relationship})`).join(', ')}
           </div>
+          {/* In the header, so it lines up across a row of cards. */}
+          {carrier.stats_updated_at && (
+            <div className="muted small">
+              Stats updated <FromFrontier at={carrier.details_from?.stats}>{formatRelativeTime(carrier.stats_updated_at)}</FromFrontier>
+            </div>
+          )}
         </div>
         <div className="badge-row carrier-card-badges">
           <CarrierRouteButton carrier={carrier} />
@@ -58,14 +64,22 @@ export function CarrierCard({ carrier, onShowCargo }) {
             copyText: carrier.pending_jump.starSystem ?? null,
           },
           { label: 'Docking', value: carrier.docking_access ? `${formatDockingAccess(carrier.docking_access)}${carrier.allow_notorious ? ' (Notorious Allowed)' : ''}` : null },
-          { label: 'Jump Range', value: carrier.jump_range_current ? `${formatNumber(carrier.jump_range_current)} / ${formatNumber(carrier.jump_range_max)} ly` : null },
+          // Jump range is in the fuel's tooltip: it's 500 ly unless the carrier's almost out of fuel.
+          // None known (a squadron carrier only others jump) leaves the line off.
+          (carrier.jumps?.total > 0 || carrier.jumps?.weekFrom) && { label: 'Jumps', value: <JumpCount jumps={carrier.jumps} /> },
           carrier.decommission_time && { label: 'Decommission At', value: formatDateTime(carrier.decommission_time) },
-          { label: 'Stats Updated', value: carrier.stats_updated_at ? <FromFrontier at={carrier.details_from?.stats}>{formatRelativeTime(carrier.stats_updated_at)}</FromFrontier> : null },
         ]} />
 
         <KeyValueList items={[
           { label: 'Balance', value: formatFullCredits(finance.carrierBalance) },
-          { label: 'Available', value: formatFullCredits(finance.availableBalance) },
+          {
+            label: 'Upkeep',
+            value: carrier.weekly_upkeep === null || carrier.weekly_upkeep === undefined ? null : (
+              <FromFrontier at={carrier.details_from?.upkeep}>
+                <span title="Per week: the carrier's core cost plus its installed services. Doesn't include the cost of jumps.">{formatFullCredits(carrier.weekly_upkeep)} / week</span>
+              </FromFrontier>
+            ),
+          },
           { label: 'Reserve', value: finance.reserveBalance === undefined ? null : `${formatFullCredits(finance.reserveBalance)} (${finance.reservePercent ?? 0}%)` },
           // Only the services that charge: 0% is the usual case, and listing it only lengthens the card.
           taxedServices.length > 0 && { label: 'Tax Rates', value: taxedServices.map(([service, rate]) => `${formatTaxService(service)} ${rate}%`).join(', ') },
@@ -77,7 +91,13 @@ export function CarrierCard({ carrier, onShowCargo }) {
       <div className="meter-row">
         <span className="meter-label">Fuel</span>
         <ProgressBar value={carrier.fuel_level ?? 0} max={MAX_CARRIER_FUEL} />
-        <span className="meter-value">{formatNumber(carrier.fuel_level)} / {MAX_CARRIER_FUEL} t</span>
+        {/* The game's jump range, from the last CarrierStats: it only drops when fuel's nearly out. */}
+        <span
+          className="meter-value"
+          title={carrier.jump_range_current ? `Jump range ${formatNumber(carrier.jump_range_current)} / ${formatNumber(carrier.jump_range_max)} ly when the game last reported the carrier's stats` : undefined}
+        >
+          {formatNumber(carrier.fuel_level)} / {MAX_CARRIER_FUEL} t
+        </span>
       </div>
       {spaceUsage.TotalCapacity > 0 && (
         <div className="meter-row">
@@ -176,6 +196,17 @@ function PauseIcon() {
  * A card value Frontier's API gave, newer than the journal's (the carriers module's
  * applyFrontierDetails): marked, with when on hover. Otherwise just the value.
  */
+/**
+ * The carrier's jumps in Carrier History, with the past week's in the tooltip: Frontier's count
+ * and their cost when its copy is newer, otherwise the journal's for the past 7 days.
+ */
+function JumpCount({ jumps }) {
+  const week = jumps.weekFrom
+    ? `This week: ${formatNumber(jumps.week)}${jumps.weekCost !== null ? `, costing ${formatFullCredits(jumps.weekCost)}` : ''} (from Frontier API, ${formatDateTime(jumps.weekFrom)})`
+    : `Past 7 days: ${formatNumber(jumps.week)}`;
+  return <span title={`Jumps in Carrier History. ${week}`}>{formatNumber(jumps.total)}</span>;
+}
+
 function FromFrontier({ at, children }) {
   if (!at) return children;
   return (

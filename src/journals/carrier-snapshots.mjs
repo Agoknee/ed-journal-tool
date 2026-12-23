@@ -138,6 +138,11 @@ export function frontierCarrierDetails(carrier) {
     balance,
     reserve,
     available: balance === null ? null : balance - (reserve ?? 0) - setAside,
+    // Frontier's own weekly figures: maintenance is the core and services (jumps aside), and
+    // numJumps and jumpsCost are the past week's jumps.
+    upkeep: toNumber(finance.maintenance),
+    jumps: toNumber(finance.numJumps),
+    jumpsCost: toNumber(finance.jumpsCost),
     space: capacity && typeof capacity === 'object' ? {
       crew: toNumber(capacity.crew) ?? 0,
       cargo: (toNumber(capacity.cargoForSale) ?? 0) + (toNumber(capacity.cargoNotForSale) ?? 0),

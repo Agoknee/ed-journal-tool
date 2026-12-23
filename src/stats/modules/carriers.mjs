@@ -460,6 +460,7 @@ export default defineStatModule({
         FROM carrier_commanders AS links JOIN commanders ON commanders.id = links.commander_id
       `).all();
       const selectBodyName = database.prepare('SELECT body_name FROM carrier_body_names WHERE system_address = ? AND body_id = ?');
+      const journalJumps = readJournalJumps(database, Date.now());
       const snapshots = readLatestCarrierSnapshots(database);
       const holds = readLatestCarrierHolds(database);
       const frontierDetails = readLatestFrontierCarrierDetails(database);
@@ -479,6 +480,9 @@ export default defineStatModule({
         .map(({ looked_up_body_name: lookedUpBodyName, ...carrierRow }) => applyFrontierDetails(carrierRow, frontierDetails.get(carrierRow.carrier_id), lookedUpBodyName))
         .map(({ looked_up_body_name: lookedUpBodyName, ...carrierRow }) => ({
           ...carrierRow,
+          // Frontier's figure when its copy is newer than the journal's stats (applyFrontierDetails).
+          weekly_upkeep: carrierRow.weekly_upkeep ?? estimateWeeklyUpkeep(carrierRow.carrier_type, carrierRow.crew_services),
+          jumps: chooseJumps(journalJumps.get(carrierRow.carrier_id), frontierDetails.get(carrierRow.carrier_id)),
           body: carrierRow.body ?? lookedUpBodyName ?? null,
           pending_jump: withBodyName(carrierRow.pending_jump),
           trade_orders: addOrdersOnlyFrontierKnows(
@@ -773,10 +777,11 @@ export function addOrdersOnlyFrontierKnows(orders, journalOrders, { wholeHold, n
  * (frontierCarrierDetails in carrier-snapshots.mjs): its stats (fuel, docking, space, bank) when the
  * copy is newer than the last CarrierStats, and its location when it's moved since the journal last
  * placed it (a jump made while none of the commanders were playing). details_from tells the card
- * which came from Frontier: { stats, location } as the copy's time, or null.
+ * which came from Frontier: { stats, location, upkeep } as the copy's time, or null. Frontier's
+ * upkeep (its maintenance: the core and services) replaces EDJT's estimate along with the stats.
  */
 export function applyFrontierDetails(carrierRow, frontier, lookedUpBodyName = null) {
-  const result = { ...carrierRow, looked_up_body_name: lookedUpBodyName, details_from: { stats: null, location: null } };
+  const result = { ...carrierRow, looked_up_body_name: lookedUpBodyName, details_from: { stats: null, location: null, upkeep: null } };
   if (!frontier?.details) return result;
   const { details, takenAt } = frontier;
   if (!carrierRow.stats_updated_at || takenAt > carrierRow.stats_updated_at) {
@@ -798,6 +803,10 @@ export function applyFrontierDetails(carrierRow, frontier, lookedUpBodyName = nu
         ...(details.reserve !== null && { reserveBalance: details.reserve }),
         ...(details.available !== null && { availableBalance: details.available }),
       };
+    }
+    if (details.upkeep !== null && details.upkeep !== undefined) {
+      result.weekly_upkeep = details.upkeep;
+      result.details_from.upkeep = takenAt;
     }
     result.stats_updated_at = takenAt;
     result.details_from.stats = takenAt;
@@ -848,6 +857,83 @@ export function buildCarrierHold(snapshot, readMovesSince) {
     totalTonnes: rows.reduce((sum, row) => sum + row.tonnes, 0),
     commodities: rows,
   };
+}
+
+// What a carrier costs each week, from Frontier's published figures: its core, plus each crew service
+// installed, at a lower rate while suspended. The journal never says the upkeep itself, so it's added
+// up from CarrierStats' Crew list (Activated: installed; Enabled: not suspended), as EDCM does.
+// Commodities, Captain, and CarrierFuel come with every carrier and cost nothing extra. The week's
+// jumps also add to the upkeep, but how much isn't known for sure, so they're left out.
+const CORE_UPKEEP = { FleetCarrier: 5_000_000, SquadronCarrier: 10_000_000 };
+const SERVICE_UPKEEP = {
+  Refuel: { active: 1_500_000, suspended: 750_000 },
+  Repair: { active: 1_500_000, suspended: 750_000 },
+  Rearm: { active: 1_500_000, suspended: 750_000 },
+  Shipyard: { active: 6_500_000, suspended: 1_800_000 },
+  Outfitting: { active: 5_000_000, suspended: 1_500_000 },
+  Exploration: { active: 1_850_000, suspended: 700_000 },
+  VistaGenomics: { active: 1_500_000, suspended: 700_000 },
+  PioneerSupplies: { active: 5_000_000, suspended: 1_500_000 },
+  Bartender: { active: 1_750_000, suspended: 1_250_000 },
+  VoucherRedemption: { active: 1_850_000, suspended: 850_000 },
+  BlackMarket: { active: 2_000_000, suspended: 1_250_000 },
+};
+
+/**
+ * The carrier's weekly upkeep in credits, or null when it can't be told: no CarrierStats yet (only
+ * the owner's, or a squadron carrier's managers', give the crew list), or a carrier type not known.
+ * @param {string | null} carrierType
+ * @param {Record<string, { activated: boolean, enabled: boolean }>} crewServices
+ */
+export function estimateWeeklyUpkeep(carrierType, crewServices) {
+  const core = CORE_UPKEEP[carrierType];
+  if (core === undefined || !crewServices || Object.keys(crewServices).length === 0) return null;
+  let upkeep = core;
+  for (const [role, crewService] of Object.entries(crewServices)) {
+    const cost = SERVICE_UPKEEP[role];
+    if (cost && crewService.activated) upkeep += crewService.enabled ? cost.active : cost.suspended;
+  }
+  return upkeep;
+}
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Each carrier's jumps as Carrier History lists them, all told and in the 7 days before now: a
+ * jump request not cancelled before it departed. Arrivals aren't counted, since every commander
+ * aboard logs one. A jump only another squadron member plotted isn't in the journals.
+ * @returns {Map<number, { total: number, count: number, lastDepartureAt: string | null }>}
+ */
+export function readJournalJumps(database, now) {
+  const toJournalTime = (milliseconds) => new Date(milliseconds).toISOString().replace(/\.\d{3}Z$/, 'Z');
+  const rows = database.prepare(`
+    SELECT request.carrier_id, COUNT(*) AS total, SUM(request.departure_time > ?1) AS count, MAX(request.departure_time) AS last_departure_at
+    FROM carrier_jump_history AS request
+    WHERE request.jump_event = 'requested' AND request.departure_time <= ?2
+      AND NOT EXISTS (
+        SELECT 1 FROM carrier_jump_history AS later
+        WHERE later.carrier_id = request.carrier_id AND later.jump_event IN ('cancelled', 'requested')
+          AND later.timestamp > request.timestamp AND later.timestamp <= request.departure_time
+      )
+    GROUP BY request.carrier_id
+  `).all(toJournalTime(now - WEEK_MS), toJournalTime(now));
+  return new Map(rows.map((row) => [row.carrier_id, { total: row.total, count: row.count ?? 0, lastDepartureAt: row.last_departure_at }]));
+}
+
+/**
+ * The carrier's jumps for the card: total, the journal's; week, the past week's, Frontier's count
+ * and their cost when its copy is as new as the journal's last jump, otherwise the journal's count
+ * (no cost: what a jump costs isn't known for sure). weekFrom is the copy's time when it's Frontier's.
+ * @param {{ total: number, count: number, lastDepartureAt: string | null } | undefined} journal
+ * @param {{ takenAt: string, details: { jumps?: number | null, jumpsCost?: number | null } } | undefined} frontier
+ */
+export function chooseJumps(journal, frontier) {
+  const total = journal?.total ?? 0;
+  const frontierJumps = frontier?.details?.jumps;
+  if (frontierJumps !== null && frontierJumps !== undefined && (!journal?.lastDepartureAt || frontier.takenAt >= journal.lastDepartureAt)) {
+    return { total, week: frontierJumps, weekCost: frontier.details.jumpsCost ?? null, weekFrom: frontier.takenAt };
+  }
+  return { total, week: journal?.count ?? 0, weekCost: null, weekFrom: null };
 }
 
 function joinNotes(existingNote, addedNote) {
