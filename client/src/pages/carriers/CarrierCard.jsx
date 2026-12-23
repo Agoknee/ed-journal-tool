@@ -210,7 +210,22 @@ function upkeepTitle(carrier, finance) {
   const jumpNote = perWeek > 0
     ? `, with ${formatNumber(Math.round(perWeek * 10) / 10)} jumps a week at ${formatFullCredits(costPerJump)} each (${carrier.jumps.costFrom ? 'Frontier\'s cost' : 'estimated'})`
     : '';
-  return `${description}\nFunded Until ${formatDate(fundedUntil.toISOString())}${jumpNote}`;
+  return `${description}\nFunded Until ${formatDate(fundedUntil.toISOString())} (${formatTimeLeft(new Date(), fundedUntil)})${jumpNote}`;
+}
+
+/** How long from now until then, in whole calendar years and days: "9 years 12 days". */
+function formatTimeLeft(now, then) {
+  if (then <= now) return 'overdue';
+  let years = 0;
+  const yearsOn = (count) => {
+    const date = new Date(now);
+    date.setFullYear(now.getFullYear() + count);
+    return date;
+  };
+  while (yearsOn(years + 1) <= then) years += 1;
+  const days = Math.floor((then - yearsOn(years)) / (24 * 60 * 60 * 1000));
+  const plural = (count, unit) => `${count} ${unit}${count === 1 ? '' : 's'}`;
+  return [years > 0 && plural(years, 'year'), (days > 0 || years === 0) && plural(days, 'day')].filter(Boolean).join(' ');
 }
 
 /**
