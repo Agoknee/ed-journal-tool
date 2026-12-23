@@ -34,6 +34,12 @@ export function CarrierCard({ carrier, onShowCargo }) {
             {carrier.callsign ? <CopyableText copyText={carrier.callsign}>{carrier.callsign}</CopyableText> : '—'}
             {' · '}{carrier.commanders.map((link) => `CMDR ${link.commander_name} (${link.relationship})`).join(', ')}
           </div>
+          {/* In the header, so it lines up across a row of cards. */}
+          {carrier.stats_updated_at && (
+            <div className="muted small">
+              Stats updated <FromFrontier at={carrier.details_from?.stats}>{formatRelativeTime(carrier.stats_updated_at)}</FromFrontier>
+            </div>
+          )}
         </div>
         <div className="badge-row carrier-card-badges">
           <CarrierRouteButton carrier={carrier} />
@@ -62,7 +68,6 @@ export function CarrierCard({ carrier, onShowCargo }) {
           // None known (a squadron carrier only others jump) leaves the line off.
           (carrier.jumps?.total > 0 || carrier.jumps?.weekFrom) && { label: 'Jumps', value: <JumpCount jumps={carrier.jumps} /> },
           carrier.decommission_time && { label: 'Decommission At', value: formatDateTime(carrier.decommission_time) },
-          { label: 'Stats Updated', value: carrier.stats_updated_at ? <FromFrontier at={carrier.details_from?.stats}>{formatRelativeTime(carrier.stats_updated_at)}</FromFrontier> : null },
         ]} />
 
         <KeyValueList items={[
