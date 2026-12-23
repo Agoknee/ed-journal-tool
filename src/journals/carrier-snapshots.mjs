@@ -1,5 +1,7 @@
+import { markVacuumDueIfFreed } from '../database/entry-compression.mjs';
 import { getCommodityDisplayName, getCommodityKey } from '../stats/commodity-names.mjs';
 import { readCompanionFile } from './companion-files.mjs';
+import { toJournalTimestamp } from './journal-timestamp.mjs';
 
 /**
  * Snapshots of what a carrier's market or hold held (the carrier_snapshots table).
@@ -25,14 +27,33 @@ import { readCompanionFile } from './companion-files.mjs';
  *   as it's asked (tested 2026-12-22). The answer has no market id, so the carrier is found by its
  *   callsign. Nothing else in the answer is kept: other members' details stay out.
  * Orders always come from the newest snapshot, whatever its source; the hold from the newest one
- * that covers all the cargo (readLatestCarrierHolds).
+ * that covers all the cargo (readLatestCarrierHolds). Of two taken in the same second, the one
+ * saved last is the newest.
+ *
+ * Frontier's copies come every couple of hours, so older ones are thinned (pruneCarrierSnapshots).
  */
 const CARRIER_STATION_TYPES = new Set(['FleetCarrier', 'SquadronCarrier']);
 
 /** "2026-12-22 03:15:59" (Frontier's API, UTC) or a Date's ms -> "2026-12-22T03:15:59Z", as journals write times. */
 function toJournalTime(value) {
   const ms = typeof value === 'number' ? value : Date.parse(`${String(value).replace(' ', 'T')}Z`);
-  return Number.isFinite(ms) ? new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z') : null;
+  return Number.isFinite(ms) ? toJournalTimestamp(ms) : null;
+}
+
+/**
+ * Each carrier's newest snapshot of those matching a condition, in one pass: numbered newest first
+ * per carrier, the first kept. (A MAX(taken_at) subquery per row read every snapshot of the carrier
+ * again for each of them.)
+ * @param {string} columns  of carrier_snapshots
+ * @param {string} [condition]  SQL, of carrier_snapshots' columns
+ */
+function readNewestPerCarrier(database, columns, condition = '1') {
+  return database.prepare(`
+    SELECT ${columns} FROM (
+      SELECT *, ROW_NUMBER() OVER (PARTITION BY carrier_id ORDER BY taken_at DESC, id DESC) AS newness
+      FROM carrier_snapshots WHERE ${condition}
+    ) WHERE newness = 1
+  `).all();
 }
 
 /**
@@ -242,11 +263,7 @@ export function recordFrontierSquadron(database, body, askedAtMs, commanderId) {
  * @returns {Map<number, { source: string, takenAt: string, details: object }>}
  */
 export function readLatestFrontierCarrierDetails(database) {
-  const rows = database.prepare(`
-    SELECT carrier_id, source, taken_at, details FROM carrier_snapshots AS snapshot
-    WHERE details IS NOT NULL
-      AND taken_at = (SELECT MAX(taken_at) FROM carrier_snapshots WHERE carrier_id = snapshot.carrier_id AND details IS NOT NULL)
-  `).all();
+  const rows = readNewestPerCarrier(database, 'carrier_id, source, taken_at, details', 'details IS NOT NULL');
   return new Map(rows.map((row) => [row.carrier_id, { source: row.source, takenAt: row.taken_at, details: JSON.parse(row.details) }]));
 }
 
@@ -378,11 +395,7 @@ export function readLatestFrontierCopyTimes(database, source = 'capi-carrier') {
  * @returns {Map<number, { source: string, takenAt: string, commodities: object[] }>}
  */
 export function readLatestCarrierHolds(database) {
-  const rows = database.prepare(`
-    SELECT carrier_id, source, taken_at, commodities FROM carrier_snapshots AS snapshot
-    WHERE covers_all_cargo = 1
-      AND taken_at = (SELECT MAX(taken_at) FROM carrier_snapshots WHERE carrier_id = snapshot.carrier_id AND covers_all_cargo = 1)
-  `).all();
+  const rows = readNewestPerCarrier(database, 'carrier_id, source, taken_at, commodities', 'covers_all_cargo = 1');
   return new Map(rows.map((row) => [row.carrier_id, { source: row.source, takenAt: row.taken_at, commodities: JSON.parse(row.commodities) }]));
 }
 
@@ -391,14 +404,43 @@ export function readLatestCarrierHolds(database) {
  * @returns {Map<number, { source: string, takenAt: string, coversAllCargo: boolean, commodities: object[] }>}
  */
 export function readLatestCarrierSnapshots(database) {
-  const rows = database.prepare(`
-    SELECT carrier_id, source, taken_at, covers_all_cargo, commodities FROM carrier_snapshots AS snapshot
-    WHERE taken_at = (SELECT MAX(taken_at) FROM carrier_snapshots WHERE carrier_id = snapshot.carrier_id)
-  `).all();
+  const rows = readNewestPerCarrier(database, 'carrier_id, source, taken_at, covers_all_cargo, commodities');
   return new Map(rows.map((row) => [row.carrier_id, {
     source: row.source,
     takenAt: row.taken_at,
     coversAllCargo: Boolean(row.covers_all_cargo),
     commodities: JSON.parse(row.commodities),
   }]));
+}
+
+/** Frontier's copies younger than this are all kept; older ones are thinned (pruneCarrierSnapshots). */
+export const KEEP_ALL_FRONTIER_COPIES_MS = 30 * 24 * 60 * 60 * 1000;
+
+/**
+ * Thins Frontier's older copies: /fleetcarrier and /squadron come every couple of hours for each
+ * carrier (carrier-polling.mjs), with the whole hold, and /market whenever a commander docks at one.
+ * Kept:
+ * - every Market.json snapshot (source "market"): saved as the game wrote it, it can't be had
+ *   again, and it's small and only as often as a carrier's market is opened;
+ * - every Frontier copy from the last 30 days;
+ * - of older ones, the newest of each carrier's each day, from each source (so the newest of each
+ *   source, which polling and the carriers page go by, always stays);
+ * - any in keepIds: those hauling projects show what was left on the orders from (see
+ *   CarrierSnapshotRetention), so an ended project's figures don't change.
+ * Returns how many were removed. When that frees much of the file, it's shrunk on the next start.
+ * @param {import('node:sqlite').DatabaseSync} database
+ * @param {{ now: number, keepIds?: Iterable<number> }} options
+ */
+export function pruneCarrierSnapshots(database, { now, keepIds = [] }) {
+  return markVacuumDueIfFreed(database, () => database.prepare(`
+    DELETE FROM carrier_snapshots WHERE id IN (
+      SELECT id FROM (
+        SELECT id, source, taken_at,
+          ROW_NUMBER() OVER (PARTITION BY carrier_id, source, substr(taken_at, 1, 10) ORDER BY taken_at DESC, id DESC) AS newness_that_day
+        FROM carrier_snapshots
+      )
+      WHERE source != 'market' AND taken_at < ? AND newness_that_day > 1
+        AND id NOT IN (SELECT value FROM json_each(?))
+    )
+  `).run(toJournalTimestamp(now - KEEP_ALL_FRONTIER_COPIES_MS), JSON.stringify([...keepIds])).changes);
 }

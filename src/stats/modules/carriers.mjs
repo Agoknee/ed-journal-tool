@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { runInTransaction } from '../../database/database.mjs';
 import { readLatestCarrierHolds, readLatestCarrierSnapshots, readLatestFrontierCarrierDetails } from '../../journals/carrier-snapshots.mjs';
 import { isSystemAddress } from '../../journals/journal-json.mjs';
+import { toJournalTimestamp } from '../../journals/journal-timestamp.mjs';
 import { getCommodityDisplayName, getCommodityKey } from '../commodity-names.mjs';
 import { defineStatModule } from '../define-stat-module.mjs';
 import {
@@ -26,7 +27,7 @@ const JUMP_COOLDOWN_MS = (4 * 60 + 50) * 1000;
 const CANCELLED_JUMP_COOLDOWN_MS = 60 * 1000;
 
 function addMilliseconds(timestamp, milliseconds) {
-  return timestamp ? new Date(Date.parse(timestamp) + milliseconds).toISOString().replace('.000Z', 'Z') : null;
+  return timestamp ? toJournalTimestamp(Date.parse(timestamp) + milliseconds) : null;
 }
 
 /**
@@ -913,7 +914,6 @@ const ESTIMATED_JUMP_COST = 100_000;
  * @returns {Map<number, { total: number, count: number, perWeek: number, lastDepartureAt: string | null }>}
  */
 export function readJournalJumps(database, now) {
-  const toJournalTime = (milliseconds) => new Date(milliseconds).toISOString().replace(/\.\d{3}Z$/, 'Z');
   const rateFrom = now - JUMP_RATE_WEEKS * WEEK_MS;
   const rows = database.prepare(`
     SELECT request.carrier_id, COUNT(*) AS total, SUM(request.departure_time > ?1) AS count, SUM(request.departure_time > ?3) AS rate_count,
@@ -926,7 +926,7 @@ export function readJournalJumps(database, now) {
           AND later.timestamp > request.timestamp AND later.timestamp <= request.departure_time
       )
     GROUP BY request.carrier_id
-  `).all(toJournalTime(now - WEEK_MS), toJournalTime(now), toJournalTime(rateFrom));
+  `).all(toJournalTimestamp(now - WEEK_MS), toJournalTimestamp(now), toJournalTimestamp(rateFrom));
   return new Map(rows.map((row) => {
     const rateWeeks = Math.min(JUMP_RATE_WEEKS, Math.max(1, (now - Math.max(rateFrom, Date.parse(row.first_departure_at))) / WEEK_MS));
     return [row.carrier_id, { total: row.total, count: row.count ?? 0, perWeek: (row.rate_count ?? 0) / rateWeeks, lastDepartureAt: row.last_departure_at }];

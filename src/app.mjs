@@ -35,6 +35,7 @@ import { logger } from './logger.mjs';
 import { describeOlderCopy, findRunningCopy, isOlderCopy } from './running-copy.mjs';
 import { createServer, serveBuiltClient } from './server/server.mjs';
 import { serveClientWithVite } from './server/vite-dev-client.mjs';
+import { CarrierSnapshotRetention } from './stats/carrier-snapshot-retention.mjs';
 import { statModules } from './stats/index.mjs';
 import { StatsEngine } from './stats/stats-engine.mjs';
 import { isBackgroundChild, launchInBackground, backgroundLogPath, openInBrowser, reportBackgroundReady } from './windows/background.mjs';
@@ -192,6 +193,8 @@ export async function startApp() {
   });
   // Carrier orders and holds from Frontier's API, for commanders who have it on (frontier/carrier-polling.mjs).
   const carrierPolling = new FrontierCarrierPolling({ database, frontierApi, eventHub });
+  // Thins Frontier's older carrier copies every hour (stats/carrier-snapshot-retention.mjs).
+  const snapshotRetention = new CarrierSnapshotRetention({ database, statsEngine });
   // Starting ED AFK Monitor from the combat panel. The development server has it write its Discord
   // messages to its console (-t) rather than send them, as with reporting.
   const afkMonitorLauncher = new AfkMonitorLauncher({ settings, database, eventHub, isTestMode: options.mockReporting });
@@ -201,7 +204,7 @@ export async function startApp() {
     eventHub,
     isBusy: () => journalMonitor.isPaused || journalMonitor.scanProgress.isScanning || statsEngine.buildProgress.isBuilding,
   });
-  const databaseReset = createDatabaseReset({ database, databasePath, statsEngine, journalMonitor, statusMonitor, eventHub, compression, reporter, chatRecording, carrierPolling });
+  const databaseReset = createDatabaseReset({ database, databasePath, statsEngine, journalMonitor, statusMonitor, eventHub, compression, reporter, chatRecording, carrierPolling, snapshotRetention });
 
   const app = createServer({
     database,
@@ -253,6 +256,7 @@ export async function startApp() {
     await chatRecording.stop();
     await reporter.stop();
     await carrierPolling.stop();
+    snapshotRetention.stop();
     afkMonitorAutoStop.stop();
     await afkMonitorLauncher.stopHidden();
     await mockReportingServers?.close();
@@ -328,6 +332,8 @@ export async function startApp() {
   reporter.start();
   // After it as well: dockings read in the startup scan are from before EDJT started.
   carrierPolling.start();
+  // After it too: the hauling projects it keeps snapshots for need the stats built.
+  snapshotRetention.start();
   // After it too, so whether each journal's combat panel shows is up to date.
   afkMonitorAutoStop.start();
   databaseReset.markStarted();
@@ -496,7 +502,7 @@ function createChatRecording({ database, settings, statsEngine, eventHub }) {
  * journals are scanned again. Refused while the app is busy (starting, scanning, building stats,
  * compressing, or already resetting).
  */
-function createDatabaseReset({ database, databasePath, statsEngine, journalMonitor, statusMonitor, eventHub, compression, reporter, chatRecording, carrierPolling }) {
+function createDatabaseReset({ database, databasePath, statsEngine, journalMonitor, statusMonitor, eventHub, compression, reporter, chatRecording, carrierPolling, snapshotRetention }) {
   let hasStarted = false;
   let isResetting = false;
   let isShrinking = false;
@@ -552,6 +558,7 @@ function createDatabaseReset({ database, databasePath, statsEngine, journalMonit
       // so it starts from the newest entry and nothing read again is sent.
       await reporter?.stop();
       await carrierPolling?.stop();
+      snapshotRetention?.stop();
       if (keepCopy) {
         try {
           copy = keepResetCopy(database, databasePath);
@@ -567,6 +574,7 @@ function createDatabaseReset({ database, databasePath, statsEngine, journalMonit
               statusMonitor.start();
               reporter?.start();
               carrierPolling?.start();
+              snapshotRetention?.start();
             });
           throw error;
         }
@@ -604,6 +612,7 @@ function createDatabaseReset({ database, databasePath, statsEngine, journalMonit
         statusMonitor.start();
         reporter?.start();
         carrierPolling?.start();
+        snapshotRetention?.start();
         isResetting = false;
         eventHub.publish('journals', { reason: 'database-reset-done' });
       }
