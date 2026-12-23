@@ -14,7 +14,8 @@
  *   covers a direct TLS connection, should EDJT ever serve one.
  * - Secrets are only sent or changed over a secure connection: the password (setting, changing or
  *   removing it, and resetting the database, which asks for it) here in checkCurrentPassword,
- *   reporting API keys and services in reporting-routes.mjs. Logging in works
+ *   reporting API keys and services in reporting-routes.mjs, Frontier logins and polling in
+ *   frontier-routes.mjs. Logging in works
  *   over any connection, as other devices on a home network would otherwise have no way in.
  * - The password is stored as an scrypt hash. A login gets a session cookie for 30 days (HttpOnly,
  *   SameSite=Strict), signed with a key kept with the settings; changing or removing the password
