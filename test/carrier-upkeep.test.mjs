@@ -40,6 +40,34 @@ test('carrier upkeep: the core and each installed service, less while suspended,
   }
 });
 
+test('carrier jumps: every jump in Carrier History, and those that departed in the past 7 days', async () => {
+  const fixture = await createFixture();
+  // Relative to now: the week is the 7 days before the request.
+  const daysAgo = (days, minutes = 0) => new Date(Date.now() - days * 86_400_000 + minutes * 60_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+  const request = (days, departsAfterMinutes = 15) => event('CarrierJumpRequest', {
+    CarrierID: CARRIER_ID, CarrierType: 'FleetCarrier', SystemName: 'Somewhere', SystemAddress: 2, DepartureTime: daysAgo(days, departsAfterMinutes),
+  }, daysAgo(days));
+  try {
+    fixture.writeJournal([
+      ...sessionStart({ at: daysAgo(30) }),
+      event('CarrierStats', { CarrierID: CARRIER_ID, CarrierType: 'FleetCarrier', Callsign: 'N8N-09L', Name: 'Test Carrier' }, daysAgo(30, 1)),
+      request(20),
+      request(3),
+      // Cancelled before it departed: not a jump.
+      request(2),
+      event('CarrierJumpCancelled', { CarrierID: CARRIER_ID }, daysAgo(2, 5)),
+      request(1),
+      // Departs after now: not yet.
+      request(0, 60),
+    ]);
+    await fixture.build();
+    const carrier = (await fixture.get(`/api/stats/carriers?commander=${fixture.commanderId()}`)).body.carriers.find((row) => row.carrier_id === CARRIER_ID);
+    assert.deepEqual(carrier.jumps, { total: 3, week: 2, weekCost: null, weekFrom: null });
+  } finally {
+    await fixture.close();
+  }
+});
+
 test('carrier upkeep: unknown without a crew list', async () => {
   const fixture = await createFixture();
   try {

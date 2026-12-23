@@ -534,14 +534,14 @@ Each carrier has a card showing:
 - **Location**, and how long it's been there. After a jump that EDJT hasn't seen it arrive from, the location reads **(Jumped, Unconfirmed)**. With the [Frontier API](#frontier-api) on, a jump made while none of your commanders were playing shows once Frontier says where the carrier is.
 - **Pending Jump:** where it's headed, and when it departs
 - **Docking:** who can dock (**All**, **None**, **Friends**, **Squadron**, or **Squadron & Friends**), and whether notorious commanders are allowed
-- **Jump Range:** the current and maximum range
+- **Jumps:** how many jumps it's made, as listed in [Carrier History](#carrier-history). Hover over it for the past week's: Frontier's count and what they cost when its copy of the carrier is newer, otherwise the jumps in the journals over the past 7 days. A jump that only another squadron member plotted isn't in your journals.
 - **Stats Updated:** when the game last reported the carrier's details. When Frontier's copy of the carrier is newer (see [Trade Orders & Cargo](#trade-orders--cargo)), its docking, fuel, space, and balances are shown instead, marked **· Frontier** here and by **Location Since** when the location came from it too.
 - **Balance** and the **Reserve** (with its percentage)
-- **Upkeep:** what the carrier costs each week, its core cost plus each installed service (less while one's suspended). It doesn't include what the carrier's jumps cost that week. The game doesn't write the upkeep in its journals, so EDJT adds it up from Frontier's published costs and the services the game last reported.
+- **Upkeep:** what the carrier costs each week, its core cost plus each installed service (less while one's suspended). It doesn't include what the carrier's jumps cost that week. The game doesn't write the upkeep in its journals, so EDJT adds it up from Frontier's published costs and the services the game last reported. When Frontier's copy of the carrier is newer, Frontier's own figure is shown, marked **· Frontier**.
 - **Tax Rates** for each service that charges one (none shown when they're all 0%)
 - when it was **Purchased** and for how much, or when EDJT **First Seen** it when the purchase isn't in your journals
 - **Decommissioning** (with when it will happen) or **Decommissioned** badges
-- **Fuel:** a bar showing the tritium in its depot, out of 1,000 tonnes
+- **Fuel:** a bar showing the tritium in its depot, out of 1,000 tonnes. Hover over the figure for the carrier's jump range, which drops below 500 ly only when it's nearly out of fuel.
 - **Space:** a bar showing how much of its capacity is used, with its free space and its cargo
 - its installed services (such as Refuel, Repair, Shipyard, Outfitting, and Bartender). A service that's suspended has a pause symbol.
 - how many **Trade Orders** it has (and how many are done), and with the [Frontier API](#frontier-api) on, how much **Cargo** is aboard. Click that line to see them in [Trade Orders & Cargo](#trade-orders--cargo), below the cards.
