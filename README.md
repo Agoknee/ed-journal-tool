@@ -252,7 +252,7 @@ On the next launch, a new module processes all stored entries. Bumping `version`
 | `POST /api/update/check` | Check GitHub for a newer release now |
 | `GET /api/commanders` | Commander list |
 | `GET /api/journals`, `/api/journals/summary`, `/api/journals/last-entry`, `/api/journals/:id/entries` | Journal files, counts, active files, the newest entry's time, raw entries |
-| `POST /api/sql` `{ query }` | Raw SQL on a read-only connection (max 1000 rows); `GET /api/sql/schema` |
+| `POST /api/sql` `{ query }` | Raw SQL on a read-only connection (max 1000 rows, stopped after 60 s, one at a time: 409 while another runs); `GET /api/sql/schema` |
 | `GET /api/events` | Server-sent events: `journals`, `stats`, `scan`, `statsBuild`, `compression`, `chat`, `clock`, `notes`, `ticks`, `adjustments`, `hauling`, `shipStatus`, `afkMonitor`, `frontier` |
 | `GET /api/stats` / `POST /api/stats/rebuild` `{ module? }` | List or rebuild stat modules |
 | `/api/stats/commanders` | Profiles, ranks, ship, game mode |

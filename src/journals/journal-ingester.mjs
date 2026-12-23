@@ -386,11 +386,14 @@ export class JournalIngester {
   /**
    * Stores the lines read (without chat while chat recording is off; see chat-recording.mjs) and
    * how far the file has been read.
-   * @returns {number} how many entries were stored
+   * @returns {number} how many entries were stored (not counting lines already there)
    */
   storeEntries(fileRecord, commanderId, readResult) {
     const codec = getEntryCodec(this.database);
     const eventCounts = new Map();
+    // Only lines actually added: one already stored (the same line read again) is ignored by the
+    // insert, and counting it would put the file's entry count above what it has.
+    let storedCount = 0;
     const storedLines = getChatRecording(this.database).isRecorded
       ? readResult.parsedLines
       : readResult.parsedLines.filter(({ journalEntry }) => isStoredWithoutChat(journalEntry));
@@ -403,6 +406,7 @@ export class JournalIngester {
         journalEntry.event,
         codec.encode(rawLine, journalEntry.event),
       );
+      storedCount += changes;
       if (changes) eventCounts.set(journalEntry.event, (eventCounts.get(journalEntry.event) ?? 0) + 1);
       // A carrier's Market.json is overwritten by the next market opened, so it's saved now (before
       // the stats read this entry), while it can still be the file this entry announced.
@@ -421,7 +425,7 @@ export class JournalIngester {
       fileId: fileRecord.id,
       bytesRead: fileRecord.bytes_read + readResult.bytesConsumed,
       lineCount: fileRecord.line_count + readResult.linesConsumed,
-      entryCount: fileRecord.entry_count + storedLines.length,
+      entryCount: fileRecord.entry_count + storedCount,
       skippedLineCount: fileRecord.skipped_line_count + readResult.skippedLineCount,
       ...fileDetails,
     });
@@ -429,7 +433,7 @@ export class JournalIngester {
     if (fileDetails.lastTimestamp) {
       this.statements.updateCommanderSeen.run(fileDetails.firstTimestamp, fileDetails.lastTimestamp, commanderId);
     }
-    return storedLines.length;
+    return storedCount;
   }
 
   updateUnassignedFileDetails(fileId, readResult, fileDetails) {

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { openDatabase } from '../src/database/database.mjs';
 import { getDatabaseStats } from '../src/database/database-maintenance.mjs';
@@ -12,6 +13,9 @@ import { coreSchemaSql } from '../src/database/schema.mjs';
 import { createJournalRoutes } from '../src/server/routes/journal-routes.mjs';
 import { createSqlRoutes } from '../src/server/routes/sql-routes.mjs';
 import { createFixture, event, sessionStart } from './helpers/journal-fixture.mjs';
+
+// The SQL tool's query process runs the app's entry script.
+const APP_ENTRY_SCRIPT = fileURLToPath(new URL('../src/index.mjs', import.meta.url));
 
 /** A varied play session, including text that only round-trips if stored byte for byte. */
 function playSession(at, count) {
@@ -29,7 +33,7 @@ async function serve(fixture) {
   const app = express();
   app.use(express.json());
   app.use('/api', createJournalRoutes(fixture.database));
-  const sqlRoutes = createSqlRoutes(fixture.databasePath, fixture.database);
+  const sqlRoutes = createSqlRoutes({ databasePath: fixture.databasePath, database: fixture.database, entryScript: APP_ENTRY_SCRIPT });
   app.use('/api/sql', sqlRoutes);
   const server = await new Promise((resolve) => { const listening = app.listen(0, '127.0.0.1', () => resolve(listening)); });
   const base = `http://127.0.0.1:${server.address().port}`;

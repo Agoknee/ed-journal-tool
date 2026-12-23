@@ -212,6 +212,8 @@ export async function startApp() {
   const app = createServer({
     database,
     databasePath,
+    // As the background launch does: in the packaged executable, the entry script inside it.
+    entryScript: process.argv[1],
     statsEngine,
     journalMonitor,
     clockMonitor,

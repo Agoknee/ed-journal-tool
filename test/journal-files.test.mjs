@@ -247,3 +247,23 @@ test('journals named in different time zones are stored in time order, and store
     await fixture.close();
   }
 });
+
+test('journal files: lines read again aren\'t counted again in the file\'s entry count', async () => {
+  const fixture = await createFixture();
+  try {
+    fixture.writeJournal([...sessionStart(), event('Music', { MusicTrack: 'Exploration' }, '2026-01-01T00:01:00Z')]);
+    await fixture.build();
+    const countsOf = () => fixture.database.prepare('SELECT entry_count AS entryCount, (SELECT COUNT(*) FROM journal_entries WHERE journal_file_id = journal_files.id) AS stored FROM journal_files').get();
+    const before = countsOf();
+    assert.equal(before.entryCount, before.stored);
+
+    // As if the file had to be read from the start again: every line is already stored.
+    fixture.database.prepare('UPDATE journal_files SET bytes_read = 0, line_count = 0').run();
+    const listing = await fixture.ingester.listJournalFiles();
+    const file = listing.files[0];
+    assert.equal((await fixture.ingester.processFile(file.directory, file.fileName)).newEntryCount, 0, 'nothing new');
+    assert.deepEqual(countsOf(), before);
+  } finally {
+    await fixture.close();
+  }
+});
