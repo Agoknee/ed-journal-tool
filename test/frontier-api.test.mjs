@@ -310,7 +310,7 @@ test('frontier: logging in and turning it on need a secure connection; the callb
 
     assert.equal((await call('POST', `${commanderPath}/login`)).status, 403);
     assert.equal((await call('PUT', commanderPath, { enabled: true })).status, 403);
-    assert.equal((await call('PUT', commanderPath, { enabled: false })).status, 200, 'off works anywhere');
+    assert.equal((await call('PUT', commanderPath, { enabled: false })).status, 403, 'off needs a secure connection too');
 
     // Another device over HTTPS through the proxy: it comes back to the proxy's address, or is pasted.
     const https = { 'X-Forwarded-Proto': 'https', 'X-Forwarded-Host': 'edjt.example.com' };

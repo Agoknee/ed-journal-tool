@@ -7,13 +7,14 @@ import { isLocalRequest, isSecureRequest } from '../auth.mjs';
 const MAX_PASTED_ADDRESS_LENGTH = 4000;
 
 /**
- * Frontier's API (src/frontier). Logging in and out, and turning it on, can only be done over a
- * secure connection (auth.mjs): on the computer running EDJT, or over HTTPS, as with reporting's
- * API keys. Turning it off, and asking it things from the explorer, work from any logged-in device.
+ * Frontier's API (src/frontier). Logging in and out, and turning polling on or off, can only be
+ * done over a secure connection (auth.mjs): on the computer running EDJT, or over HTTPS, as with
+ * reporting's API keys. Polling is part of the login's setup, so it follows the same rule as
+ * logging out. Asking it things from the explorer works from any logged-in device.
  * Nothing secret is ever sent: no tokens, and none of the account's personal details.
  *
  * GET    /api/frontier                               -> summary (FrontierApi.getSummary), isLocal and isSecure
- * PUT    /api/frontier/commanders/:id                { enabled }  (turning on: secure connections only)
+ * PUT    /api/frontier/commanders/:id                { enabled }  (secure connections only)
  * POST   /api/frontier/commanders/:id/login          -> { authorizeUrl, returnAddress }  (secure connections only)
  * DELETE /api/frontier/commanders/:id/login          stops a login under way
  * POST   /api/frontier/commanders/:id/logout         (secure connections only)
@@ -41,7 +42,7 @@ export function createFrontierRoutes({ frontierApi, carrierPolling = null, isLoc
 
   function refuseInsecure(request, response) {
     if (isSecureRequest(request, isLocal)) return false;
-    response.status(403).json({ error: 'Logging in to Frontier, and turning its API on, can only be done on the computer running EDJT, or over HTTPS.', code: 'insecure' });
+    response.status(403).json({ error: 'Logging in to Frontier, and turning polling on or off, can only be done on the computer running EDJT, or over HTTPS.', code: 'insecure' });
     return true;
   }
 
@@ -60,8 +61,7 @@ export function createFrontierRoutes({ frontierApi, carrierPolling = null, isLoc
       response.status(400).json({ error: 'enabled must be true or false.' });
       return;
     }
-    // Off works from anywhere: it only stops EDJT asking.
-    if (enabled && refuseInsecure(request, response)) return;
+    if (refuseInsecure(request, response)) return;
     try {
       frontierApi.setEnabled(Number(request.params.id), enabled);
       sendSummary(request, response);

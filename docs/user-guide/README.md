@@ -1370,7 +1370,7 @@ Frontier ends a login after 25 days, or when you log in with EDJT somewhere else
 
 EDJT keeps only your Frontier account number and the kind of account, never your name or email address. The login itself is stored encrypted, like the reporting services' API keys.
 
-Logging in, logging out, and turning polling on only work on the computer running EDJT, or over HTTPS. Turning polling off and the API Explorer work from any device.
+Logging in, logging out, and turning polling on or off only work on the computer running EDJT, or over HTTPS. The API Explorer works from any device.
 
 **API Explorer** (click it to expand it) sends a request to Frontier API and shows exactly what comes back, headers included:
 
@@ -1520,7 +1520,7 @@ EDJT serves the dashboard over plain HTTP, so the password and everything else t
 
 - set, change, or remove the password
 - turn reporting services on or off, or enter API keys
-- log in to or out of the [Frontier API](#frontier-api), or turn its polling on
+- log in to or out of the [Frontier API](#frontier-api), or turn its polling on or off
 - set up AFK Monitor
 - reset the database
 

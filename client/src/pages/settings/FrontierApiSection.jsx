@@ -240,11 +240,11 @@ function CommanderRow({ commander, canChange, isLoggingInHere, onLoginStarted })
       </td>
       <td>
         {commander.login ? (
-          <label className="checkbox-label" title={!commander.enabled && !canChange ? loginTitle : `EDJT ${commander.enabled ? 'polls' : 'doesn\'t poll'} Frontier API for CMDR ${commander.name}`}>
+          <label className="checkbox-label" title={!canChange ? loginTitle :`EDJT ${commander.enabled ? 'polls' : 'doesn\'t poll'} Frontier API for CMDR ${commander.name}`}>
             <input
               type="checkbox"
               checked={isSaving ? chosenEnabled : commander.enabled}
-              disabled={isSaving || (!commander.enabled && !canChange)}
+              disabled={isSaving || !canChange}
               onChange={(changeEvent) => setEnabled(changeEvent.target.checked)}
             />
             {isSaving ? <span className="muted">Saving…</span> : (commander.enabled ? 'On' : 'Off')}
