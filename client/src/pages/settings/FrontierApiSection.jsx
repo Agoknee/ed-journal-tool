@@ -395,7 +395,7 @@ function ApiExplorer({ frontier }) {
       <summary>API Explorer</summary>
       <p className="muted small">
         Sends a request to Frontier API directly and shows the exact response, headers included. Each endpoint can be requested once a minute per
-        commander. Responses are kept until EDJT restarts.
+        commander. Responses are kept until EDJT restarts (the newest 30 per commander, with bodies for the newest up to 20 MB in all).
       </p>
       {usable.length === 0 ? <p className="muted">Log in to Frontier API for a commander to use the explorer.</p> : (
         <form className="frontier-query-form" onSubmit={send}>
@@ -490,7 +490,9 @@ function ResponseView({ responseId }) {
         <summary>Headers ({Object.keys(record.headers).length})</summary>
         <pre className="json-block">{Object.entries(record.headers).map(([name, value]) => `${name}: ${value}`).join('\n')}</pre>
       </details>
-      {record.body ? (
+      {record.isBodyDropped ? (
+        <p className="muted">Body no longer kept: only the newest bodies are, up to 20 MB in all.</p>
+      ) : record.body ? (
         // The button sits on the body's corner, outside the part that scrolls, so it stays put.
         <div className="frontier-response-body-wrap">
           <pre className="json-block frontier-response-body">{body}</pre>

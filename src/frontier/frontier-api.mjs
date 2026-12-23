@@ -39,6 +39,11 @@ const DEFAULT_QUERY_TIMEOUT_MS = 30 * 1000;
 const FLEET_CARRIER_TIMEOUT_MS = 90 * 1000;
 /** Answers longer than this are cut short (the explorer says so). */
 const MAX_KEPT_BODY_LENGTH = 5 * 1024 * 1024;
+/**
+ * Bodies kept for the explorer, all commanders together: past this, the oldest bodies go (their
+ * headers and the rest stay). Polling fills the kept answers too, and a carrier's can be megabytes.
+ */
+export const MAX_KEPT_BODIES_LENGTH = 20 * 1024 * 1024;
 
 /** What can be asked from the explorer. /visitedstars (a zip file) is left out. */
 export const FRONTIER_QUERY_PATHS = [
@@ -516,7 +521,25 @@ export class FrontierApi {
     };
     const kept = [record, ...(this.responses.get(commander.key) ?? [])].slice(0, KEPT_RESPONSES_PER_COMMANDER);
     this.responses.set(commander.key, kept);
+    this.forgetOldBodies();
     return record;
+  }
+
+  /**
+   * Keeps the newest bodies, of every commander, up to MAX_KEPT_BODIES_LENGTH; older ones are
+   * dropped (isBodyDropped). Only the explorer reads kept bodies: polling has its answer already.
+   */
+  forgetOldBodies() {
+    const withBodies = [...this.responses.values()].flat().filter((record) => record.body).sort((a, b) => b.id - a.id);
+    let keptLength = 0;
+    for (const record of withBodies) {
+      keptLength += record.body.length;
+      // The newest is always kept whole (it's at most MAX_KEPT_BODY_LENGTH).
+      if (keptLength > MAX_KEPT_BODIES_LENGTH && record !== withBodies[0]) {
+        record.body = null;
+        record.isBodyDropped = true;
+      }
+    }
   }
 
   /** The kept answers for a commander, newest first, without their bodies. */
