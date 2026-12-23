@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { toJournalTimestamp } from '../../journals/journal-timestamp.mjs';
 import { defineStatModule } from '../define-stat-module.mjs';
 import { getCommodityDisplayName, getCommodityKey } from '../commodity-names.mjs';
 import { getDockedLocation, trackDockingState } from '../docking-state.mjs';
@@ -377,11 +378,18 @@ export function createHaulingProjectSource(database) {
   // The carriers module's: carriers a commander owns (not squadron carriers).
   const selectOwnCarriers = database.prepare("SELECT DISTINCT carrier_id AS carrierId FROM carrier_commanders WHERE relationship = 'owner'");
   const selectCruiseArrivals = database.prepare('SELECT timestamp, carrier_id AS carrierId FROM hauling_cruise_arrivals ORDER BY timestamp');
-  // What carriers hauled to or from had on their orders, each time a commander opened their market.
-  const selectCarrierSnapshots = database.prepare(`
-    SELECT carrier_id AS carrierId, taken_at AS takenAt, covers_all_cargo AS coversAllCargo, commodities FROM carrier_snapshots
-    WHERE carrier_id IN (SELECT DISTINCT market_id FROM hauling_moves) ORDER BY taken_at
+  // What a carrier hauled to or from had on its orders: its newest snapshot in a project's time
+  // (hauling-projects.mjs addOrdersLeft), the only one read for it. Of two in the same second, the
+  // one saved last, as carrier-snapshots.mjs takes it.
+  const selectNewestCarrierSnapshot = database.prepare(`
+    SELECT id, taken_at AS takenAt, covers_all_cargo AS coversAllCargo, commodities FROM carrier_snapshots
+    WHERE carrier_id = ? AND taken_at >= ? AND taken_at <= ? ORDER BY taken_at DESC, id DESC LIMIT 1
   `);
+  const findCarrierSnapshot = (carrierId, fromMs, untilMs) => {
+    // Journal times sort as text; with no end, anything from fromMs on.
+    const row = selectNewestCarrierSnapshot.get(carrierId, toJournalTimestamp(fromMs), Number.isFinite(untilMs) ? toJournalTimestamp(untilMs) : '9999');
+    return row ? { id: row.id, takenAtMs: Date.parse(row.takenAt), coversAllCargo: Boolean(row.coversAllCargo), commodities: JSON.parse(row.commodities) } : null;
+  };
   const selectOverrides = database.prepare('SELECT project_key AS projectKey, title, is_hidden AS isHidden, is_ended AS isEnded, trip_ids AS tripIds FROM hauling_project_overrides');
 
   let cached = { version: null, computedAt: 0, projects: [] };
@@ -402,7 +410,7 @@ export function createHaulingProjectSource(database) {
           isOwnCarrier: arrival.carrierId !== null && ownCarrierIds.has(arrival.carrierId),
         })),
         ownCarrierIds,
-        carrierSnapshots: groupCarrierSnapshots(selectCarrierSnapshots.all()),
+        findCarrierSnapshot,
         communityGoals: selectCommunityGoals.all().map((goal) => ({ ...goal, commanders: JSON.parse(goal.commanders) })),
         now,
       });
@@ -410,15 +418,4 @@ export function createHaulingProjectSource(database) {
     }
     return cached.projects;
   };
-}
-
-/** Carrier snapshots by carrier, oldest first. */
-function groupCarrierSnapshots(rows) {
-  const snapshotsByCarrier = new Map();
-  for (const row of rows) {
-    const snapshots = snapshotsByCarrier.get(row.carrierId) ?? [];
-    snapshots.push({ takenAtMs: Date.parse(row.takenAt), coversAllCargo: Boolean(row.coversAllCargo), commodities: JSON.parse(row.commodities) });
-    snapshotsByCarrier.set(row.carrierId, snapshots);
-  }
-  return snapshotsByCarrier;
 }

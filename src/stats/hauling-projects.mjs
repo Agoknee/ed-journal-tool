@@ -28,6 +28,7 @@
  * A project the user made takes every stop of its commander(s) in its time span, and those stops
  * are left out of the found ones.
  */
+import { toJournalTimestamp as toTimestamp } from '../journals/journal-timestamp.mjs';
 
 const MINIMUM_LOAD_TONNES = 16;
 const MINIMUM_LOAD_SHARE_OF_HOLD = 0.25;
@@ -82,13 +83,14 @@ const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Se
  * @param {Map<string, object>} input.overrides  the user's changes to found projects, by key
  * @param {{ timeMs: number, isOwnCarrier: boolean }[]} [input.cruiseArrivals]  commanders arriving in N0-N2 aboard a carrier
  * @param {Set<number>} [input.ownCarrierIds]   market ids of the carriers the commanders own
- * @param {Map<number, { takenAtMs: number, coversAllCargo?: boolean, commodities: object[] }[]>} [input.carrierSnapshots]  each carrier's market snapshots (Market.json's and Frontier's API's), oldest first
+ * @param {(carrierId: number, fromMs: number, untilMs: number) => ({ id: number, takenAtMs: number, coversAllCargo?: boolean, commodities: object[] } | null)} [input.findCarrierSnapshot]
+ *   a carrier's newest market snapshot (Market.json's or Frontier's API's) taken in that time, or null
  * @param {object[]} [input.communityGoals]     goals a commander contributed to, with each commander's part
  * @param {number} input.now              ms since the epoch
  * @returns {object[]} projects, newest first
  */
 export function detectHaulingProjects({
-  moves, markets, depots, manualProjects, overrides, cruiseArrivals = [], ownCarrierIds = new Set(), carrierSnapshots = new Map(), communityGoals = [], now,
+  moves, markets, depots, manualProjects, overrides, cruiseArrivals = [], ownCarrierIds = new Set(), findCarrierSnapshot = () => null, communityGoals = [], now,
 }) {
   const describeMarket = createMarketDescriber(markets, depots);
   const stops = buildStops(moves, describeMarket);
@@ -115,7 +117,7 @@ export function detectHaulingProjects({
   const allFound = [...foundProjects, ...goalProjects];
   const overrideOf = matchOverrides(allFound, overrides);
   const projects = [
-    ...allFound.map((project) => addOrdersLeft(finishFoundProject(project, overrideOf.get(project), depots, now), carrierSnapshots)),
+    ...allFound.map((project) => addOrdersLeft(finishFoundProject(project, overrideOf.get(project), depots, now), findCarrierSnapshot)),
     ...manual.map((manualProject) => finishManualProject(manualProject, buildTrips(manualProject.stops), now)),
   ];
   return projects.sort((first, second) => second.lastActivityMs - first.lastActivityMs);
@@ -385,7 +387,7 @@ function findProjects(trips, describeMarket) {
   }
   return [...projects.values()].map((project) => ({
     ...project,
-    key: `${project.hub.marketId}:${project.hubIsLoad ? 'load' : 'unload'}:${new Date(project.trips[0].startMs).toISOString().replace(/\.\d{3}Z$/, 'Z')}`,
+    key: `${project.hub.marketId}:${project.hubIsLoad ? 'load' : 'unload'}:${toTimestamp(project.trips[0].startMs)}`,
     startMs: project.trips[0].startMs,
     lastActivityMs: Math.max(...project.trips.map((trip) => trip.endMs)),
   }));
@@ -675,15 +677,16 @@ function finishFoundProject(project, override, depots, now) {
  * What's left on the orders of a Trade Orders (or Buying from a carrier) project's carrier: the
  * journal never logs other players filling them, so it's read from the carrier's market snapshot
  * (carrier-snapshots.mjs), taken when a commander opened its market, which works for anyone's
- * carrier. The newest one during the project (any time since it began, while it's current) is used.
+ * carrier. The newest one during the project (any time since it began, while it's current) is used,
+ * and which one it was is kept (snapshotId): old snapshots are thinned, but not those
+ * (CarrierSnapshotRetention), so an ended project's figures stay as they were.
  * A snapshot is taken on opening the market, before selling, so what the commanders sold or bought
  * there after it is taken off. An order the market no longer lists is gone: filled, or cancelled.
  */
-function addOrdersLeft(project, carrierSnapshots) {
+function addOrdersLeft(project, findCarrierSnapshot) {
   if (!project.tradeOrderType) return project;
   const untilMs = project.isCurrent ? Infinity : project.lastActivityMs;
-  const snapshot = (carrierSnapshots.get(project.hub.marketId) ?? [])
-    .findLast((candidate) => candidate.takenAtMs >= project.startMs && candidate.takenAtMs <= untilMs);
+  const snapshot = findCarrierSnapshot(project.hub.marketId, project.startMs, untilMs);
   if (!snapshot) return project;
   const isBuyOrder = project.tradeOrderType === 'buy';
   const hubStops = project.trips.map((trip) => (project.hubIsLoad ? trip.source : trip.destination))
@@ -710,7 +713,7 @@ function addOrdersLeft(project, carrierSnapshots) {
       isGone: !listed,
     };
   });
-  return { ...project, ordersLeft: { orderType: project.tradeOrderType, asOfMs: snapshot.takenAtMs, orders } };
+  return { ...project, ordersLeft: { orderType: project.tradeOrderType, asOfMs: snapshot.takenAtMs, snapshotId: snapshot.id, orders } };
 }
 
 function finishManualProject(manualProject, trips, now) {
@@ -963,8 +966,4 @@ export function cleanStationName(stationName) {
 function formatMonth(ms) {
   const date = new Date(ms);
   return `${MONTH_NAMES[date.getUTCMonth()]} ${date.getUTCFullYear()}`;
-}
-
-function toTimestamp(ms) {
-  return new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
 }

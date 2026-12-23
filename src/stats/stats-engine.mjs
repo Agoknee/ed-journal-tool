@@ -1,14 +1,11 @@
 import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import { runInTransaction } from '../database/database.mjs';
-import { getEntryCodec, markVacuumDue } from '../database/entry-compression.mjs';
+import { getEntryCodec, markVacuumDueIfFreed } from '../database/entry-compression.mjs';
 import { parseEntryForStats } from '../journals/journal-json.mjs';
 import { logger } from '../logger.mjs';
 
 /** Journal entries are processed in id ranges of this size so the server stays responsive. */
 const ENTRY_ID_CHUNK_SIZE = 25000;
-
-/** Dropping tables that free this much makes the file worth shrinking on the next start. */
-const VACUUM_AFTER_DROPPED_BYTES = 50 * 1024 * 1024;
 
 /** How often, at most, build progress is sent to the dashboard. */
 const BUILD_PROGRESS_INTERVAL_MS = 1000;
@@ -311,18 +308,25 @@ export class StatsEngine {
 
   /**
    * Drops a module's tables and views. When that frees much of the file (a large module rebuilt
-   * from scratch, say), the file is shrunk on the next start: what's built again is usually smaller
-   * or the same, and SQLite never gives the space back by itself.
+   * from scratch, say), the file is shrunk on the next start (markVacuumDueIfFreed).
    */
   dropOwnedObjects(ownedObjects) {
-    const freePageCount = () => this.database.prepare('PRAGMA freelist_count').get().freelist_count;
-    const freePagesBefore = freePageCount();
-    for (const ownedObject of [...ownedObjects].reverse()) {
-      const objectType = ownedObject.type === 'view' ? 'VIEW' : 'TABLE';
-      this.database.exec(`DROP ${objectType} IF EXISTS ${ownedObject.name}`);
-    }
-    const { page_size: pageSize } = this.database.prepare('PRAGMA page_size').get();
-    if ((freePageCount() - freePagesBefore) * pageSize >= VACUUM_AFTER_DROPPED_BYTES) markVacuumDue(this.database);
+    markVacuumDueIfFreed(this.database, () => {
+      for (const ownedObject of [...ownedObjects].reverse()) {
+        const objectType = ownedObject.type === 'view' ? 'VIEW' : 'TABLE';
+        this.database.exec(`DROP ${objectType} IF EXISTS ${ownedObject.name}`);
+      }
+    });
+  }
+
+  /**
+   * Whether every module has read every stored entry, with no update under way: what they show is
+   * up to date with the journals (not part-way through a build or rebuild).
+   */
+  isUpToDate() {
+    if (this.runningUpdate) return false;
+    const { maxEntryId } = this.statements.selectMaxEntryId.get();
+    return this.statModules.every((statModule) => (this.statements.selectModuleRecord.get(statModule.name)?.last_entry_id ?? 0) >= maxEntryId);
   }
 
   /**
