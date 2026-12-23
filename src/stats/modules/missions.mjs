@@ -4,6 +4,7 @@ import { getDockedLocation, trackDockingState } from '../docking-state.mjs';
 import { getCommodityDisplayName, getCommodityKey } from '../commodity-names.mjs';
 import { SqlFilter, addStandardFilters, getCommanderIdFilter, getOrderByClause, getPagination, runPaginatedQuery, sumBy } from '../query-helpers.mjs';
 import { getShipTypeName } from '../../game-data/ships.mjs';
+import { toJournalTimestamp } from '../../journals/journal-timestamp.mjs';
 import { getShownCargoByCommander } from './inventory.mjs';
 
 /**
@@ -355,7 +356,7 @@ export default defineStatModule({
         const system = moduleState.get(SYSTEM_STATE_KEY);
         const docked = getDockedLocation(moduleState);
         const secondsLeft = Number(listedMission.Expires);
-        const expiry = secondsLeft > 0 ? new Date(Date.parse(eventTimestamp) + secondsLeft * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z') : null;
+        const expiry = secondsLeft > 0 ? toJournalTimestamp(Date.parse(eventTimestamp) + secondsLeft * 1000) : null;
         const odyssey = moduleState.get(ODYSSEY_STATE_KEY);
         insertListedMission.run(
           commanderId, listedMission.MissionID, entryId, eventTimestamp, name, getCategory(name),
