@@ -150,7 +150,7 @@ export class StatsEngine {
     const modulesToRebuild = moduleName
       ? this.statModules.filter((statModule) => statModule.name === moduleName)
       : this.statModules;
-    if (modulesToRebuild.length === 0) throw new Error(`Unknown stat module "${moduleName}"`);
+    if (modulesToRebuild.length === 0) throw Object.assign(new Error(`Unknown stat module "${moduleName}"`), { status: 404 });
 
     await this.runningUpdate;
     for (const statModule of modulesToRebuild) this.resetModule(statModule);

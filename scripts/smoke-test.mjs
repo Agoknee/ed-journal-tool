@@ -106,6 +106,11 @@ async function check() {
   const commanders = await fetch(`${baseUrl}/api/commanders`);
   if (!commanders.ok) throw new Error(`/api/commanders answered HTTP ${commanders.status}`);
 
+  // The SQL tool's queries run in a process the executable starts from itself (database/sql-query.mjs).
+  const sql = await fetch(`${baseUrl}/api/sql`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: 'SELECT 6 * 7 AS answer' }) });
+  const sqlResult = await sql.json().catch(() => null);
+  if (!sql.ok || sqlResult?.rows?.[0]?.[0] !== 42) throw new Error(`the SQL tool answered HTTP ${sql.status}: ${JSON.stringify(sqlResult)}`);
+
   if (isBackground && !existsSync(path.join(dataDirectory, 'edjt.log'))) throw new Error(`there's no log in ${dataDirectory}`);
 }
 

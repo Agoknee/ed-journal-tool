@@ -1433,7 +1433,7 @@ For the curious: run your own SQL queries on everything EDJT has stored, journal
 - **Show Schema** lists every table and view, and their columns. Click a table to expand it.
 - **Run Query** (or Ctrl+Enter) runs the query, and shows how many rows came back and how long it took.
 
-Journal entries are stored as JSON in the `data` column of `journal_entries`. Read a field with `json_extract(data, '$.FieldName')`. Queries run on a read-only connection, so they can't change anything. Results are limited to 1,000 rows, and the results table has the same sorting and [table settings](#tables) as the others.
+Journal entries are stored as JSON in the `data` column of `journal_entries`. Read a field with `json_extract(data, '$.FieldName')`. Queries run on a read-only connection, so they can't change anything. A query still running after 60 seconds is stopped, and one runs at a time. While you're using the tool, a second EDJT process runs the queries, so a slow one doesn't hold up the rest of EDJT; it closes after 5 minutes without a query. Results are limited to 1,000 rows, and the results table has the same sorting and [table settings](#tables) as the others.
 
 ![SQL query](images/settings-sql.png)
 

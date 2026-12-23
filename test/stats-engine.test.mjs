@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { openDatabase } from '../src/database/database.mjs';
 import { statModules } from '../src/stats/index.mjs';
+import { getCommanderIdFilter } from '../src/stats/query-helpers.mjs';
 import { StatsEngine } from '../src/stats/stats-engine.mjs';
 import { createFixture, event, sessionStart } from './helpers/journal-fixture.mjs';
 
@@ -60,5 +61,22 @@ test('every module a stat module depends on exists', () => {
     for (const dependencyName of statModule.dependsOn) {
       assert.ok(positions.has(dependencyName), `${statModule.name} depends on missing ${dependencyName}`);
     }
+  }
+});
+
+test('stats engine: rebuilding an unknown module is a 404, not a server error', async () => {
+  const fixture = await createFixture();
+  try {
+    await assert.rejects(fixture.statsEngine.rebuild('no-such-module'), (error) => error.status === 404 && /Unknown stat module "no-such-module"/.test(error.message));
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('query helpers: ?commander= is an id or "all"; anything else is refused', () => {
+  for (const value of [undefined, '', 'all']) assert.equal(getCommanderIdFilter({ commander: value }), null, String(value));
+  assert.equal(getCommanderIdFilter({ commander: '12' }), 12);
+  for (const value of ['abc', '1.5', '-1', '0', '1e3', ['1', '2'], '99999999999999999999']) {
+    assert.throws(() => getCommanderIdFilter({ commander: value }), (error) => error.status === 400, JSON.stringify(value));
   }
 });

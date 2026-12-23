@@ -35,14 +35,18 @@ export class SqlFilter {
 }
 
 /**
- * Reads the commander filter (?commander=<id>). Missing or "all" means every commander.
+ * Reads the commander filter (?commander=<id>). Missing or "all" means every commander. Anything
+ * else that isn't an id is refused (400), rather than quietly meaning every commander.
  * @returns {number | null}
  */
 export function getCommanderIdFilter(query) {
   const commanderValue = query.commander;
   if (commanderValue === undefined || commanderValue === '' || commanderValue === 'all') return null;
-  const commanderId = Number(commanderValue);
-  return Number.isInteger(commanderId) ? commanderId : null;
+  const commanderId = typeof commanderValue === 'string' && /^\d+$/.test(commanderValue) ? Number(commanderValue) : NaN;
+  if (!Number.isSafeInteger(commanderId) || commanderId <= 0) {
+    throw Object.assign(new Error('commander must be a commander id or "all".'), { status: 400 });
+  }
+  return commanderId;
 }
 
 /**
