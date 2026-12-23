@@ -62,7 +62,10 @@ test('carrier jumps: every jump in Carrier History, and those that departed in t
     ]);
     await fixture.build();
     const carrier = (await fixture.get(`/api/stats/carriers?commander=${fixture.commanderId()}`)).body.carriers.find((row) => row.carrier_id === CARRIER_ID);
-    assert.deepEqual(carrier.jumps, { total: 3, week: 2, weekCost: null, weekFrom: null });
+    const { perWeek, ...jumps } = carrier.jumps;
+    assert.deepEqual(jumps, { total: 3, week: 2, weekCost: null, weekFrom: null, costPerJump: 100_000, costFrom: null });
+    // 3 jumps since the first, 20 days ago (under the 8 weeks averaged over).
+    assert.ok(Math.abs(perWeek - 3 / (20 / 7)) < 0.01, `${perWeek} a week`);
   } finally {
     await fixture.close();
   }

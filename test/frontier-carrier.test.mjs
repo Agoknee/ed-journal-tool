@@ -429,9 +429,13 @@ test('frontier carrier: Frontier\'s carrier details replace the journal\'s only 
 
 test('frontier carrier: the week\'s jumps are Frontier\'s when its copy is as new as the journal\'s last jump', () => {
   const frontier = { takenAt: T(5), details: { jumps: 3, jumpsCost: 300_000 } };
-  assert.deepEqual(chooseJumps({ total: 40, count: 2, lastDepartureAt: T(4) }, frontier), { total: 40, week: 3, weekCost: 300_000, weekFrom: T(5) });
-  assert.deepEqual(chooseJumps({ total: 40, count: 4, lastDepartureAt: T(6) }, frontier), { total: 40, week: 4, weekCost: null, weekFrom: null }, 'a jump since the copy');
-  assert.deepEqual(chooseJumps(undefined, undefined), { total: 0, week: 0, weekCost: null, weekFrom: null });
+  const rate = { perWeek: 2.5, costPerJump: 100_000, costFrom: T(5) };
+  assert.deepEqual(chooseJumps({ total: 40, count: 2, perWeek: 2.5, lastDepartureAt: T(4) }, frontier), { total: 40, week: 3, weekCost: 300_000, weekFrom: T(5), ...rate });
+  assert.deepEqual(chooseJumps({ total: 40, count: 4, perWeek: 2.5, lastDepartureAt: T(6) }, frontier), { total: 40, week: 4, weekCost: null, weekFrom: null, ...rate }, 'a jump since the copy; its cost per jump still counts');
+  // Frontier's cost per jump replaces the estimate; with no jumps in its week, there's none to take.
+  assert.equal(chooseJumps({ total: 1, count: 1, perWeek: 1, lastDepartureAt: T(4) }, { takenAt: T(5), details: { jumps: 2, jumpsCost: 250_000 } }).costPerJump, 125_000);
+  assert.deepEqual(chooseJumps(undefined, { takenAt: T(5), details: { jumps: 0, jumpsCost: 0 } }), { total: 0, week: 0, weekCost: 0, weekFrom: T(5), perWeek: 0, costPerJump: 100_000, costFrom: null });
+  assert.deepEqual(chooseJumps(undefined, undefined), { total: 0, week: 0, weekCost: null, weekFrom: null, perWeek: 0, costPerJump: 100_000, costFrom: null });
   assert.deepEqual(frontierCarrierDetails({ finance: { maintenance: '7991062', numJumps: 0, jumpsCost: 0 } }).upkeep, 7_991_062);
 });
 

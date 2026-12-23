@@ -898,16 +898,26 @@ export function estimateWeeklyUpkeep(carrierType, crewServices) {
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
+// The weeks of Carrier History the jump rate is averaged over, as EDCM does: long enough to even
+// out a busy week, short enough to follow how the carrier's used now.
+const JUMP_RATE_WEEKS = 8;
+// What a jump costs when Frontier hasn't said: EDCM's figure, not confirmed. A Frontier copy with
+// jumps in its week gives the real one (jumpsCost / numJumps), which replaces it.
+const ESTIMATED_JUMP_COST = 100_000;
+
 /**
- * Each carrier's jumps as Carrier History lists them, all told and in the 7 days before now: a
- * jump request not cancelled before it departed. Arrivals aren't counted, since every commander
- * aboard logs one. A jump only another squadron member plotted isn't in the journals.
- * @returns {Map<number, { total: number, count: number, lastDepartureAt: string | null }>}
+ * Each carrier's jumps as Carrier History lists them: all told, in the 7 days before now, and per
+ * week over the last 8 (or since its first jump, if that's sooner, counted as at least a week). A
+ * jump is a request not cancelled before it departed. Arrivals aren't counted, since every
+ * commander aboard logs one. A jump only another squadron member plotted isn't in the journals.
+ * @returns {Map<number, { total: number, count: number, perWeek: number, lastDepartureAt: string | null }>}
  */
 export function readJournalJumps(database, now) {
   const toJournalTime = (milliseconds) => new Date(milliseconds).toISOString().replace(/\.\d{3}Z$/, 'Z');
+  const rateFrom = now - JUMP_RATE_WEEKS * WEEK_MS;
   const rows = database.prepare(`
-    SELECT request.carrier_id, COUNT(*) AS total, SUM(request.departure_time > ?1) AS count, MAX(request.departure_time) AS last_departure_at
+    SELECT request.carrier_id, COUNT(*) AS total, SUM(request.departure_time > ?1) AS count, SUM(request.departure_time > ?3) AS rate_count,
+      MIN(request.departure_time) AS first_departure_at, MAX(request.departure_time) AS last_departure_at
     FROM carrier_jump_history AS request
     WHERE request.jump_event = 'requested' AND request.departure_time <= ?2
       AND NOT EXISTS (
@@ -916,24 +926,36 @@ export function readJournalJumps(database, now) {
           AND later.timestamp > request.timestamp AND later.timestamp <= request.departure_time
       )
     GROUP BY request.carrier_id
-  `).all(toJournalTime(now - WEEK_MS), toJournalTime(now));
-  return new Map(rows.map((row) => [row.carrier_id, { total: row.total, count: row.count ?? 0, lastDepartureAt: row.last_departure_at }]));
+  `).all(toJournalTime(now - WEEK_MS), toJournalTime(now), toJournalTime(rateFrom));
+  return new Map(rows.map((row) => {
+    const rateWeeks = Math.min(JUMP_RATE_WEEKS, Math.max(1, (now - Math.max(rateFrom, Date.parse(row.first_departure_at))) / WEEK_MS));
+    return [row.carrier_id, { total: row.total, count: row.count ?? 0, perWeek: (row.rate_count ?? 0) / rateWeeks, lastDepartureAt: row.last_departure_at }];
+  }));
 }
 
 /**
  * The carrier's jumps for the card: total, the journal's; week, the past week's, Frontier's count
  * and their cost when its copy is as new as the journal's last jump, otherwise the journal's count
- * (no cost: what a jump costs isn't known for sure). weekFrom is the copy's time when it's Frontier's.
- * @param {{ total: number, count: number, lastDepartureAt: string | null } | undefined} journal
+ * (weekFrom is the copy's time when it's Frontier's). perWeek and costPerJump are for Funded Until:
+ * the journal's rate, and Frontier's cost per jump when its copy's week had any (costFrom), or
+ * the estimate.
+ * @param {{ total: number, count: number, perWeek: number, lastDepartureAt: string | null } | undefined} journal
  * @param {{ takenAt: string, details: { jumps?: number | null, jumpsCost?: number | null } } | undefined} frontier
  */
 export function chooseJumps(journal, frontier) {
   const total = journal?.total ?? 0;
   const frontierJumps = frontier?.details?.jumps;
+  const frontierCost = frontier?.details?.jumpsCost;
+  const hasFrontierCost = frontierJumps > 0 && frontierCost !== null && frontierCost !== undefined;
+  const rate = {
+    perWeek: journal?.perWeek ?? 0,
+    costPerJump: hasFrontierCost ? Math.round(frontierCost / frontierJumps) : ESTIMATED_JUMP_COST,
+    costFrom: hasFrontierCost ? frontier.takenAt : null,
+  };
   if (frontierJumps !== null && frontierJumps !== undefined && (!journal?.lastDepartureAt || frontier.takenAt >= journal.lastDepartureAt)) {
-    return { total, week: frontierJumps, weekCost: frontier.details.jumpsCost ?? null, weekFrom: frontier.takenAt };
+    return { total, week: frontierJumps, weekCost: frontierCost ?? null, weekFrom: frontier.takenAt, ...rate };
   }
-  return { total, week: journal?.count ?? 0, weekCost: null, weekFrom: null };
+  return { total, week: journal?.count ?? 0, weekCost: null, weekFrom: null, ...rate };
 }
 
 function joinNotes(existingNote, addedNote) {
