@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { normalizeItem } from '../../game-data/names.mjs';
 import { VEHICLE_NAMES, getShipTypeName, isOwnShip } from '../../game-data/ships.mjs';
+import { toJournalTimestamp } from '../../journals/journal-timestamp.mjs';
 import { getCommodityDisplayName, getCommodityKey } from '../commodity-names.mjs';
 import { defineStatModule } from '../define-stat-module.mjs';
 import {
@@ -302,7 +303,7 @@ export default defineStatModule({
         moduleState.set(LAST_PLACE_STATE_KEY, lastPlace);
         const sessionId = lastPlace?.session?.id ?? null;
         if (sessionId === null && !previous?.session) return;
-        const until = sessionId === null ? null : new Date(Date.parse(lastPlace.leftAt) + RESUME_WINDOW_S * 1000).toISOString().replace('.000Z', 'Z');
+        const until = sessionId === null ? null : toJournalTimestamp(Date.parse(lastPlace.leftAt) + RESUME_WINDOW_S * 1000);
         upsertPaused.run(commanderId, sessionId, until);
       };
       /**

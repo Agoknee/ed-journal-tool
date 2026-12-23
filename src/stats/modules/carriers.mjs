@@ -1,5 +1,4 @@
 import { Router } from 'express';
-import { runInTransaction } from '../../database/database.mjs';
 import { readLatestCarrierHolds, readLatestCarrierSnapshots, readLatestFrontierCarrierDetails } from '../../journals/carrier-snapshots.mjs';
 import { isSystemAddress } from '../../journals/journal-json.mjs';
 import { toJournalTimestamp } from '../../journals/journal-timestamp.mjs';
@@ -385,12 +384,16 @@ export default defineStatModule({
           updateJsonColumn(carrierRow, 'trade_orders', timestamp, (tradeOrders) => {
             const commodityKey = data.Commodity;
             const previousOrder = tradeOrders[commodityKey] ?? null;
-            // Each order event is kept, with what it replaced: the order list only holds the latest.
-            const recordedOrder = data.CancelTrade ? previousOrder : {
+            const newOrder = data.CancelTrade ? null : {
+              commodity: getCommodityDisplayName(data.Commodity_Localised, data.Commodity),
               orderType: data.PurchaseOrder !== undefined ? 'buy' : 'sell',
               quantity: data.PurchaseOrder ?? data.SaleOrder ?? 0,
               price: data.Price ?? null,
+              isBlackMarket: Boolean(data.BlackMarket),
+              updatedAt: timestamp,
             };
+            // Each order event is kept, with what it replaced: the order list only holds the latest.
+            const recordedOrder = newOrder ?? previousOrder;
             insertOrderHistory.run({
               carrierId, commanderId, timestamp,
               action: data.CancelTrade ? 'cancelled' : previousOrder ? 'changed' : 'set',
@@ -404,21 +407,11 @@ export default defineStatModule({
               previousQuantity: !data.CancelTrade ? previousOrder?.quantity ?? null : null,
               previousPrice: !data.CancelTrade ? previousOrder?.price ?? null : null,
             });
-            if (data.CancelTrade) {
+            if (!newOrder) {
               const { [commodityKey]: cancelledOrder, ...remainingOrders } = tradeOrders;
               return remainingOrders;
             }
-            return {
-              ...tradeOrders,
-              [commodityKey]: {
-                commodity: getCommodityDisplayName(data.Commodity_Localised, data.Commodity),
-                orderType: data.PurchaseOrder !== undefined ? 'buy' : 'sell',
-                quantity: data.PurchaseOrder ?? data.SaleOrder ?? 0,
-                price: data.Price ?? null,
-                isBlackMarket: Boolean(data.BlackMarket),
-                updatedAt: timestamp,
-              },
-            };
+            return { ...tradeOrders, [commodityKey]: newOrder };
           });
           break;
 
@@ -509,54 +502,7 @@ export default defineStatModule({
     };
 
     // GET /api/stats/carriers?commander= -> carriers plus each commander's squadron, owned carriers and status (None/FC/SFC/FC + SFC)
-    const selectCarrierNote = database.prepare('SELECT note FROM carrier_notes WHERE carrier_id = ?');
-    const selectCommanderNote = database.prepare('SELECT note FROM commander_notes WHERE commander_id = ?');
-    const upsertCarrierNote = database.prepare(`
-      INSERT INTO carrier_notes (carrier_id, note, updated_at) VALUES (?, ?, ?)
-      ON CONFLICT (carrier_id) DO UPDATE SET note = excluded.note, updated_at = excluded.updated_at
-    `);
-    const upsertCommanderNote = database.prepare(`
-      INSERT INTO commander_notes (commander_id, note, updated_at) VALUES (?, ?, ?)
-      ON CONFLICT (commander_id) DO UPDATE SET note = excluded.note, updated_at = excluded.updated_at
-    `);
-    const deleteCarrierNote = database.prepare('DELETE FROM carrier_notes WHERE carrier_id = ?');
-    const deleteCommanderNote = database.prepare('DELETE FROM commander_notes WHERE commander_id = ?');
-
-    /**
-     * Keeps notes on the rows the overview shows: a commander's note moves to their (oldest) carrier
-     * once they own one, and a decommissioned carrier's note moves back to its owner. A note moved
-     * onto one that already exists is appended to it. Returns true if anything moved.
-     */
-    const moveNotesToVisibleRows = (carriers, commanderStatuses) => runInTransaction(database, () => {
-      const now = new Date().toISOString();
-      let hasMovedNotes = false;
-      for (const status of commanderStatuses) {
-        const ownedCarrierIds = new Set([...status.fleetCarrierIds, ...status.squadronCarrierIds]);
-        const ownedCarriers = carriers
-          .filter((carrier) => ownedCarrierIds.has(carrier.carrier_id))
-          .sort((first, second) => (first.acquired_at ?? '￿').localeCompare(second.acquired_at ?? '￿'));
-        const lostCarriers = carriers.filter((carrier) => carrier.is_decommissioned && carrier.note
-          && carrier.commanders.some((link) => link.commander_id === status.commanderId && link.relationship === 'owner'));
-
-        let commanderNote = selectCommanderNote.get(status.commanderId)?.note ?? null;
-        for (const lostCarrier of lostCarriers) {
-          commanderNote = joinNotes(commanderNote, lostCarrier.note);
-          deleteCarrierNote.run(lostCarrier.carrier_id);
-          hasMovedNotes = true;
-        }
-
-        if (commanderNote && ownedCarriers.length > 0) {
-          const targetCarrierId = ownedCarriers[0].carrier_id;
-          upsertCarrierNote.run(targetCarrierId, joinNotes(selectCarrierNote.get(targetCarrierId)?.note, commanderNote), now);
-          deleteCommanderNote.run(status.commanderId);
-          hasMovedNotes = true;
-        } else if (lostCarriers.length > 0) {
-          upsertCommanderNote.run(status.commanderId, commanderNote, now);
-        }
-      }
-      return hasMovedNotes;
-    });
-
+    // Only reads: notes are moved between carriers and commanders by CarrierNoteKeeper (carrier-notes.mjs).
     const loadOverview = (commanderIdFilter) => {
       const carriers = loadCarriers(commanderIdFilter);
 
@@ -595,10 +541,7 @@ export default defineStatModule({
     };
 
     router.get('/', (request, response) => {
-      const commanderIdFilter = getCommanderIdFilter(request.query);
-      let overview = loadOverview(commanderIdFilter);
-      if (moveNotesToVisibleRows(overview.carriers, overview.commanderStatuses)) overview = loadOverview(commanderIdFilter);
-      response.json(overview);
+      response.json(loadOverview(getCommanderIdFilter(request.query)));
     });
 
     // GET /api/stats/carriers/jumps?carrier=&commander=&period=&search=&limit=&offset=
@@ -956,11 +899,6 @@ export function chooseJumps(journal, frontier) {
     return { total, week: frontierJumps, weekCost: frontierCost ?? null, weekFrom: frontier.takenAt, ...rate };
   }
   return { total, week: journal?.count ?? 0, weekCost: null, weekFrom: null, ...rate };
-}
-
-function joinNotes(existingNote, addedNote) {
-  if (!existingNote || existingNote === addedNote) return addedNote;
-  return `${existingNote} · ${addedNote}`;
 }
 
 function normalizeFinance(financeData) {

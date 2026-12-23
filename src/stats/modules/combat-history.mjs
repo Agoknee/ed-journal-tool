@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { getCombatantKind, getCombatantName, getThargoidFromBond, isThargoidFaction, PILOT_RANKS } from '../../game-data/combatants.mjs';
 import { normalizeItem } from '../../game-data/names.mjs';
 import { getShipTypeName, isOwnShip } from '../../game-data/ships.mjs';
+import { toJournalTimestamp } from '../../journals/journal-timestamp.mjs';
 import { defineStatModule } from '../define-stat-module.mjs';
 import {
   SqlFilter, addStandardFilters, getOrderByClause, getPagination, getTimeRangeFilter, runPaginatedQuery,
@@ -295,7 +296,7 @@ export default defineStatModule({
         return Number(lastInsertRowid);
       };
       const ensureSession = () => openSessionId()
-        ?? beginSession(new Date(Date.parse(timestamp) - KILL_SESSION_BACKDATE_S * 1000).toISOString().replace(/\.\d+Z$/, 'Z'));
+        ?? beginSession(toJournalTimestamp(Date.parse(timestamp) - KILL_SESSION_BACKDATE_S * 1000));
 
       /** Back at the last session's place: that session carries on (or, if it wasn't kept, starts again from when it began). */
       const resumeSession = (lastPlace) => {

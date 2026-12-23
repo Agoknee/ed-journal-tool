@@ -35,6 +35,7 @@ import { logger } from './logger.mjs';
 import { describeOlderCopy, findRunningCopy, isOlderCopy } from './running-copy.mjs';
 import { createServer, serveBuiltClient } from './server/server.mjs';
 import { serveClientWithVite } from './server/vite-dev-client.mjs';
+import { CarrierNoteKeeper } from './stats/carrier-notes.mjs';
 import { CarrierSnapshotRetention } from './stats/carrier-snapshot-retention.mjs';
 import { statModules } from './stats/index.mjs';
 import { StatsEngine } from './stats/stats-engine.mjs';
@@ -195,6 +196,8 @@ export async function startApp() {
   const carrierPolling = new FrontierCarrierPolling({ database, frontierApi, eventHub });
   // Thins Frontier's older carrier copies every hour (stats/carrier-snapshot-retention.mjs).
   const snapshotRetention = new CarrierSnapshotRetention({ database, statsEngine });
+  // Left running through a database reset: it only moves notes once the stats are caught up.
+  const carrierNoteKeeper = new CarrierNoteKeeper({ database, statsEngine, eventHub });
   // Starting ED AFK Monitor from the combat panel. The development server has it write its Discord
   // messages to its console (-t) rather than send them, as with reporting.
   const afkMonitorLauncher = new AfkMonitorLauncher({ settings, database, eventHub, isTestMode: options.mockReporting });
@@ -257,6 +260,7 @@ export async function startApp() {
     await reporter.stop();
     await carrierPolling.stop();
     snapshotRetention.stop();
+    carrierNoteKeeper.stop();
     afkMonitorAutoStop.stop();
     await afkMonitorLauncher.stopHidden();
     await mockReportingServers?.close();
@@ -334,6 +338,8 @@ export async function startApp() {
   carrierPolling.start();
   // After it too: the hauling projects it keeps snapshots for need the stats built.
   snapshotRetention.start();
+  // After it too: who owns which carrier needs the stats built.
+  carrierNoteKeeper.start();
   // After it too, so whether each journal's combat panel shows is up to date.
   afkMonitorAutoStop.start();
   databaseReset.markStarted();
