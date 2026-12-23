@@ -182,12 +182,16 @@ export class FrontierApi {
    * on, through a token refresh). Asking then only gets refused, so EDJT waits for a journal entry
    * newer than the refusal: the game running again. The explorer can still ask. Other platforms
    * aren't held back: a refusal there isn't known to pass by itself.
+   *
+   * The newest entry is the commander's last_seen, which the ingester keeps as it reads (every line
+   * read counts, stored or not). It's asked often (each poll, each journal update, each summary),
+   * and journal_entries has no index by commander: a MAX over it read the whole table each time.
    */
   isWaitingForGame(commander) {
     const stored = this.frontierSettings.getCommander(commander.key);
     const activity = this.lastActivity.get(commander.key);
     if (stored.login?.platform !== 'epic' || activity?.kind !== 'refused' || activity.action !== 'query') return false;
-    const { last } = this.database.prepare('SELECT MAX(timestamp) AS last FROM journal_entries WHERE commander_id = ?').get(commander.id);
+    const last = this.database.prepare('SELECT last_seen FROM commanders WHERE id = ?').get(commander.id)?.last_seen;
     return !(last && Date.parse(last) > Date.parse(activity.at));
   }
 
