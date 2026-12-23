@@ -13,8 +13,15 @@ const CARRIER_ID = 3700000060;
 const OTHER_CARRIER_ID = 3700000061;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** A journal time, the given days and minutes before now (rounded to the second). */
-const daysAgo = (days, minutes = 0) => new Date(Math.floor((Date.now() - days * DAY_MS + minutes * 60_000) / 1000) * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+/**
+ * A journal time the given days ago, at 01:00 UTC plus the given minutes: from the start of the
+ * day, not from now, so copies a few hours apart stay on the same UTC day (thinning goes by day)
+ * whatever time the tests run.
+ */
+const daysAgo = (days, minutes = 0) => {
+  const startOfToday = Math.floor(Date.now() / DAY_MS) * DAY_MS;
+  return new Date(startOfToday - days * DAY_MS + (60 + minutes) * 60_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+};
 
 /** Saves a snapshot as carrier-snapshots.mjs would, and returns its id. */
 function insertSnapshot(database, { carrierId = CARRIER_ID, source = 'capi-carrier', takenAt, commodities = [], details = null }) {

@@ -248,6 +248,36 @@ test('journals named in different time zones are stored in time order, and store
   }
 });
 
+test('journal files: the active flags are only written when which files are active changes', async () => {
+  const fixture = await createFixture();
+  try {
+    const fileName = fixture.writeJournal([...sessionStart({ at: '2026-06-01T00:00:00Z' }), event('Music', { MusicTrack: 'A' }, '2026-06-01T00:00:01Z')]);
+    const now = new Date();
+    utimesSync(path.join(fixture.journalDirectory, fileName), now, now); // being written now
+    await fixture.build();
+    const writesSoFar = () => fixture.database.prepare('SELECT total_changes() AS n').get().n;
+
+    const before = writesSoFar();
+    assert.deepEqual(fixture.ingester.refreshActiveFiles().activeFileIds, [fileRow(fixture, fileName).id]);
+    assert.ok(writesSoFar() > before, 'the file became active');
+    assert.equal(fileRow(fixture, fileName).is_active, 1);
+
+    const unchanged = writesSoFar();
+    fixture.ingester.refreshActiveFiles();
+    fixture.ingester.refreshActiveFiles();
+    assert.equal(writesSoFar(), unchanged, 'the same active file: nothing written');
+
+    // It stops being written to: no longer active.
+    const longAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    utimesSync(path.join(fixture.journalDirectory, fileName), longAgo, longAgo);
+    await fixture.build();
+    fixture.ingester.refreshActiveFiles();
+    assert.equal(fileRow(fixture, fileName).is_active, 0);
+  } finally {
+    await fixture.close();
+  }
+});
+
 test('journal files: lines read again aren\'t counted again in the file\'s entry count', async () => {
   const fixture = await createFixture();
   try {
