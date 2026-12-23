@@ -556,10 +556,16 @@ export class JournalIngester {
     }
     activeFileIds.push(...[...newestFileByCommander.values()].map((file) => file.id));
 
-    runInTransaction(this.database, () => {
-      this.statements.clearActiveFlags.run();
-      for (const fileId of activeFileIds) this.statements.setActiveFlag.run(fileId);
-    });
+    // Written only when the set changed: this runs every 30 seconds and after every change read,
+    // and the active files are nearly always the same ones.
+    const flaggedIds = new Set(this.statements.selectActiveFileIds.all().map((row) => row.id));
+    const hasChanged = flaggedIds.size !== activeFileIds.length || activeFileIds.some((fileId) => !flaggedIds.has(fileId));
+    if (hasChanged) {
+      runInTransaction(this.database, () => {
+        this.statements.clearActiveFlags.run();
+        for (const fileId of activeFileIds) this.statements.setActiveFlag.run(fileId);
+      });
+    }
 
     // Pending files that stopped changing need re-checking so they can be flagged as corrupt.
     const staleFiles = this.statements
@@ -771,6 +777,7 @@ function prepareStatements(database) {
       WHERE is_closed = 0 AND is_legacy = 0 AND is_missing = 0 AND status IN ('ok', 'pending') AND modified_ms >= ?
     `),
     selectStalePendingFiles: database.prepare("SELECT directory, file_name FROM journal_files WHERE status = 'pending' AND is_missing = 0 AND directory != '' AND modified_ms < ?"),
+    selectActiveFileIds: database.prepare('SELECT id FROM journal_files WHERE is_active = 1'),
     clearActiveFlags: database.prepare('UPDATE journal_files SET is_active = 0 WHERE is_active = 1'),
     setActiveFlag: database.prepare('UPDATE journal_files SET is_active = 1 WHERE id = ?'),
     selectActiveFiles: database.prepare("SELECT directory, file_name FROM journal_files WHERE is_active = 1 AND directory != ''"),

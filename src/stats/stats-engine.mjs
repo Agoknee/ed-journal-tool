@@ -52,6 +52,8 @@ export class StatsEngine {
     this.eventHub = eventHub;
     this.entryChunkSize = entryChunkSize;
     this.processors = new Map();
+    /** Each module's entry query (its events never change), prepared once: updates come every few seconds while playing. */
+    this.entrySelects = new Map();
     this.runningUpdate = null;
     this.hasQueuedUpdate = false;
     /**
@@ -76,6 +78,7 @@ export class StatsEngine {
       deleteModuleRecord: database.prepare('DELETE FROM stat_modules WHERE name = ?'),
       deleteModuleState: database.prepare('DELETE FROM stat_state WHERE module_name = ?'),
       selectMaxEntryId: database.prepare('SELECT COALESCE(MAX(id), 0) AS maxEntryId FROM journal_entries'),
+      selectLegacyFileIds: database.prepare(SELECT_LEGACY_FILE_IDS_SQL),
       selectState: database.prepare('SELECT state_value FROM stat_state WHERE module_name = ? AND commander_id = ? AND state_key = ?'),
       upsertState: database.prepare(`
         INSERT INTO stat_state (module_name, commander_id, state_key, state_value) VALUES (?, ?, ?, ?)
@@ -189,6 +192,8 @@ export class StatsEngine {
     const isLargeUpdate = (statModule) => maxEntryId - lastEntryIds.get(statModule.name) > this.entryChunkSize;
     const largeUpdateCount = this.statModules.filter(isLargeUpdate).length;
     if (largeUpdateCount > 0) this.startBuildProgress(largeUpdateCount);
+    // Read once for every module: a file's legacy flag is set before any of its entries are stored.
+    let legacyFileIds = null;
 
     try {
       for (const statModule of this.statModules) {
@@ -203,7 +208,8 @@ export class StatsEngine {
         }
 
         const onChunk = isLarge ? (moduleFraction) => this.updateBuildProgress({ moduleFraction }) : undefined;
-        const processedEntryCount = await this.processModuleEntries(statModule, lastEntryId, maxEntryId, onChunk);
+        legacyFileIds ??= new Set(this.statements.selectLegacyFileIds.all().map((row) => row.id));
+        const processedEntryCount = await this.processModuleEntries(statModule, lastEntryId, maxEntryId, { legacyFileIds, onChunk });
         if (processedEntryCount > 0) changedModuleNames.push(statModule.name);
 
         const logMessage = `Stat module "${statModule.name}" processed ${processedEntryCount.toLocaleString()} entries in ${Date.now() - startTime}ms`;
@@ -248,21 +254,21 @@ export class StatsEngine {
   }
 
   /**
-   * @param {(moduleFraction: number) => void} [onChunk]  called after each chunk with how much of
-   *   this module's entries are done (0 to 1)
+   * @param {object} options
+   * @param {Set<number>} options.legacyFileIds  files from the Legacy galaxy, whose entries are skipped
+   * @param {(moduleFraction: number) => void} [options.onChunk]  called after each chunk with how
+   *   much of this module's entries are done (0 to 1)
    */
-  async processModuleEntries(statModule, lastEntryId, maxEntryId, onChunk) {
+  async processModuleEntries(statModule, lastEntryId, maxEntryId, { legacyFileIds, onChunk }) {
     const processEntry = this.processors.get(statModule.name);
-    const eventPlaceholders = statModule.events.map(() => '?').join(', ');
-    const selectEntries = this.database.prepare(`
-      SELECT id, journal_file_id AS journalFileId, commander_id AS commanderId, timestamp, event, data
-      FROM journal_entries
-      WHERE id > ? AND id <= ? AND event IN (${eventPlaceholders})
-      ORDER BY id
-    `);
-
-    const legacyFileIds = new Set(this.database.prepare(SELECT_LEGACY_FILE_IDS_SQL).all().map((row) => row.id));
+    const selectEntries = this.selectEntriesFor(statModule);
     const entryCodec = getEntryCodec(this.database);
+    // The state object only holds the module and commander, so one per commander does for the run.
+    const moduleStates = new Map();
+    const moduleStateFor = (commanderId) => {
+      if (!moduleStates.has(commanderId)) moduleStates.set(commanderId, this.createModuleState(statModule.name, commanderId));
+      return moduleStates.get(commanderId);
+    };
 
     let processedEntryCount = 0;
     for (let chunkStartId = lastEntryId; chunkStartId < maxEntryId; chunkStartId += this.entryChunkSize) {
@@ -274,7 +280,7 @@ export class StatsEngine {
         for (const journalEntry of journalEntries) {
           // Not parseJournalJson: see parseEntryForStats in journal-json.mjs.
           const entryData = parseEntryForStats(entryCodec.decode(journalEntry.data));
-          const moduleState = this.createModuleState(statModule.name, journalEntry.commanderId);
+          const moduleState = moduleStateFor(journalEntry.commanderId);
           try {
             processEntry({ ...journalEntry, data: entryData }, moduleState);
           } catch (error) {
@@ -290,6 +296,19 @@ export class StatsEngine {
     }
 
     return processedEntryCount;
+  }
+
+  selectEntriesFor(statModule) {
+    if (!this.entrySelects.has(statModule.name)) {
+      const eventPlaceholders = statModule.events.map(() => '?').join(', ');
+      this.entrySelects.set(statModule.name, this.database.prepare(`
+        SELECT id, journal_file_id AS journalFileId, commander_id AS commanderId, timestamp, event, data
+        FROM journal_entries
+        WHERE id > ? AND id <= ? AND event IN (${eventPlaceholders})
+        ORDER BY id
+      `));
+    }
+    return this.entrySelects.get(statModule.name);
   }
 
   /** Per-commander key/value state for modules that need to remember things between entries. */
