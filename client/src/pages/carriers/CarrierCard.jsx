@@ -2,7 +2,7 @@ import { useState } from 'react';
 import CopyableText from '../../components/CopyableText.jsx';
 import RouteIcon from '../../components/RouteIcon.jsx';
 import { Badge, KeyValueList, ProgressBar } from '../../components/ui.jsx';
-import { formatCredits, formatDateTime, formatFullCredits, formatNumber, formatRelativeTime, formatSystemName } from '../../format.js';
+import { formatCredits, formatDate, formatDateTime, formatFullCredits, formatNumber, formatRelativeTime, formatSystemName } from '../../format.js';
 import { buildSpanshCarrierRouterUrl, isCarrierHelperInstalled, isSpanshHelperInstalled } from '../../spansh.js';
 import SpanshRouteDialog from '../commanders/SpanshRouteDialog.jsx';
 import { CARRIER_TYPE_BADGE_TONES, formatDockingAccess, formatTaxService } from './carrier-display.jsx';
@@ -76,7 +76,7 @@ export function CarrierCard({ carrier, onShowCargo }) {
             label: 'Upkeep',
             value: carrier.weekly_upkeep === null || carrier.weekly_upkeep === undefined ? null : (
               <FromFrontier at={carrier.details_from?.upkeep}>
-                <span title="Per week: the carrier's core cost plus its installed services. Doesn't include the cost of jumps.">{formatFullCredits(carrier.weekly_upkeep)} / week</span>
+                <span title={upkeepTitle(carrier, finance)}>{formatFullCredits(carrier.weekly_upkeep)} / week</span>
               </FromFrontier>
             ),
           },
@@ -192,10 +192,21 @@ function PauseIcon() {
   );
 }
 
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
 /**
- * A card value Frontier's API gave, newer than the journal's (the carriers module's
- * applyFrontierDetails): marked, with when on hover. Otherwise just the value.
+ * The Upkeep tooltip: what it covers, and how long the balance lasts at that upkeep, counted from
+ * when the balance was last reported. Jumps cost extra, so with any it runs out sooner.
  */
+function upkeepTitle(carrier, finance) {
+  const description = 'Per week: the carrier\'s core cost plus its installed services. Doesn\'t include the cost of jumps.';
+  const balance = finance.carrierBalance;
+  const balanceAt = Date.parse(carrier.stats_updated_at);
+  if (!(carrier.weekly_upkeep > 0) || !Number.isFinite(balance) || !Number.isFinite(balanceAt)) return description;
+  const fundedUntil = new Date(balanceAt + Math.max(0, balance) / carrier.weekly_upkeep * WEEK_MS);
+  return `${description}\nFunded Until ${formatDate(fundedUntil.toISOString())}`;
+}
+
 /**
  * The carrier's jumps in Carrier History, with the past week's in the tooltip: Frontier's count
  * and their cost when its copy is newer, otherwise the journal's for the past 7 days.
@@ -207,6 +218,10 @@ function JumpCount({ jumps }) {
   return <span title={`Jumps in Carrier History. ${week}`}>{formatNumber(jumps.total)}</span>;
 }
 
+/**
+ * A card value Frontier's API gave, newer than the journal's (the carriers module's
+ * applyFrontierDetails): marked, with when on hover. Otherwise just the value.
+ */
 function FromFrontier({ at, children }) {
   if (!at) return children;
   return (
