@@ -479,6 +479,7 @@ export default defineStatModule({
         .map(({ looked_up_body_name: lookedUpBodyName, ...carrierRow }) => applyFrontierDetails(carrierRow, frontierDetails.get(carrierRow.carrier_id), lookedUpBodyName))
         .map(({ looked_up_body_name: lookedUpBodyName, ...carrierRow }) => ({
           ...carrierRow,
+          weekly_upkeep: estimateWeeklyUpkeep(carrierRow.carrier_type, carrierRow.crew_services),
           body: carrierRow.body ?? lookedUpBodyName ?? null,
           pending_jump: withBodyName(carrierRow.pending_jump),
           trade_orders: addOrdersOnlyFrontierKnows(
@@ -848,6 +849,43 @@ export function buildCarrierHold(snapshot, readMovesSince) {
     totalTonnes: rows.reduce((sum, row) => sum + row.tonnes, 0),
     commodities: rows,
   };
+}
+
+// What a carrier costs each week, from Frontier's published figures: its core, plus each crew service
+// installed, at a lower rate while suspended. The journal never says the upkeep itself, so it's added
+// up from CarrierStats' Crew list (Activated: installed; Enabled: not suspended), as EDCM does.
+// Commodities, Captain, and CarrierFuel come with every carrier and cost nothing extra. The week's
+// jumps also add to the upkeep, but how much isn't known for sure, so they're left out.
+const CORE_UPKEEP = { FleetCarrier: 5_000_000, SquadronCarrier: 10_000_000 };
+const SERVICE_UPKEEP = {
+  Refuel: { active: 1_500_000, suspended: 750_000 },
+  Repair: { active: 1_500_000, suspended: 750_000 },
+  Rearm: { active: 1_500_000, suspended: 750_000 },
+  Shipyard: { active: 6_500_000, suspended: 1_800_000 },
+  Outfitting: { active: 5_000_000, suspended: 1_500_000 },
+  Exploration: { active: 1_850_000, suspended: 700_000 },
+  VistaGenomics: { active: 1_500_000, suspended: 700_000 },
+  PioneerSupplies: { active: 5_000_000, suspended: 1_500_000 },
+  Bartender: { active: 1_750_000, suspended: 1_250_000 },
+  VoucherRedemption: { active: 1_850_000, suspended: 850_000 },
+  BlackMarket: { active: 2_000_000, suspended: 1_250_000 },
+};
+
+/**
+ * The carrier's weekly upkeep in credits, or null when it can't be told: no CarrierStats yet (only
+ * the owner's, or a squadron carrier's managers', give the crew list), or a carrier type not known.
+ * @param {string | null} carrierType
+ * @param {Record<string, { activated: boolean, enabled: boolean }>} crewServices
+ */
+export function estimateWeeklyUpkeep(carrierType, crewServices) {
+  const core = CORE_UPKEEP[carrierType];
+  if (core === undefined || !crewServices || Object.keys(crewServices).length === 0) return null;
+  let upkeep = core;
+  for (const [role, crewService] of Object.entries(crewServices)) {
+    const cost = SERVICE_UPKEEP[role];
+    if (cost && crewService.activated) upkeep += crewService.enabled ? cost.active : cost.suspended;
+  }
+  return upkeep;
 }
 
 function joinNotes(existingNote, addedNote) {

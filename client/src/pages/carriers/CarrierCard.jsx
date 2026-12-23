@@ -65,7 +65,12 @@ export function CarrierCard({ carrier, onShowCargo }) {
 
         <KeyValueList items={[
           { label: 'Balance', value: formatFullCredits(finance.carrierBalance) },
-          { label: 'Available', value: formatFullCredits(finance.availableBalance) },
+          {
+            label: 'Upkeep',
+            value: carrier.weekly_upkeep === null || carrier.weekly_upkeep === undefined ? null : (
+              <span title="Per week: the carrier's core cost plus its installed services. Doesn't include the cost of jumps.">{formatFullCredits(carrier.weekly_upkeep)} / week</span>
+            ),
+          },
           { label: 'Reserve', value: finance.reserveBalance === undefined ? null : `${formatFullCredits(finance.reserveBalance)} (${finance.reservePercent ?? 0}%)` },
           // Only the services that charge: 0% is the usual case, and listing it only lengthens the card.
           taxedServices.length > 0 && { label: 'Tax Rates', value: taxedServices.map(([service, rate]) => `${formatTaxService(service)} ${rate}%`).join(', ') },
