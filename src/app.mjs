@@ -502,7 +502,7 @@ function createChatRecording({ database, settings, statsEngine, eventHub }) {
  * journals are scanned again. Refused while the app is busy (starting, scanning, building stats,
  * compressing, or already resetting).
  */
-function createDatabaseReset({ database, databasePath, statsEngine, journalMonitor, statusMonitor, eventHub, compression, reporter, chatRecording, carrierPolling, snapshotRetention }) {
+export function createDatabaseReset({ database, databasePath, statsEngine, journalMonitor, statusMonitor, eventHub, compression, reporter, chatRecording, carrierPolling, snapshotRetention }) {
   let hasStarted = false;
   let isResetting = false;
   let isShrinking = false;
@@ -565,18 +565,7 @@ function createDatabaseReset({ database, databasePath, statsEngine, journalMonit
           logger.info(`Kept a copy of the database: "${copy.path}".`);
         } catch (error) {
           logger.warn(`Couldn't keep a copy of the database, so it wasn't reset: ${error.message}`);
-          // Carries on as before (nothing was deleted), catching up on journal changes made while paused.
-          journalMonitor.resumeAfterReset();
-          journalMonitor.scanJournalDirectory()
-            .catch((scanError) => logger.error('Reading the journals after the cancelled reset failed:', scanError))
-            .finally(() => {
-              journalMonitor.start();
-              statusMonitor.start();
-              reporter?.start();
-              carrierPolling?.start();
-              snapshotRetention?.start();
-            });
-          throw error;
+          throw Object.assign(error, { isLogged: true });
         }
       }
       logger.warn('Deleting everything in the database...');
@@ -590,34 +579,55 @@ function createDatabaseReset({ database, databasePath, statsEngine, journalMonit
       eventHub.publish('journals', { reason: 'database-reset' });
       eventHub.publish('stats', { modules: statsEngine.statModules.map((statModule) => statModule.name) });
     } catch (error) {
-      isResetting = false;
+      if (!error.isLogged) logger.error('Resetting the database failed:', error);
+      // Whatever it stopped at, carries on: if nothing was deleted (no copy could be kept, or it
+      // failed before emptying the tables), this catches up on journal changes made while paused;
+      // if the tables were emptied, it reads the journals into them again. Only ever once: the
+      // reset isn't tried again, and everything is started even if reading the journals fails.
+      readJournalsAgainThenStart({ failureMessage: 'Reading the journals after the failed reset failed:' });
       throw error;
     }
 
     // Reading everything again takes minutes; the dashboard shows the scan and the rest.
-    (async () => {
-      try {
-        journalMonitor.resumeAfterReset();
-        await journalMonitor.scanJournalDirectory();
+    readJournalsAgainThenStart({
+      failureMessage: 'Reading the journals again after the reset failed:',
+      afterScan: async () => {
         try {
           await compactJournalEntries(database, { onProgress: compression.onProgress });
         } finally {
           compression.finish();
         }
         chatRecording.startRemoval();
-      } catch (error) {
-        logger.error('Reading the journals again after the reset failed:', error);
-      } finally {
-        journalMonitor.start();
-        statusMonitor.start();
-        reporter?.start();
-        carrierPolling?.start();
-        snapshotRetention?.start();
-        isResetting = false;
-        eventHub.publish('journals', { reason: 'database-reset-done' });
-      }
-    })();
+      },
+    });
     return { copy };
+  }
+
+  /**
+   * After a reset, done or failed: reads the journals (so a second reset is refused meanwhile, as
+   * a scan is under way), then starts what the reset stopped. Each is started on its own, so one
+   * that throws doesn't keep the rest stopped.
+   * @returns {Promise<void>} Settles once everything's started (never rejects).
+   */
+  async function readJournalsAgainThenStart({ failureMessage, afterScan = async () => {} }) {
+    try {
+      journalMonitor.resumeAfterReset();
+      await journalMonitor.scanJournalDirectory();
+      await afterScan();
+    } catch (error) {
+      logger.error(failureMessage, error);
+    } finally {
+      const stopped = { 'journal watcher': journalMonitor, 'Status.json watcher': statusMonitor, reporter, 'carrier polling': carrierPolling, 'carrier snapshot thinning': snapshotRetention };
+      for (const [name, service] of Object.entries(stopped)) {
+        try {
+          service?.start();
+        } catch (error) {
+          logger.error(`Starting the ${name} again after the reset failed:`, error);
+        }
+      }
+      isResetting = false;
+      eventHub.publish('journals', { reason: 'database-reset-done' });
+    }
   }
 
   return { busyReason, reset, shrink, markStarted: () => { hasStarted = true; } };
