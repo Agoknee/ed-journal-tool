@@ -1,5 +1,6 @@
 import { getEntryCodec } from '../database/entry-compression.mjs';
 import { readLatestFrontierCopyTimes, recordFrontierSnapshot, recordFrontierSquadron } from '../journals/carrier-snapshots.mjs';
+import { toJournalTimestamp } from '../journals/journal-timestamp.mjs';
 import { logger } from '../logger.mjs';
 import { FrontierError } from './frontier-auth.mjs';
 
@@ -214,7 +215,7 @@ export class FrontierCarrierPolling {
     const freshFrom = (copyTime) => {
       const at = copyTime ? Date.parse(copyTime) + FLEET_CARRIER_COPY_MS + COPY_MARGIN_MS : -Infinity;
       // In the journal's form, as takenAt is.
-      return at > this.now() ? new Date(at).toISOString().replace(/\.\d{3}Z$/, 'Z') : null;
+      return at > this.now() ? toJournalTimestamp(at) : null;
     };
     const copyBefore = readLatestFrontierCopyTimes(this.database).get(carrierId) ?? null;
     if (freshFrom(copyBefore)) return { isRefreshed: false, takenAt: copyBefore, freshFrom: freshFrom(copyBefore) };

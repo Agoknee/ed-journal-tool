@@ -3,8 +3,8 @@ import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { FrontierCarrierPolling } from '../src/frontier/carrier-polling.mjs';
-import { decodeMemberName, fleetCarrierCopyTime, fleetCarrierRows, frontierSquadronDetails, recordFrontierSnapshot } from '../src/journals/carrier-snapshots.mjs';
-import { addOrdersOnlyFrontierKnows, applyFrontierDetails } from '../src/stats/modules/carriers.mjs';
+import { decodeMemberName, fleetCarrierCopyTime, fleetCarrierRows, frontierCarrierDetails, frontierSquadronDetails, recordFrontierSnapshot } from '../src/journals/carrier-snapshots.mjs';
+import { addOrdersOnlyFrontierKnows, applyFrontierDetails, chooseJumps } from '../src/stats/modules/carriers.mjs';
 import { createFixture, event, sessionStart } from './helpers/journal-fixture.mjs';
 
 // Carrier orders and holds from Frontier's API (carrier-snapshots.mjs, carrier-polling.mjs). The
@@ -86,14 +86,19 @@ test('frontier carrier: the hold is the newest copy plus the commanders\' own mo
     transfer('silver', 5, 'tocarrier', T(2, 30)),
     transfer('alexandrite', 100, 'toship', T(2, 31)),
     event('MarketSell', { MarketID: CARRIER_ID, Type: 'gold', Count: 7, SellPrice: 50000, TotalSale: 350000 }, T(2, 32)),
+    // Every tonne of it taken off: gone from the hold.
+    transfer('painite', 20, 'toship', T(2, 33)),
   ], async (getCarrier, fixture) => {
     assert.equal((await getCarrier()).hold, null, 'no hold without Frontier\'s API');
-    recordFrontierSnapshot(fixture.database, '/fleetcarrier', fleetCarrierAnswer(T(2), { cargo: [stack('Silver', 51), stack('Alexandrite', 868)] }), Date.parse(T(2, 20)));
+    recordFrontierSnapshot(fixture.database, '/fleetcarrier', fleetCarrierAnswer(T(2), { cargo: [stack('Silver', 51), stack('Alexandrite', 868), stack('Painite', 20)] }), Date.parse(T(2, 20)));
     const { hold } = await getCarrier();
     assert.equal(hold.takenAt, T(2), 'when the copy was made, not when it was asked');
-    assert.equal(hold.movesSince, 3);
+    assert.equal(hold.movesSince, 4);
     assert.deepEqual(hold.commodities.map((row) => [row.commodity, row.tonnes]), [['alexandrite', 768], ['silver', 56], ['gold', 7]]);
     assert.equal(hold.totalTonnes, 831);
+
+    // The moves are the hauling module's: a change there refreshes the Carriers page too.
+    assert.ok(fixture.statsEngine.withDependentModules(['hauling']).includes('carriers'));
 
     // The same copy again (Frontier serves it for an hour) isn't saved twice.
     assert.equal(recordFrontierSnapshot(fixture.database, '/fleetcarrier', fleetCarrierAnswer(T(2), { cargo: [stack('Silver', 51)] }), Date.parse(T(2, 50))), null);
@@ -406,18 +411,32 @@ test('frontier carrier: Frontier\'s carrier details replace the journal\'s only 
     details: {
       starSystem: 'New System', arrivedAt: T(2, 30), fuel: 900, state: 'normalOperation', dockingAccess: 'all', notoriousAccess: true,
       balance: 2000, reserve: 100, available: 1800, space: { crew: 10, cargo: 50, cargoSpaceReserved: 0, shipPacks: 0, modulePacks: 0, freeSpace: 40 },
+      upkeep: 7_991_062, jumps: 0, jumpsCost: 0,
     },
   };
   const shown = applyFrontierDetails(journalCarrier, frontier);
+  assert.equal(shown.weekly_upkeep, 7_991_062, 'Frontier\'s own upkeep, in place of the estimate');
   assert.deepEqual([shown.star_system, shown.body, shown.location_updated_at], ['New System', null, T(2, 30)], 'it jumped while no one played');
   assert.deepEqual([shown.fuel_level, shown.docking_access, shown.allow_notorious, shown.space_usage.Cargo, shown.space_usage.TotalCapacity], [900, 'all', 1, 50, 100]);
   assert.deepEqual(shown.finance, { carrierBalance: 2000, reserveBalance: 100, availableBalance: 1800, reservePercent: 5, taxRates: { refuel: 5 } });
-  assert.deepEqual(shown.details_from, { stats: T(3), location: T(3) });
+  assert.deepEqual(shown.details_from, { stats: T(3), location: T(3), upkeep: T(3) });
 
   // The journal's newer: it stays.
   const older = applyFrontierDetails({ ...journalCarrier, stats_updated_at: T(4), location_updated_at: T(4) }, frontier);
-  assert.deepEqual([older.star_system, older.fuel_level, older.finance.carrierBalance], ['Old System', 500, 10]);
-  assert.deepEqual(older.details_from, { stats: null, location: null });
+  assert.deepEqual([older.star_system, older.fuel_level, older.finance.carrierBalance, older.weekly_upkeep], ['Old System', 500, 10, undefined]);
+  assert.deepEqual(older.details_from, { stats: null, location: null, upkeep: null });
+});
+
+test('frontier carrier: the week\'s jumps are Frontier\'s when its copy is as new as the journal\'s last jump', () => {
+  const frontier = { takenAt: T(5), details: { jumps: 3, jumpsCost: 300_000 } };
+  const rate = { perWeek: 2.5, costPerJump: 100_000, costFrom: T(5) };
+  assert.deepEqual(chooseJumps({ total: 40, count: 2, perWeek: 2.5, lastDepartureAt: T(4) }, frontier), { total: 40, week: 3, weekCost: 300_000, weekFrom: T(5), ...rate });
+  assert.deepEqual(chooseJumps({ total: 40, count: 4, perWeek: 2.5, lastDepartureAt: T(6) }, frontier), { total: 40, week: 4, weekCost: null, weekFrom: null, ...rate }, 'a jump since the copy; its cost per jump still counts');
+  // Frontier's cost per jump replaces the estimate; with no jumps in its week, there's none to take.
+  assert.equal(chooseJumps({ total: 1, count: 1, perWeek: 1, lastDepartureAt: T(4) }, { takenAt: T(5), details: { jumps: 2, jumpsCost: 250_000 } }).costPerJump, 125_000);
+  assert.deepEqual(chooseJumps(undefined, { takenAt: T(5), details: { jumps: 0, jumpsCost: 0 } }), { total: 0, week: 0, weekCost: 0, weekFrom: T(5), perWeek: 0, costPerJump: 100_000, costFrom: null });
+  assert.deepEqual(chooseJumps(undefined, undefined), { total: 0, week: 0, weekCost: null, weekFrom: null, perWeek: 0, costPerJump: 100_000, costFrom: null });
+  assert.deepEqual(frontierCarrierDetails({ finance: { maintenance: '7991062', numJumps: 0, jumpsCost: 0 } }).upkeep, 7_991_062);
 });
 
 test('frontier carrier: orders only Frontier lists are shown, unless the journal or a newer market says otherwise', () => {

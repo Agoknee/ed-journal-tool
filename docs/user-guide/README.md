@@ -286,14 +286,14 @@ Below the overview, each commander has a card. Commanders playing right now come
 
 - the commander's name, Frontier ID (FID), and when they were last seen (click the name or FID to copy it)
 - an **Online** badge while they're playing (or, with [reporting](#reporting) turned on, the **Reporting** button instead, whose tooltip says they're online)
-- **Location:** the system they're in, and either the station they're **Docked at** (with its type) or the body they're **Near**. A fleet carrier shows its name and callsign, such as *N.A.C. Slurm Factory (1R9-9JP)*, once EDJT has learned its name from the carrier's own stats or from its signal in a system. Until then, it shows only the callsign.
+- **Location:** the system they're in, and either the station they're **Docked At** (with its type) or the body they're **Near**. A fleet carrier shows its name and callsign, such as *N.A.C. Slurm Factory (1R9-9JP)*, once EDJT has learned its name from the carrier's own stats or from its signal in a system. Until then, it shows only the callsign.
 - **Ship:** the ship they're flying. Click it to jump to that ship's loadout in [Fleet](#fleet).
 - **Credits:** their balance. Click it to jump to their [Credits](#credits).
 - **Merc Coin,** once they have some or have ever earned some: how much they have, from the game's own statistics. The game only writes those when you log in, so it's as of the last login; hover over it to see when, and how much they've earned and spent in all (on Merc gear and on engineering). Accounts without Odyssey don't have Merc Coin.
 - **Fleet:** how many ships they own, and what the ships are worth
-- **Game mode,** while they're online: Open, Solo, or Private Group (with the group's name)
+- **Game Mode,** while they're online: Open, Solo, or Private Group (hover over it to see the group's name)
 - **Squadron:** their squadron and their rank in it
-- **Time played,** from the game's own statistics
+- **Time Played,** from the game's own statistics
 - their ranks, with insignia: Combat, Trade, and Exploration; Exobiology and Mercenary; and Federal Navy and Imperial Navy. Hover over a rank to see when it was reached.
 
 The two orange route buttons in a card's header plan a route for the commander's current ship (see [Route Planning](#route-planning)).
@@ -534,13 +534,14 @@ Each carrier has a card showing:
 - **Location**, and how long it's been there. After a jump that EDJT hasn't seen it arrive from, the location reads **(Jumped, Unconfirmed)**. With the [Frontier API](#frontier-api) on, a jump made while none of your commanders were playing shows once Frontier says where the carrier is.
 - **Pending Jump:** where it's headed, and when it departs
 - **Docking:** who can dock (**All**, **None**, **Friends**, **Squadron**, or **Squadron & Friends**), and whether notorious commanders are allowed
-- **Jump Range:** the current and maximum range
-- **Stats Updated:** when the game last reported the carrier's details. When Frontier's copy of the carrier is newer (see [Trade Orders & Cargo](#trade-orders--cargo)), its docking, fuel, space, and balances are shown instead, marked **· Frontier** here and by **Location Since** when the location came from it too.
-- **Balance**, the **Available** balance, and the **Reserve** (with its percentage)
+- **Jumps:** how many jumps it's made, as listed in [Carrier History](#carrier-history). Hover over it for the past week's: Frontier's count and what they cost when its copy of the carrier is newer, otherwise the jumps in the journals over the past 7 days. A jump that only another squadron member plotted isn't in your journals.
+- **Stats updated** (under its name): when the game last reported the carrier's details. When Frontier's copy of the carrier is newer (see [Trade Orders & Cargo](#trade-orders--cargo)), its docking, fuel, space, and balances are shown instead, marked **· Frontier** here and by **Location Since** when the location came from it too.
+- **Balance** and the **Reserve** (with its percentage)
+- **Upkeep:** what the carrier costs each week, its core cost plus each installed service (less while one's suspended). It doesn't include what the carrier's jumps cost that week. The game doesn't write the upkeep in its journals, so EDJT adds it up from Frontier's published costs and the services the game last reported. When Frontier's copy of the carrier is newer, Frontier's own figure is shown, marked **· Frontier**. Hover over it for **Funded Until**: when the balance runs out, counted from when the balance was last reported. Each week costs the upkeep plus the carrier's usual jumps: how often it's jumped over the last 8 weeks of [Carrier History](#carrier-history), at an estimated 100,000 cr a jump, or at Frontier's own cost per jump once its copy of the carrier shows jumps.
 - **Tax Rates** for each service that charges one (none shown when they're all 0%)
 - when it was **Purchased** and for how much, or when EDJT **First Seen** it when the purchase isn't in your journals
 - **Decommissioning** (with when it will happen) or **Decommissioned** badges
-- **Fuel:** a bar showing the tritium in its depot, out of 1,000 tonnes
+- **Fuel:** a bar showing the tritium in its depot, out of 1,000 tonnes. Hover over the figure for the carrier's jump range, which drops below 500 ly only when it's nearly out of fuel.
 - **Space:** a bar showing how much of its capacity is used, with its free space and its cargo
 - its installed services (such as Refuel, Repair, Shipyard, Outfitting, and Bartender). A service that's suspended has a pause symbol.
 - how many **Trade Orders** it has (and how many are done), and with the [Frontier API](#frontier-api) on, how much **Cargo** is aboard. Click that line to see them in [Trade Orders & Cargo](#trade-orders--cargo), below the cards.
@@ -1370,13 +1371,13 @@ Frontier ends a login after 25 days, or when you log in with EDJT somewhere else
 
 EDJT keeps only your Frontier account number and the kind of account, never your name or email address. The login itself is stored encrypted, like the reporting services' API keys.
 
-Logging in, logging out, and turning polling on only work on the computer running EDJT, or over HTTPS. Turning polling off and the API Explorer work from any device.
+Logging in, logging out, and turning polling on or off only work on the computer running EDJT, or over HTTPS. The API Explorer works from any device.
 
 **API Explorer** (click it to expand it) sends a request to Frontier API and shows exactly what comes back, headers included:
 
 - Pick a commander and an endpoint: `/profile`, `/market`, `/shipyard`, `/fleetcarrier`, `/squadron`, `/communitygoals`, `/journal`, or `/decode`. For `/journal`, pick a **Day**, or leave it empty for today. `/decode` shows what Frontier's login server says about the login, showing values only for fields known to be safe. Everything else, such as your name, email address, and your Steam or Epic login, says *removed by EDJT*.
 - Each endpoint can be asked once a minute for each commander, as Frontier asks. The button counts down until it can be asked again.
-- The responses (the last 30 for each commander) are listed below, until EDJT restarts. Click one to show it. The copy button (two squares) at the top right of the response copies what came back.
+- The responses (the last 30 for each commander) are listed below, until EDJT restarts. Click one to show it. Bodies are kept for the newest responses, up to 20 MB in all; an older one still shows its status and headers, and says its body is no longer kept. The copy button (two squares) at the top right of the response copies what came back.
 
 ### AFK Monitor
 
@@ -1432,7 +1433,7 @@ For the curious: run your own SQL queries on everything EDJT has stored, journal
 - **Show Schema** lists every table and view, and their columns. Click a table to expand it.
 - **Run Query** (or Ctrl+Enter) runs the query, and shows how many rows came back and how long it took.
 
-Journal entries are stored as JSON in the `data` column of `journal_entries`. Read a field with `json_extract(data, '$.FieldName')`. Queries run on a read-only connection, so they can't change anything. Results are limited to 1,000 rows, and the results table has the same sorting and [table settings](#tables) as the others.
+Journal entries are stored as JSON in the `data` column of `journal_entries`. Read a field with `json_extract(data, '$.FieldName')`. Queries run on a read-only connection, so they can't change anything. A query still running after 60 seconds is stopped, and one runs at a time. While you're using the tool, a second EDJT process runs the queries, so a slow one doesn't hold up the rest of EDJT; it closes after 5 minutes without a query. Results are limited to 1,000 rows, and the results table has the same sorting and [table settings](#tables) as the others.
 
 ![SQL query](images/settings-sql.png)
 
@@ -1520,7 +1521,7 @@ EDJT serves the dashboard over plain HTTP, so the password and everything else t
 
 - set, change, or remove the password
 - turn reporting services on or off, or enter API keys
-- log in to or out of the [Frontier API](#frontier-api), or turn its polling on
+- log in to or out of the [Frontier API](#frontier-api), or turn its polling on or off
 - set up AFK Monitor
 - reset the database
 

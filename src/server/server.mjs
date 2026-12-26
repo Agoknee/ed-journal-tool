@@ -21,6 +21,7 @@ import { createSqlRoutes } from './routes/sql-routes.mjs';
  * @param {object} options
  * @param {import('node:sqlite').DatabaseSync} options.database
  * @param {string} options.databasePath
+ * @param {string} options.entryScript  the app's entry script, which the SQL tool's query process runs (sql-query.mjs)
  * @param {import('../stats/stats-engine.mjs').StatsEngine} options.statsEngine
  * @param {import('../journals/journal-monitor.mjs').JournalMonitor} options.journalMonitor
  * @param {import('../github/update-check.mjs').UpdateMonitor} [options.updateMonitor]  the check for a newer release
@@ -39,7 +40,7 @@ import { createSqlRoutes } from './routes/sql-routes.mjs';
  * @param {import('../frontier/frontier-api.mjs').FrontierApi} [options.frontierApi]  Frontier's API
  * @param {import('../frontier/carrier-polling.mjs').FrontierCarrierPolling} [options.carrierPolling]  carrier copies from it (Refresh)
  */
-export function createServer({ database, databasePath, statsEngine, journalMonitor, clockMonitor, updateMonitor, reporter, statusMonitor, eventHub, journalDirectories, journalSearch, compression, chatRecording, inaraAssetDirectory, settings, databaseReset, trustedProxies, afkMonitorLauncher, frontierApi, carrierPolling }) {
+export function createServer({ database, databasePath, entryScript, statsEngine, journalMonitor, clockMonitor, updateMonitor, reporter, statusMonitor, eventHub, journalDirectories, journalSearch, compression, chatRecording, inaraAssetDirectory, settings, databaseReset, trustedProxies, afkMonitorLauncher, frontierApi, carrierPolling }) {
   const app = express();
   app.disable('x-powered-by');
   // Only from these does request.secure follow X-Forwarded-Proto (HTTPS at the proxy), and
@@ -110,7 +111,7 @@ export function createServer({ database, databasePath, statsEngine, journalMonit
   });
 
   apiRouter.use('/', createJournalRoutes(database, { journalDirectories }));
-  apiRouter.use('/sql', createSqlRoutes(databasePath, database));
+  apiRouter.use('/sql', createSqlRoutes({ databasePath, database, entryScript }));
   apiRouter.use('/events', createEventRoutes(eventHub));
   apiRouter.use('/', createNoteRoutes(database, eventHub));
   apiRouter.use('/bgs-adjustments', createBgsAdjustmentRoutes(database, eventHub));
@@ -127,6 +128,9 @@ export function createServer({ database, databasePath, statsEngine, journalMonit
   // POST /api/stats/rebuild { module?: "travel" } -> clear and rebuild stats from stored entries
   apiRouter.post('/stats/rebuild', async (request, response) => {
     const moduleName = request.body?.module || undefined;
+    if (moduleName !== undefined && !statsEngine.statModules.some((statModule) => statModule.name === moduleName)) {
+      return response.status(404).json({ error: `Unknown stat module "${moduleName}".` });
+    }
     logger.info(`Rebuilding ${moduleName ? `"${moduleName}"` : 'all'} stats (requested via API)...`);
     await statsEngine.rebuild(moduleName);
     response.json({ rebuilt: moduleName ?? 'all', modules: statsEngine.getModuleSummaries() });
@@ -142,8 +146,10 @@ export function createServer({ database, databasePath, statsEngine, journalMonit
 
   // Express 5 forwards rejected promises here.
   apiRouter.use((error, request, response, _next) => {
-    logger.error(`API error on ${request.method} ${request.originalUrl}:`, error);
-    response.status(error.status ?? 500).json({ error: error.message });
+    const status = error.status ?? error.statusCode ?? 500;
+    // A request that was refused (a bad ?commander=, say) isn't an error in EDJT.
+    if (status >= 500) logger.error(`API error on ${request.method} ${request.originalUrl}:`, error);
+    response.status(status).json({ error: error.message });
   });
 
   app.use('/api', apiRouter);

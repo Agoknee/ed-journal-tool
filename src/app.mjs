@@ -35,6 +35,8 @@ import { logger } from './logger.mjs';
 import { describeOlderCopy, findRunningCopy, isOlderCopy } from './running-copy.mjs';
 import { createServer, serveBuiltClient } from './server/server.mjs';
 import { serveClientWithVite } from './server/vite-dev-client.mjs';
+import { CarrierNoteKeeper } from './stats/carrier-notes.mjs';
+import { CarrierSnapshotRetention } from './stats/carrier-snapshot-retention.mjs';
 import { statModules } from './stats/index.mjs';
 import { StatsEngine } from './stats/stats-engine.mjs';
 import { isBackgroundChild, launchInBackground, backgroundLogPath, openInBrowser, reportBackgroundReady } from './windows/background.mjs';
@@ -192,6 +194,10 @@ export async function startApp() {
   });
   // Carrier orders and holds from Frontier's API, for commanders who have it on (frontier/carrier-polling.mjs).
   const carrierPolling = new FrontierCarrierPolling({ database, frontierApi, eventHub });
+  // Thins Frontier's older carrier copies every hour (stats/carrier-snapshot-retention.mjs).
+  const snapshotRetention = new CarrierSnapshotRetention({ database, statsEngine });
+  // Left running through a database reset: it only moves notes once the stats are caught up.
+  const carrierNoteKeeper = new CarrierNoteKeeper({ database, statsEngine, eventHub });
   // Starting ED AFK Monitor from the combat panel. The development server has it write its Discord
   // messages to its console (-t) rather than send them, as with reporting.
   const afkMonitorLauncher = new AfkMonitorLauncher({ settings, database, eventHub, isTestMode: options.mockReporting });
@@ -201,11 +207,13 @@ export async function startApp() {
     eventHub,
     isBusy: () => journalMonitor.isPaused || journalMonitor.scanProgress.isScanning || statsEngine.buildProgress.isBuilding,
   });
-  const databaseReset = createDatabaseReset({ database, databasePath, statsEngine, journalMonitor, statusMonitor, eventHub, compression, reporter, chatRecording, carrierPolling });
+  const databaseReset = createDatabaseReset({ database, databasePath, statsEngine, journalMonitor, statusMonitor, eventHub, compression, reporter, chatRecording, carrierPolling, snapshotRetention });
 
   const app = createServer({
     database,
     databasePath,
+    // As the background launch does: in the packaged executable, the entry script inside it.
+    entryScript: process.argv[1],
     statsEngine,
     journalMonitor,
     clockMonitor,
@@ -253,6 +261,8 @@ export async function startApp() {
     await chatRecording.stop();
     await reporter.stop();
     await carrierPolling.stop();
+    snapshotRetention.stop();
+    carrierNoteKeeper.stop();
     afkMonitorAutoStop.stop();
     await afkMonitorLauncher.stopHidden();
     await mockReportingServers?.close();
@@ -328,6 +338,10 @@ export async function startApp() {
   reporter.start();
   // After it as well: dockings read in the startup scan are from before EDJT started.
   carrierPolling.start();
+  // After it too: the hauling projects it keeps snapshots for need the stats built.
+  snapshotRetention.start();
+  // After it too: who owns which carrier needs the stats built.
+  carrierNoteKeeper.start();
   // After it too, so whether each journal's combat panel shows is up to date.
   afkMonitorAutoStop.start();
   databaseReset.markStarted();
@@ -496,7 +510,7 @@ function createChatRecording({ database, settings, statsEngine, eventHub }) {
  * journals are scanned again. Refused while the app is busy (starting, scanning, building stats,
  * compressing, or already resetting).
  */
-function createDatabaseReset({ database, databasePath, statsEngine, journalMonitor, statusMonitor, eventHub, compression, reporter, chatRecording, carrierPolling }) {
+export function createDatabaseReset({ database, databasePath, statsEngine, journalMonitor, statusMonitor, eventHub, compression, reporter, chatRecording, carrierPolling, snapshotRetention }) {
   let hasStarted = false;
   let isResetting = false;
   let isShrinking = false;
@@ -552,23 +566,14 @@ function createDatabaseReset({ database, databasePath, statsEngine, journalMonit
       // so it starts from the newest entry and nothing read again is sent.
       await reporter?.stop();
       await carrierPolling?.stop();
+      snapshotRetention?.stop();
       if (keepCopy) {
         try {
           copy = keepResetCopy(database, databasePath);
           logger.info(`Kept a copy of the database: "${copy.path}".`);
         } catch (error) {
           logger.warn(`Couldn't keep a copy of the database, so it wasn't reset: ${error.message}`);
-          // Carries on as before (nothing was deleted), catching up on journal changes made while paused.
-          journalMonitor.resumeAfterReset();
-          journalMonitor.scanJournalDirectory()
-            .catch((scanError) => logger.error('Reading the journals after the cancelled reset failed:', scanError))
-            .finally(() => {
-              journalMonitor.start();
-              statusMonitor.start();
-              reporter?.start();
-              carrierPolling?.start();
-            });
-          throw error;
+          throw Object.assign(error, { isLogged: true });
         }
       }
       logger.warn('Deleting everything in the database...');
@@ -582,33 +587,55 @@ function createDatabaseReset({ database, databasePath, statsEngine, journalMonit
       eventHub.publish('journals', { reason: 'database-reset' });
       eventHub.publish('stats', { modules: statsEngine.statModules.map((statModule) => statModule.name) });
     } catch (error) {
-      isResetting = false;
+      if (!error.isLogged) logger.error('Resetting the database failed:', error);
+      // Whatever it stopped at, carries on: if nothing was deleted (no copy could be kept, or it
+      // failed before emptying the tables), this catches up on journal changes made while paused;
+      // if the tables were emptied, it reads the journals into them again. Only ever once: the
+      // reset isn't tried again, and everything is started even if reading the journals fails.
+      readJournalsAgainThenStart({ failureMessage: 'Reading the journals after the failed reset failed:' });
       throw error;
     }
 
     // Reading everything again takes minutes; the dashboard shows the scan and the rest.
-    (async () => {
-      try {
-        journalMonitor.resumeAfterReset();
-        await journalMonitor.scanJournalDirectory();
+    readJournalsAgainThenStart({
+      failureMessage: 'Reading the journals again after the reset failed:',
+      afterScan: async () => {
         try {
           await compactJournalEntries(database, { onProgress: compression.onProgress });
         } finally {
           compression.finish();
         }
         chatRecording.startRemoval();
-      } catch (error) {
-        logger.error('Reading the journals again after the reset failed:', error);
-      } finally {
-        journalMonitor.start();
-        statusMonitor.start();
-        reporter?.start();
-        carrierPolling?.start();
-        isResetting = false;
-        eventHub.publish('journals', { reason: 'database-reset-done' });
-      }
-    })();
+      },
+    });
     return { copy };
+  }
+
+  /**
+   * After a reset, done or failed: reads the journals (so a second reset is refused meanwhile, as
+   * a scan is under way), then starts what the reset stopped. Each is started on its own, so one
+   * that throws doesn't keep the rest stopped.
+   * @returns {Promise<void>} Settles once everything's started (never rejects).
+   */
+  async function readJournalsAgainThenStart({ failureMessage, afterScan = async () => {} }) {
+    try {
+      journalMonitor.resumeAfterReset();
+      await journalMonitor.scanJournalDirectory();
+      await afterScan();
+    } catch (error) {
+      logger.error(failureMessage, error);
+    } finally {
+      const stopped = { 'journal watcher': journalMonitor, 'Status.json watcher': statusMonitor, reporter, 'carrier polling': carrierPolling, 'carrier snapshot thinning': snapshotRetention };
+      for (const [name, service] of Object.entries(stopped)) {
+        try {
+          service?.start();
+        } catch (error) {
+          logger.error(`Starting the ${name} again after the reset failed:`, error);
+        }
+      }
+      isResetting = false;
+      eventHub.publish('journals', { reason: 'database-reset-done' });
+    }
   }
 
   return { busyReason, reset, shrink, markStarted: () => { hasStarted = true; } };

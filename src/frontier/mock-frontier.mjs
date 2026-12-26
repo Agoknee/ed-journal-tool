@@ -239,7 +239,7 @@ ${['redirect_uri', 'state', 'code_challenge', 'code_challenge_method', 'client_i
           dockingAccess: 'squadronfriends',
           notoriousAccess: false,
           capacity: { shipPacks: 0, modulePacks: 0, cargoForSale: 728, cargoNotForSale: 13450, cargoSpaceReserved: 500, crew: 1530, freeSpace: 8792 },
-          finance: { bankBalance: 2500000000, bankReservedBalance: 300000000, taxation: 0, numJumps: 4, maintenance: 0 },
+          finance: { bankBalance: 2500000000, bankReservedBalance: 300000000, taxation: 0, numJumps: 4, jumpsCost: 400000, maintenance: 16500000, coreCost: 5000000, servicesCost: 11500000 },
           servicesCrew: {
             refuel: { crewMember: { name: 'Mock Crew', enabled: 'YES' }, invoicesWeekToDate: [{ wage: 10000, from: '2026-12-17 07:00:00', until: copyTime, type: 'current' }] },
           },

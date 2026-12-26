@@ -1,18 +1,18 @@
 import { Router } from 'express';
-import { openReadOnlyDatabase } from '../../database/database.mjs';
-import { exposeEntryTextInSql } from '../../database/entry-compression.mjs';
-
-const MAX_RESULT_ROWS = 1000;
+import { SqlQueryRunner } from '../../database/sql-query.mjs';
 
 /**
- * Raw SQL query tool. Queries run on a separate read-only connection, so they can't modify data.
- * @param {string} databasePath
- * @param {import('node:sqlite').DatabaseSync} database  main connection, used to list the schema
+ * Raw SQL query tool. Queries run in a process of their own on a read-only connection, so they
+ * can't modify data, and a slow one is stopped rather than freezing the server (SqlQueryRunner).
+ * @param {object} options
+ * @param {string} options.databasePath
+ * @param {import('node:sqlite').DatabaseSync} options.database  main connection, used to list the schema
+ * @param {string} options.entryScript  the app's entry script, which the query process runs
+ * @param {number} [options.timeLimitMs]
  */
-export function createSqlRoutes(databasePath, database) {
+export function createSqlRoutes({ databasePath, database, entryScript, timeLimitMs }) {
   const router = Router();
-  const readOnlyDatabase = openReadOnlyDatabase(databasePath);
-  exposeEntryTextInSql(readOnlyDatabase);
+  const runner = new SqlQueryRunner({ databasePath, entryScript, timeLimitMs });
 
   // GET /api/sql/schema -> tables/views and their columns
   router.get('/schema', (request, response) => {
@@ -29,44 +29,20 @@ export function createSqlRoutes(databasePath, database) {
   });
 
   // POST /api/sql { query: "SELECT ..." }
-  router.post('/', (request, response) => {
+  router.post('/', async (request, response) => {
     const queryText = typeof request.body?.query === 'string' ? request.body.query.trim() : '';
     if (!queryText) {
       response.status(400).json({ error: 'A "query" string is required.' });
       return;
     }
-
-    const startTime = performance.now();
     try {
-      const statement = readOnlyDatabase.prepare(queryText);
-      statement.setReadBigInts(true);
-
-      const columns = statement.columns().map((column) => column.name);
-      const rows = [];
-      let isTruncated = false;
-      for (const row of statement.iterate()) {
-        if (rows.length >= MAX_RESULT_ROWS) {
-          isTruncated = true;
-          break;
-        }
-        rows.push(columns.map((columnName) => toJsonSafeValue(row[columnName])));
-      }
-
-      response.json({ columns, rows, rowCount: rows.length, isTruncated, maxRows: MAX_RESULT_ROWS, elapsedMs: Math.round(performance.now() - startTime) });
+      response.json(await runner.run(queryText));
     } catch (error) {
-      response.status(400).json({ error: error.message });
+      response.status(error.status ?? 500).json({ error: error.message });
     }
   });
 
-  /** Closes the read-only connection (for tests; the app's process exit closes it otherwise). */
-  router.closeDatabase = () => readOnlyDatabase.close();
+  /** Closes the query process (for tests; it also closes when idle, or when the app exits). */
+  router.closeDatabase = () => runner.close();
   return router;
-}
-
-function toJsonSafeValue(value) {
-  if (typeof value === 'bigint') {
-    return value >= BigInt(Number.MIN_SAFE_INTEGER) && value <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(value) : value.toString();
-  }
-  if (value instanceof Uint8Array) return `<blob ${value.byteLength} bytes>`;
-  return value;
 }

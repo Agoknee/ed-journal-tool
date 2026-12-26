@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { isPirateScan } from '../../journals/chat-recording.mjs';
+import { toJournalTimestamp } from '../../journals/journal-timestamp.mjs';
 import { defineStatModule } from '../define-stat-module.mjs';
 import { getCommanderIdFilter } from '../query-helpers.mjs';
 
@@ -144,7 +145,7 @@ export default defineStatModule({
         moduleState.set(RECENT_SCANNERS_STATE_KEY, []);
       };
       const ensureSession = (backdateSeconds) => {
-        if (!isInSession()) beginSession(new Date(Date.parse(timestamp) - backdateSeconds * 1000).toISOString().replace(/\.\d+Z$/, 'Z'), null);
+        if (!isInSession()) beginSession(toJournalTimestamp(Date.parse(timestamp) - backdateSeconds * 1000), null);
       };
       const setFighter = (state) => {
         updateFighter.run(state, timestamp, commanderId);

@@ -247,3 +247,53 @@ test('journals named in different time zones are stored in time order, and store
     await fixture.close();
   }
 });
+
+test('journal files: the active flags are only written when which files are active changes', async () => {
+  const fixture = await createFixture();
+  try {
+    const fileName = fixture.writeJournal([...sessionStart({ at: '2026-06-01T00:00:00Z' }), event('Music', { MusicTrack: 'A' }, '2026-06-01T00:00:01Z')]);
+    const now = new Date();
+    utimesSync(path.join(fixture.journalDirectory, fileName), now, now); // being written now
+    await fixture.build();
+    const writesSoFar = () => fixture.database.prepare('SELECT total_changes() AS n').get().n;
+
+    const before = writesSoFar();
+    assert.deepEqual(fixture.ingester.refreshActiveFiles().activeFileIds, [fileRow(fixture, fileName).id]);
+    assert.ok(writesSoFar() > before, 'the file became active');
+    assert.equal(fileRow(fixture, fileName).is_active, 1);
+
+    const unchanged = writesSoFar();
+    fixture.ingester.refreshActiveFiles();
+    fixture.ingester.refreshActiveFiles();
+    assert.equal(writesSoFar(), unchanged, 'the same active file: nothing written');
+
+    // It stops being written to: no longer active.
+    const longAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    utimesSync(path.join(fixture.journalDirectory, fileName), longAgo, longAgo);
+    await fixture.build();
+    fixture.ingester.refreshActiveFiles();
+    assert.equal(fileRow(fixture, fileName).is_active, 0);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('journal files: lines read again aren\'t counted again in the file\'s entry count', async () => {
+  const fixture = await createFixture();
+  try {
+    fixture.writeJournal([...sessionStart(), event('Music', { MusicTrack: 'Exploration' }, '2026-01-01T00:01:00Z')]);
+    await fixture.build();
+    const countsOf = () => fixture.database.prepare('SELECT entry_count AS entryCount, (SELECT COUNT(*) FROM journal_entries WHERE journal_file_id = journal_files.id) AS stored FROM journal_files').get();
+    const before = countsOf();
+    assert.equal(before.entryCount, before.stored);
+
+    // As if the file had to be read from the start again: every line is already stored.
+    fixture.database.prepare('UPDATE journal_files SET bytes_read = 0, line_count = 0').run();
+    const listing = await fixture.ingester.listJournalFiles();
+    const file = listing.files[0];
+    assert.equal((await fixture.ingester.processFile(file.directory, file.fileName)).newEntryCount, 0, 'nothing new');
+    assert.deepEqual(countsOf(), before);
+  } finally {
+    await fixture.close();
+  }
+});

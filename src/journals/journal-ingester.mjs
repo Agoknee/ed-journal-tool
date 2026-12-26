@@ -386,11 +386,14 @@ export class JournalIngester {
   /**
    * Stores the lines read (without chat while chat recording is off; see chat-recording.mjs) and
    * how far the file has been read.
-   * @returns {number} how many entries were stored
+   * @returns {number} how many entries were stored (not counting lines already there)
    */
   storeEntries(fileRecord, commanderId, readResult) {
     const codec = getEntryCodec(this.database);
     const eventCounts = new Map();
+    // Only lines actually added: one already stored (the same line read again) is ignored by the
+    // insert, and counting it would put the file's entry count above what it has.
+    let storedCount = 0;
     const storedLines = getChatRecording(this.database).isRecorded
       ? readResult.parsedLines
       : readResult.parsedLines.filter(({ journalEntry }) => isStoredWithoutChat(journalEntry));
@@ -403,6 +406,7 @@ export class JournalIngester {
         journalEntry.event,
         codec.encode(rawLine, journalEntry.event),
       );
+      storedCount += changes;
       if (changes) eventCounts.set(journalEntry.event, (eventCounts.get(journalEntry.event) ?? 0) + 1);
       // A carrier's Market.json is overwritten by the next market opened, so it's saved now (before
       // the stats read this entry), while it can still be the file this entry announced.
@@ -421,7 +425,7 @@ export class JournalIngester {
       fileId: fileRecord.id,
       bytesRead: fileRecord.bytes_read + readResult.bytesConsumed,
       lineCount: fileRecord.line_count + readResult.linesConsumed,
-      entryCount: fileRecord.entry_count + storedLines.length,
+      entryCount: fileRecord.entry_count + storedCount,
       skippedLineCount: fileRecord.skipped_line_count + readResult.skippedLineCount,
       ...fileDetails,
     });
@@ -429,7 +433,7 @@ export class JournalIngester {
     if (fileDetails.lastTimestamp) {
       this.statements.updateCommanderSeen.run(fileDetails.firstTimestamp, fileDetails.lastTimestamp, commanderId);
     }
-    return storedLines.length;
+    return storedCount;
   }
 
   updateUnassignedFileDetails(fileId, readResult, fileDetails) {
@@ -552,10 +556,16 @@ export class JournalIngester {
     }
     activeFileIds.push(...[...newestFileByCommander.values()].map((file) => file.id));
 
-    runInTransaction(this.database, () => {
-      this.statements.clearActiveFlags.run();
-      for (const fileId of activeFileIds) this.statements.setActiveFlag.run(fileId);
-    });
+    // Written only when the set changed: this runs every 30 seconds and after every change read,
+    // and the active files are nearly always the same ones.
+    const flaggedIds = new Set(this.statements.selectActiveFileIds.all().map((row) => row.id));
+    const hasChanged = flaggedIds.size !== activeFileIds.length || activeFileIds.some((fileId) => !flaggedIds.has(fileId));
+    if (hasChanged) {
+      runInTransaction(this.database, () => {
+        this.statements.clearActiveFlags.run();
+        for (const fileId of activeFileIds) this.statements.setActiveFlag.run(fileId);
+      });
+    }
 
     // Pending files that stopped changing need re-checking so they can be flagged as corrupt.
     const staleFiles = this.statements
@@ -767,6 +777,7 @@ function prepareStatements(database) {
       WHERE is_closed = 0 AND is_legacy = 0 AND is_missing = 0 AND status IN ('ok', 'pending') AND modified_ms >= ?
     `),
     selectStalePendingFiles: database.prepare("SELECT directory, file_name FROM journal_files WHERE status = 'pending' AND is_missing = 0 AND directory != '' AND modified_ms < ?"),
+    selectActiveFileIds: database.prepare('SELECT id FROM journal_files WHERE is_active = 1'),
     clearActiveFlags: database.prepare('UPDATE journal_files SET is_active = 0 WHERE is_active = 1'),
     setActiveFlag: database.prepare('UPDATE journal_files SET is_active = 1 WHERE id = ?'),
     selectActiveFiles: database.prepare("SELECT directory, file_name FROM journal_files WHERE is_active = 1 AND directory != ''"),

@@ -182,6 +182,19 @@ function describeMercCoins(mercCoins) {
   return lines.filter(Boolean).join('\n');
 }
 
+/**
+ * The game calls a private group just "Group": the card says Private Group, with the group's name
+ * in the hover so a long name doesn't crowd the card. The name is as typed into the game, often all
+ * lowercase, so each word gets a capital; the rest is left alone (a group called "SDC" stays "SDC").
+ */
+function formatGameMode(gameMode, groupName) {
+  if (!gameMode) return null;
+  if (gameMode !== 'Group') return gameMode;
+  if (!groupName) return 'Private Group';
+  const titledName = groupName.replace(/(^|\s)(\p{Ll})/gu, (match, space, letter) => space + letter.toUpperCase());
+  return <span title={`Private Group: ${titledName}`}>Private Group</span>;
+}
+
 function CommanderCard({ profile, location, onShowShip, onShowCredits }) {
   const { summary } = profile;
   const currentShip = summary.currentShip;
@@ -215,7 +228,7 @@ function CommanderCard({ profile, location, onShowShip, onShowCredits }) {
         { label: 'Location', value: formatSystemName(location?.star_system), copyText: location?.star_system },
         location?.is_docked
           ? {
-            label: 'Docked at',
+            label: 'Docked At',
             // A carrier with a known name reads "Name (CALLSIGN)"; anything else "Name (StationType)".
             value: location.carrier_name
               ? `${location.carrier_name} (${location.station_name})`
@@ -244,13 +257,13 @@ function CommanderCard({ profile, location, onShowShip, onShowCredits }) {
           value: <span title={describeMercCoins(summary.mercCoins)}>{formatNumber(summary.mercCoins.current)}</span>,
         },
         { label: 'Fleet', value: `${formatNumber(summary.shipCount)} ships · ${formatCredits(summary.fleetValue)}` },
-        isOnline && { label: 'Game mode', value: profile.game_mode ? `${profile.game_mode}${profile.game_group ? ` (${profile.game_group})` : ''}` : null },
+        isOnline && { label: 'Game Mode', value: formatGameMode(profile.game_mode, profile.game_group) },
         profile.squadron_name && {
           label: 'Squadron',
           value: `${profile.squadron_name}${profile.squadron_rank ? ` · ${profile.squadron_rank}` : ''}`,
           copyText: profile.squadron_name,
         },
-        { label: 'Time played', value: formatDuration(profile.time_played_s) },
+        { label: 'Time Played', value: formatDuration(profile.time_played_s) },
       ]} />
       {Object.keys(ranks).length > 0 && (
         <div className="rank-list">

@@ -572,6 +572,28 @@ export function markVacuumDue(database) {
   writeStorageState(database, VACUUM_DUE_KEY, 1);
 }
 
+/** Dropping or deleting that frees this much makes the file worth shrinking on the next start. */
+const VACUUM_AFTER_FREED_BYTES = 50 * 1024 * 1024;
+
+/**
+ * Runs something that drops or deletes data, and when it freed much of the file (a large module's
+ * tables dropped, a first prune of old carrier snapshots), marks the file to be shrunk on the next
+ * start (markVacuumDue): what's built or saved again is usually smaller or the same, and SQLite never
+ * gives the space back by itself. Returns what the change returned.
+ * @template T
+ * @param {import('node:sqlite').DatabaseSync} database
+ * @param {() => T} change
+ * @returns {T}
+ */
+export function markVacuumDueIfFreed(database, change) {
+  const freePageCount = () => database.prepare('PRAGMA freelist_count').get().freelist_count;
+  const freePagesBefore = freePageCount();
+  const result = change();
+  const { page_size: pageSize } = database.prepare('PRAGMA page_size').get();
+  if ((freePageCount() - freePagesBefore) * pageSize >= VACUUM_AFTER_FREED_BYTES) markVacuumDue(database);
+  return result;
+}
+
 /** Whether the file is to be shrunk on the next start (markVacuumDue), for the Settings page. */
 export function isVacuumDue(database) {
   return readStorageState(database, VACUUM_DUE_KEY) === '1';

@@ -205,6 +205,8 @@ export const coreSchemaSql = `
   -- What a carrier's market or hold held at a moment (src/journals/carrier-snapshots.mjs). Saved as
   -- the game writes them, since it overwrites Market.json with the next market opened: they can't be
   -- read from the journals again, so they're kept outside the stat modules' tables, through rebuilds.
+  -- Frontier's copies (every source but "market") are thinned to one a day after 30 days, keeping
+  -- those hauling projects use (pruneCarrierSnapshots).
   CREATE TABLE IF NOT EXISTS carrier_snapshots (
     id                INTEGER PRIMARY KEY,
     carrier_id        INTEGER NOT NULL,      -- the carrier's market id
