@@ -51,7 +51,7 @@ test('SQL tool: queries run in their own process; one that runs too long is stop
     assert.deepEqual(after.body.rows, [[1]]);
   } finally {
     await new Promise((resolve) => server.close(resolve));
-    sqlRoutes.closeDatabase();
+    await sqlRoutes.closeDatabase();
     await fixture.close();
   }
 });
