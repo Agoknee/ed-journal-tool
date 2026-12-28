@@ -235,7 +235,12 @@ function CommanderCard({ profile, location, onShowShip, onShowCredits }) {
               : `${location.station_name ?? '—'}${location.station_type ? ` (${location.station_type})` : ''}`,
             copyText: location.station_name,
           }
-          : location?.body && { label: 'Near', value: location.body, copyText: location.body },
+          : location?.body && {
+            label: 'Near',
+            // Only a system's lone star has the system's own name, which Location already shows.
+            value: location.body === location.star_system ? 'Star' : location.body,
+            copyText: location.body,
+          },
         {
           label: 'Ship',
           value: (

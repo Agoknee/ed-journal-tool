@@ -286,7 +286,7 @@ Below the overview, each commander has a card. Commanders playing right now come
 
 - the commander's name, Frontier ID (FID), and when they were last seen (click the name or FID to copy it)
 - an **Online** badge while they're playing (or, with [reporting](#reporting) turned on, the **Reporting** button instead, whose tooltip says they're online)
-- **Location:** the system they're in, and either the station they're **Docked At** (with its type) or the body they're **Near**. A fleet carrier shows its name and callsign, such as *N.A.C. Slurm Factory (1R9-9JP)*, once EDJT has learned its name from the carrier's own stats or from its signal in a system. Until then, it shows only the callsign.
+- **Location:** the system they're in, and either the station they're **Docked At** (with its type) or the body they're **Near**. **Star** means the system's only star, or that they're in open space with nothing closer, as the game names the star then too. A fleet carrier shows its name and callsign, such as *N.A.C. Slurm Factory (1R9-9JP)*, once EDJT has learned its name from the carrier's own stats or from its signal in a system. Until then, it shows only the callsign.
 - **Ship:** the ship they're flying. Click it to jump to that ship's loadout in [Fleet](#fleet).
 - **Credits:** their balance. Click it to jump to their [Credits](#credits).
 - **Merc Coin,** once they have some or have ever earned some: how much they have, from the game's own statistics. The game only writes those when you log in, so it's as of the last login; hover over it to see when, and how much they've earned and spent in all (on Merc gear and on engineering). Accounts without Odyssey don't have Merc Coin.
