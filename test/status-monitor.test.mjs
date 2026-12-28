@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { SRV_FUEL_WINDOW_MS, StatusMonitor, recordSrvFuel } from '../src/journals/status-monitor.mjs';
+import { SRV_FUEL_WINDOW_MS, StatusMonitor, getTargetedCarrier, recordSrvFuel } from '../src/journals/status-monitor.mjs';
 import { createFixture, event, sessionStart } from './helpers/journal-fixture.mjs';
 
 const MAIN_SHIP = 1 << 24;
@@ -29,6 +29,50 @@ test('status monitor: the Rhino’s recent fuel readings, started over on a refu
   // Into the other Rhino, with less in it: more than any Rhino burns in 15 seconds.
   recordSrvFuel(entry, 0.3, (windowSeconds + 55) * 1000);
   assert.deepEqual(readings(), [[windowSeconds + 55, 0.3]]);
+});
+
+test('status monitor: the targeted carrier\'s callsign, from the destination\'s name', () => {
+  assert.equal(getTargetedCarrier('P.T.N. Nisqually B1W-GQL'), 'B1W-GQL');
+  assert.equal(getTargetedCarrier('B1W-GQL'), 'B1W-GQL');
+  assert.equal(getTargetedCarrier('P.T.N. ALESSA MERRICK | PTNS'), 'PTNS');
+  for (const other of ['Ohm City', 'Col 285 Sector VF-E c12-5 5', 'STARBASE NINE', '$USS_Type_Salvage;', '', undefined]) assert.equal(getTargetedCarrier(other), null, other);
+});
+
+test('status monitor: a targeted carrier goes to the commander playing, and is announced only when it changes', async () => {
+  const fixture = await createFixture();
+  try {
+    fixture.writeJournal(sessionStart({ commander: 'ALPHA', fid: 'F1', credits: 1000 }));
+    fixture.writeJournal(sessionStart({ commander: 'BRAVO', fid: 'F2', credits: 5000 }));
+    await fixture.build();
+    fixture.database.exec('UPDATE journal_files SET is_active = 1');
+    const published = [];
+    const monitor = new StatusMonitor({ database: fixture.database, journalDirectory: fixture.journalDirectory, eventHub: { publish: (topic) => published.push(topic) } });
+    const statusPath = path.join(fixture.journalDirectory, 'Status.json');
+    let writeCount = 0;
+    const writeStatus = async (balance, name) => {
+      writeCount += 1;
+      const destination = name ? { Destination: { System: 1, Body: 6, Name: name } } : {};
+      writeFileSync(statusPath, JSON.stringify({ timestamp: '2026-01-01T01:00:00Z', event: 'Status', Flags: MAIN_SHIP, Balance: balance, Cargo: 0, ...destination }));
+      const modified = new Date(Date.now() + writeCount * 10_000);
+      utimesSync(statusPath, modified, modified);
+      await monitor.poll();
+    };
+    const targets = () => Object.fromEntries(monitor.getStatus().commanders.map((status) => [status.commanderName, status.targetedCarrier]));
+    const announced = () => published.filter((topic) => topic === 'carrierTarget').length;
+
+    await writeStatus(1000, 'Ohm City');
+    await writeStatus(5000);
+    assert.equal(announced(), 0, 'nothing for a target that is not a carrier, or none');
+    await writeStatus(1000, 'P.T.N. Nisqually B1W-GQL');
+    assert.deepEqual(targets(), { ALPHA: 'B1W-GQL', BRAVO: null });
+    for (let repeat = 0; repeat < 5; repeat += 1) await writeStatus(1000, 'P.T.N. Nisqually B1W-GQL');
+    assert.equal(announced(), 1, 'the same target again is not news');
+    await writeStatus(1000);
+    assert.deepEqual(targets(), { ALPHA: null, BRAVO: null });
+    assert.equal(announced(), 2);
+  } finally {
+    await fixture.close();
+  }
 });
 
 test('status monitor: matches Status.json writes to the right commander and settles flags', async () => {

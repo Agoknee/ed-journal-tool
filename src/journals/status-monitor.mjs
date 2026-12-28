@@ -24,7 +24,9 @@ import { normalizeJournalDirectories } from './journal-ingester.mjs';
  * for FLAG_SETTLE_MS, so a stray write can't flash a false alarm.
  *
  * Changes are published on the "shipStatus" topic: when a commander's settled flags change, and at
- * most every FUEL_PUBLISH_INTERVAL_MS for fuel alone.
+ * most every FUEL_PUBLISH_INTERVAL_MS for fuel alone. The carrier a commander targets has a topic of
+ * its own, "carrierTarget", published only when it changes, so a page that shows nothing else from
+ * here (Depots) isn't refreshed by the rest.
  */
 const STATUS_FILE_NAME = 'Status.json';
 const POLL_INTERVAL_MS = 1000;
@@ -155,6 +157,12 @@ export class StatusMonitor {
     Object.assign(entry, { status, raw, matchedBy: match.matchedBy, receivedMs: Date.now() });
     this.commanders.set(match.commanderId, entry);
     if (status.fuel?.vessel === 'srv' && Number.isFinite(status.fuel.reservoir)) recordSrvFuel(entry, status.fuel.reservoir, entry.receivedMs);
+
+    const targetedCarrier = getTargetedCarrier(raw.Destination?.Name);
+    if (targetedCarrier !== (entry.targetedCarrier ?? null)) {
+      entry.targetedCarrier = targetedCarrier;
+      this.eventHub.publish('carrierTarget', {});
+    }
 
     // A change of flags waits to settle; a write that agrees with the settled flags cancels it.
     const newFlagsKey = flagsKey(status.flags);
@@ -303,10 +311,21 @@ export class StatusMonitor {
           fuel: entry.status.fuel,
           // The Rhino's recent readings ({ atMs, reservoir }, oldest first), for its burn rate.
           srvFuelReadings: entry.srvFuelReadings?.get(SRV_FUEL_KEY) ?? [],
+          targetedCarrier: entry.targetedCarrier ?? null,
         };
       }),
     };
   }
+}
+
+/**
+ * The callsign of the carrier targeted, from Status.json's Destination name, or null when it's
+ * something else. A Fleet Carrier reads "NAME B1W-GQL", a Squadron Carrier "NAME | PTNS".
+ */
+export function getTargetedCarrier(destinationName) {
+  if (typeof destinationName !== 'string') return null;
+  const match = /(?:^|\s)([A-Z0-9]{3}-[A-Z0-9]{3})$/.exec(destinationName) ?? /\|\s*([A-Z0-9]{4})$/.exec(destinationName);
+  return match?.[1] ?? null;
 }
 
 /** Whether a Status.json fuel level could follow a known earlier one. */

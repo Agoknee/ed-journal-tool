@@ -569,6 +569,8 @@ a.button:hover { border-color: var(--color-accent); }
 .link-button-plain { color: inherit; }
 /* A row for somewhere one of the commanders is now (the same light blue as a faction present in their system). */
 .data-table tr.is-commander-present td { color: var(--color-present); font-weight: 600; }
+/* A carrier a commander is targeting, though its depot was full lately. */
+.data-table tr.is-targeted-full td, .data-table tr.is-targeted-full td .muted { color: var(--color-accent); font-weight: 600; }
 
 /* Shared section pieces: sub-section toolbars and search boxes, tab panels, selected and muted rows */
 .section-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 8px 14px; flex-wrap: wrap; margin: 20px 0 10px; }
