@@ -9,15 +9,20 @@ import { formatDateTime, formatNumber, formatSystemName } from '../format.js';
 
 const CARRIERS_PER_PAGE = 10;
 const EXCLUDE_OWNED_STORAGE_KEY = 'depots.excludeOwned';
+const SHOW_POSSIBLY_FULL_STORAGE_KEY = 'depots.showPossiblyFull';
+const POSSIBLY_FULL_TITLE = 'A short stop with tritium aboard where no cargo moved, within half an hour of a deposit at another carrier. The game doesn\'t log finding a depot full, so this is a guess.';
 
 export default function DepotsPage({ commanderFilter }) {
   const { filters, updateFilter, queryParams } = useListFilters();
   const [isOwnedExcluded, setIsOwnedExcluded] = useStoredState(EXCLUDE_OWNED_STORAGE_KEY, false, STORED_BOOLEAN);
   const filterParams = { commander: commanderFilter, ...queryParams, excludeOwned: isOwnedExcluded };
-  const tableState = useTableState({ tableId: 'depots.deposits', defaultSort: 'timestamp', resetKey: JSON.stringify(filterParams) });
+  const [isPossiblyFullShown, setIsPossiblyFullShown] = useStoredState(SHOW_POSSIBLY_FULL_STORAGE_KEY, false, STORED_BOOLEAN);
+  // Only the Deposits table lists them: they're guesses, so the totals leave them out.
+  const depositParams = { ...filterParams, includePossiblyFull: isPossiblyFullShown };
+  const tableState = useTableState({ tableId: 'depots.deposits', defaultSort: 'timestamp', resetKey: JSON.stringify(depositParams) });
 
   const totalsRequest = useApi('/api/stats/fuel-deposits/totals', filterParams);
-  const depositsRequest = useApi('/api/stats/fuel-deposits/deposits', { ...filterParams, ...tableState.queryParams });
+  const depositsRequest = useApi('/api/stats/fuel-deposits/deposits', { ...depositParams, ...tableState.queryParams });
   // A deposit's row is highlighted when a commander is in its system now: a carrier they could
   // fuel again without a jump.
   const { commandersIn, describePresent: presentTitle } = useCommandersPresent(commanderFilter);
@@ -73,7 +78,16 @@ export default function DepotsPage({ commanderFilter }) {
         </LoadingState>
       </Section>
 
-      <Section id="depot-history" title="Deposits">
+      <Section
+        id="depot-history"
+        title="Deposits"
+        actions={(
+          <label className="checkbox" title="Also list carriers whose depot was possibly full already when you stopped there">
+            <input type="checkbox" checked={isPossiblyFullShown} onChange={(changeEvent) => setIsPossiblyFullShown(changeEvent.target.checked)} />
+            Show Possibly Full
+          </label>
+        )}
+      >
         <DataTable
           tableId="depots.deposits"
           isLoading={depositsRequest.isLoading}
@@ -121,7 +135,14 @@ export default function DepotsPage({ commanderFilter }) {
               },
             },
             { key: 'amount', label: 'Amount (t)', align: 'right', sortKey: 'amount' },
-            { key: 'carrier_fuel_total', label: 'Depot total (t)', align: 'right' },
+            {
+              key: 'carrier_fuel_total',
+              label: 'Depot total (t)',
+              align: 'right',
+              render: (deposit) => (deposit.is_possibly_full
+                ? <span className="muted" title={POSSIBLY_FULL_TITLE}>Possibly Full</span>
+                : formatNumber(deposit.carrier_fuel_total)),
+            },
           ]}
         />
       </Section>
