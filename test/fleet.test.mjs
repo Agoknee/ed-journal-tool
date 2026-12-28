@@ -202,7 +202,8 @@ test('fleet: a module never named by the game is named after its own variant, no
     ['int_guardianpowerplant_size4', 'Guardian Power Plant'],
   ]));
   const names = {
-    int_shieldgenerator_size4_class3: 'Shield Generator', int_shieldgenerator_size4_class3_fast: 'Bi-Weave Shield', int_shieldgenerator_size4_class5_strong: 'Prismatic Shield',
+    int_shieldgenerator_size4_class3: 'Shield Generator', int_shieldgenerator_size4_class3_fast: 'Bi-Weave Shield Generator', int_shieldgenerator_size4_class5_strong: 'Prismatic Shield Generator',
+    int_shieldgenerator_size6_class3_fast: 'Bi-Weave Shield Generator',
     hpt_atmulticannon_fixed_medium: 'AX Multi-Cannon', hpt_atmulticannon_turret_large_v2: 'Enhanced AX Multi-Cannon', hpt_atmulticannon_gimbal_medium: 'Enhanced AX Multi-Cannon',
     int_passengercabin_size4_class2: 'BC Passenger Cabin', int_passengercabin_size6_class1: 'EC Passenger Cabin',
     int_engine_size3_class5_fast: 'Enhanced Performance Thrusters', int_guardianpowerplant_size5: 'Guardian Power Plant',

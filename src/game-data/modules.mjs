@@ -29,7 +29,7 @@ const ITEM_NAMES = {
   hpt_pulselaserburst: 'Burst Laser', hpt_electroniccountermeasure: 'Electronic Countermeasure',
   // Easily taken for another variant (or left as "Largebuggybay"), so these don't wait to be seen.
   int_largebuggybay: 'Large Planetary Vehicle Hangar', hpt_atmulticannon: 'AX Multi-Cannon', hpt_atmulticannon_v2: 'Enhanced AX Multi-Cannon',
-  int_shieldgenerator_fast: 'Bi-Weave Shield', int_shieldgenerator_strong: 'Prismatic Shield',
+  int_shieldgenerator_fast: 'Bi-Weave Shield Generator', int_shieldgenerator_strong: 'Prismatic Shield Generator',
 };
 // Variants the journal logs under the plain module's name ("Thrusters", "FSD (SCO)"), as the game
 // shows them, but with its usual short "FSD". Each checked in the game.
@@ -42,9 +42,12 @@ const VARIANT_NAMES = {
 // Hangars that came free are named so by the game ("Mk II Large Planetary Vehicle Hangar (Free)").
 const FREE_HANGAR_PATTERN = /^int_\w*bay\w*_free$/;
 const FREE_SUFFIX = ' (Free)';
-// Names the game has since changed. The logged name is the one from when the module was last
-// bought, sold or stored, which may be before the change.
-const RENAMED_MODULES = { 'Fighter Hangar': 'Vessel Hangar' };
+// Logged names the game shows differently: one it has since changed (the logged name is the one from
+// when the module was last bought, sold or stored), and ones the journal shortens.
+const RENAMED_MODULES = {
+  'Fighter Hangar': 'Vessel Hangar',
+  'Bi-Weave Shield': 'Bi-Weave Shield Generator', 'Prismatic Shield': 'Prismatic Shield Generator',
+};
 // Cosmetic slots, left out of loadouts. Hologram is the Caspian Explorer's.
 const COSMETIC_SLOT_PATTERN = /^(PaintJob|Decal\d|ShipName\d|ShipID\d|Bobble\d+|VesselVoice|WeaponColour|EngineColour|ShipKit|StringLights|ShipCockpit|CargoHatch$|Hologram$)/i;
 const SIZED_ITEM_PATTERN = /_size(\d+)_class(\d+)/;
