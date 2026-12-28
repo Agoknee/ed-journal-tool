@@ -4,6 +4,7 @@ import { useListFilters, useTableState } from '../hooks/use-list-filters.js';
 import { LoadingState, Section, StatCard, StatGrid } from '../components/ui.jsx';
 import { useApi } from '../hooks/use-api.js';
 import { useCommandersPresent } from '../hooks/use-commanders-present.js';
+import { useTargetedFullDepots } from '../hooks/use-targeted-full-depots.js';
 import { STORED_BOOLEAN, useStoredState } from '../hooks/use-stored-state.js';
 import { formatDateTime, formatNumber, formatSystemName } from '../format.js';
 
@@ -26,6 +27,8 @@ export default function DepotsPage({ commanderFilter }) {
   // A deposit's row is highlighted when a commander is in its system now: a carrier they could
   // fuel again without a jump.
   const { commandersIn, describePresent: presentTitle } = useCommandersPresent(commanderFilter);
+  // In orange instead when they're targeting that carrier and it was full lately.
+  const { targetedFullBy, describeTargeted } = useTargetedFullDepots(commanderFilter);
 
   return (
     <>
@@ -93,7 +96,10 @@ export default function DepotsPage({ commanderFilter }) {
           isLoading={depositsRequest.isLoading}
           rows={depositsRequest.data?.rows ?? []}
           sorting={tableState.sorting}
-          rowClassName={(deposit) => (commandersIn(deposit.star_system) ? 'is-commander-present' : undefined)}
+          rowClassName={(deposit) => {
+            if (targetedFullBy(deposit)) return 'is-targeted-full';
+            return commandersIn(deposit.star_system) ? 'is-commander-present' : undefined;
+          }}
           pagination={depositsRequest.data && { ...depositsRequest.data, onOffsetChange: tableState.onOffsetChange }}
           columns={[
             { key: 'timestamp', label: 'Time', sortKey: 'timestamp', render: (deposit) => formatDateTime(deposit.timestamp) },
@@ -103,12 +109,14 @@ export default function DepotsPage({ commanderFilter }) {
               label: 'Carrier',
               sortKey: 'carrier',
               render: (deposit) => {
+                const targetingCommanders = targetedFullBy(deposit);
                 const presentCommanders = commandersIn(deposit.star_system);
+                const highlightReason = targetingCommanders ? describeTargeted(targetingCommanders) : presentCommanders && presentTitle(presentCommanders);
                 return (
                   <button
                     type="button"
                     className="link-button link-button-plain"
-                    title={presentCommanders ? `Search for this carrier · ${presentTitle(presentCommanders)}` : 'Search for this carrier'}
+                    title={highlightReason ? `Search for this carrier · ${highlightReason}` : 'Search for this carrier'}
                     onClick={() => updateFilter('search', deposit.carrier_name)}
                   >
                     {deposit.carrier_name}

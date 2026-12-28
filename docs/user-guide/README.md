@@ -731,7 +731,7 @@ The tiles show how much tritium was donated, how many donations were made, how m
 
 - **By Carrier:** donations and tritium for each carrier, and when you last donated to it
 - **By Commander** (with All Commanders chosen): the same for each commander
-- **Deposits:** every donation with its time, commander, carrier, system, amount, and the depot's total afterwards. Click a carrier or system to search for it. A **highlighted** row is in a system one of your commanders is in now (hover over its carrier or system to see who), which is handy for finding a carrier near you that you've fuelled before.
+- **Deposits:** every donation with its time, commander, carrier, system, amount, and the depot's total afterwards. Click a carrier or system to search for it. A **highlighted** row is in a system one of your commanders is in now (hover over its carrier or system to see who), which is handy for finding a carrier near you that you've fuelled before. An **orange** row is a carrier one of your commanders is targeting in the game now, whose depot was full at that stop in the last 24 hours, so there's probably no need to go back. (Possibly full stops turn orange too, while they're shown.)
 
 If you offer a depot more tritium than it has room for, the game can log a deposit that never left your hold, followed by the one that fitted. The false one is left out when the journal shows it can't have gone in.
 
