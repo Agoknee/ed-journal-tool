@@ -153,7 +153,7 @@ export default function FleetSection({ commanderId, picker, focusRequest }) {
                     emptyMessage="No hangars on ships with a known loadout."
                     columns={[
                       { key: 'shipTypeName', label: 'Ship', render: (hangar) => hangar.shipName ? `${hangar.shipName} (${hangar.shipTypeName})` : hangar.shipTypeName },
-                      { key: 'module', label: 'Hangar', render: (hangar) => `${hangar.module}${hangar.rating ? ` ${hangar.rating}` : ''}` },
+                      { key: 'module', label: 'Hangar', render: (hangar) => (hangar.rating ? `${hangar.rating} ${hangar.module}` : hangar.module) },
                     ]}
                   />
                 </section>
@@ -310,17 +310,18 @@ const CORE_SLOTS = [
   ['FuelTank', 'FT', 'Fuel tank'],
 ];
 const HARDPOINT_SIZE_CODES = { Huge: ['H', 4], Large: ['L', 3], Medium: ['M', 2], Small: ['S', 1] };
-const LOADOUT_GROUPS = ['Core internals', 'Optional internals', 'Military', 'Hardpoints', 'Utility'];
+const LOADOUT_GROUPS = ['Core internals', 'Optional internals', 'Military', 'Hardpoints', 'Utility', 'Other'];
 const MAX_GRADE = 5;
 
 /**
  * Where a module sits: its group, a short slot code ("L1" large hardpoint 1, "U2", "PP", "6" for a
- * size 6 optional slot), the full slot name and a sort order. Slots that don't fit a group are
- * built-in equipment.
+ * size 6 optional slot), the full slot name and a sort order. A slot not known here (a new ship's,
+ * say) goes under Other, so its module is never missed.
  */
 function classifySlot(module) {
   const slot = module.slotKey ?? '';
-  const hardpoint = /^(Huge|Large|Medium|Small)Hardpoint(\d+)$/.exec(slot);
+  // The Type-11 Prospector's mining hardpoints are numbered along with its others.
+  const hardpoint = /^(Huge|Large|Medium|Small)(?:Mining)?Hardpoint(\d+)$/.exec(slot);
   if (hardpoint) {
     const [code, size] = HARDPOINT_SIZE_CODES[hardpoint[1]];
     return { group: 'Hardpoints', code: `${code}${hardpoint[2]}`, order: (5 - size) * 100 + Number(hardpoint[2]) };
@@ -331,15 +332,17 @@ function classifySlot(module) {
   if (coreIndex >= 0) return { group: 'Core internals', code: CORE_SLOTS[coreIndex][1], order: coreIndex };
   const optional = /^Slot(\d+)_Size(\d+)$/.exec(slot);
   if (optional) return { group: 'Optional internals', code: optional[2], order: (10 - Number(optional[2])) * 100 + Number(optional[1]) };
-  // The Panther Clipper's extra cargo bays: optional slots sized by the rack fitted.
-  const extraCargo = /^Cargo(\d+)$/.exec(slot);
-  if (extraCargo) {
+  // Optional slots for one kind of module, sized by the one fitted: the Panther Clipper's extra
+  // cargo bays, the Lynx Highliner's cabins, and the Type-11's limpet controller and hangar.
+  const dedicated = /^(?:Cargo|Passenger|LimpetController|FighterBay)(\d+)$/.exec(slot);
+  if (dedicated) {
     const size = Number(/^(\d+)/.exec(module.rating ?? '')?.[1] ?? 0);
-    return { group: 'Optional internals', code: size ? String(size) : 'C', order: (10 - size) * 100 + 90 + Number(extraCargo[1]) };
+    return { group: 'Optional internals', code: size ? String(size) : '', order: (10 - size) * 100 + 90 + Number(dedicated[1]) };
   }
   const military = /^Military(\d+)$/.exec(slot);
   if (military) return { group: 'Military', code: `MIL${military[1]}`, order: Number(military[1]) };
-  return { group: 'Built-in', code: '', order: 0 };
+  if (slot === 'PlanetaryApproachSuite') return { group: 'Built-in', code: '', order: 0 };
+  return { group: 'Other', code: '', order: 0 };
 }
 
 function ShipLoadout({ ship, commanderId, isShown, onToggle }) {

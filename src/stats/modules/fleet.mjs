@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { appVersion } from '../../cli.mjs';
 import { defineStatModule } from '../define-stat-module.mjs';
 import { DOCKING_EVENTS, getDockedLocation, trackDockingState } from '../docking-state.mjs';
-import { createModuleDescriber, isCosmeticSlot, tidySlot } from '../../game-data/modules.mjs';
+import { createModuleDescriber, getCurrentModuleName, isCosmeticSlot, tidySlot } from '../../game-data/modules.mjs';
 import { cleanLocalised, getItemClass, normalizeItem, tidyBlueprint, tidyName } from '../../game-data/names.mjs';
 import { getModificationName, getSuitName } from '../../game-data/on-foot.mjs';
 import { getShipTypeName, isOwnShip, VEHICLE_NAMES } from '../../game-data/ships.mjs';
@@ -921,7 +921,7 @@ export default defineStatModule({
           // A transfer that's had its time has arrived, whether or not storage has been listed since.
           const hasArrived = Boolean(storedModule.arrivesAt) && Date.parse(storedModule.arrivesAt) <= Date.now();
           return {
-            name: storedModule.name ?? described.name,
+            name: getCurrentModuleName(storedModule.item, storedModule.name) ?? described.name,
             rating: described.rating,
             ...describeMarketLocation(storedModule, storedModule.changedAt ?? storedModulesRow.updated_at),
             value: storedModule.value,
