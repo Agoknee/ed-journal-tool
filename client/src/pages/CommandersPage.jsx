@@ -5,13 +5,15 @@ import { getRankImageUrl } from '../components/inara-images.js';
 import RankIcon from '../components/RankIcon.jsx';
 import { Badge, KeyValueList, LoadingState, Section, StatGrid, StatGroupCard } from '../components/ui.jsx';
 import { useApi } from '../hooks/use-api.js';
-import { STORED_ID, useStoredState } from '../hooks/use-stored-state.js';
+import { STORED_BOOLEAN, STORED_ID, useStoredState } from '../hooks/use-stored-state.js';
 import {
-  formatCredits, formatDateTime, formatDuration, formatNumber, formatRankTitle, formatRelativeTime, formatShipName,
+  formatCredits, formatDuration, formatNumber, formatRankTitle, formatRelativeTime, formatShipName,
   formatSystemName,
 } from '../format.js';
 import { ReportingStatusButton } from '../components/ReportingControls.jsx';
 import { hasReportingTurnedOn, useReporting } from '../hooks/use-reporting.js';
+import { DISPLAYED_RANKS, describeMercCoins, describePlace, formatGameMode, hasMercCoins } from './commanders/commander-display.jsx';
+import CommandersTable from './commanders/CommandersTable.jsx';
 import CreditsSection from './commanders/CreditsSection.jsx';
 import EngineersSection from './commanders/EngineersSection.jsx';
 import FleetSection from './commanders/FleetSection.jsx';
@@ -23,13 +25,10 @@ import './commanders/commanders.css';
 
 // The ranks on each commander card, as small insignia with the rank name and type, in rows: the
 // three main ranks, then the Odyssey ones, then the two navies (shorter rows are centred).
-const CARD_RANK_ROWS = [
-  [{ key: 'Combat', label: 'Combat' }, { key: 'Trade', label: 'Trade' }, { key: 'Explore', label: 'Exploration' }],
-  [{ key: 'Exobiologist', label: 'Exobiology' }, { key: 'Soldier', label: 'Mercenary' }],
-  [{ key: 'Federation', label: 'Federal Navy' }, { key: 'Empire', label: 'Imperial Navy' }],
-];
+const CARD_RANK_ROWS = [DISPLAYED_RANKS.slice(0, 3), DISPLAYED_RANKS.slice(3, 5), DISPLAYED_RANKS.slice(5)];
 
 const DETAIL_COMMANDER_STORAGE_KEY = 'commanders.detailCommander';
+const SHOW_AS_TABLE_STORAGE_KEY = 'commanders.showAsTable';
 
 export default function CommandersPage({ commanderFilter }) {
   const commanderParams = { commander: commanderFilter };
@@ -43,6 +42,7 @@ export default function CommandersPage({ commanderFilter }) {
   // The detail sections show one commander: the one chosen at the top of the app, or with all
   // commanders shown, the one picked here (remembered in the browser).
   const [pickedCommanderId, pickCommander] = useStoredState(DETAIL_COMMANDER_STORAGE_KEY, null, STORED_ID);
+  const [isTableShown, setIsTableShown] = useStoredState(SHOW_AS_TABLE_STORAGE_KEY, false, STORED_BOOLEAN);
   const profiles = sortCommandersForDisplay(profilesRequest.data?.commanders ?? []);
   const detailCommanderId = commanderFilter !== 'all'
     ? Number(commanderFilter)
@@ -85,9 +85,26 @@ export default function CommandersPage({ commanderFilter }) {
         </LoadingState>
       </Section>
 
-      <Section title="Commander Details" description="Click a value to copy it to the clipboard, or the ship or credits to see their details below.">
+      <Section
+        title="Commander Details"
+        description="Click a value to copy it to the clipboard, or the ship or credits to see their details below."
+        actions={(
+          <label className="checkbox">
+            <input type="checkbox" checked={isTableShown} onChange={(changeEvent) => setIsTableShown(changeEvent.target.checked)} />
+            Show As Table
+          </label>
+        )}
+      >
         <LoadingState requestState={profilesRequest} emptyMessage="No commanders found yet.">
-          {({ commanders }) => commanders.length > 0 && (
+          {({ commanders }) => commanders.length > 0 && (isTableShown ? (
+            <CommandersTable
+              commanders={sortCommandersForDisplay(commanders)}
+              commanderFilter={commanderFilter}
+              locationsByCommander={locationsByCommander}
+              onShowShip={(commanderId) => showDetails(commanderId, 'loadout')}
+              onShowCredits={(commanderId) => showDetails(commanderId, 'credits')}
+            />
+          ) : (
             <div className="card-grid">
               {sortCommandersForDisplay(commanders).map((profile) => (
                 <CommanderCard
@@ -99,7 +116,7 @@ export default function CommandersPage({ commanderFilter }) {
                 />
               ))}
             </div>
-          )}
+          ))}
         </LoadingState>
       </Section>
 
@@ -167,34 +184,6 @@ function OverviewCards({ combined, commanders }) {
   );
 }
 
-/** Whether a commander has any Merc Coin to show: some now, or some ever earned (operations' rewards). */
-const hasMercCoins = (mercCoins) => Boolean(mercCoins && (mercCoins.current > 0 || mercCoins.earned > 0));
-
-/** The Merc Coin hover: only the game's statistics give it, once per login, so it can be behind. */
-function describeMercCoins(mercCoins) {
-  const lines = [
-    `As of the last login, ${formatDateTime(mercCoins.at)} (the game's statistics). Earning or spending some shows at the next login.`,
-    mercCoins.earned !== null && `Earned in all: ${formatNumber(mercCoins.earned)}`,
-    mercCoins.spent !== null && `Spent in all: ${formatNumber(mercCoins.spent)}`,
-    mercCoins.spentOnGear !== null && `On Merc gear: ${formatNumber(mercCoins.spentOnGear)}`,
-    mercCoins.spentOnEngineering !== null && `On engineering: ${formatNumber(mercCoins.spentOnEngineering)}`,
-  ];
-  return lines.filter(Boolean).join('\n');
-}
-
-/**
- * The game calls a private group just "Group": the card says Private Group, with the group's name
- * in the hover so a long name doesn't crowd the card. The name is as typed into the game, often all
- * lowercase, so each word gets a capital; the rest is left alone (a group called "SDC" stays "SDC").
- */
-function formatGameMode(gameMode, groupName) {
-  if (!gameMode) return null;
-  if (gameMode !== 'Group') return gameMode;
-  if (!groupName) return 'Private Group';
-  const titledName = groupName.replace(/(^|\s)(\p{Ll})/gu, (match, space, letter) => space + letter.toUpperCase());
-  return <span title={`Private Group: ${titledName}`}>Private Group</span>;
-}
-
 function CommanderCard({ profile, location, onShowShip, onShowCredits }) {
   const { summary } = profile;
   const currentShip = summary.currentShip;
@@ -226,21 +215,7 @@ function CommanderCard({ profile, location, onShowShip, onShowCredits }) {
       </header>
       <KeyValueList items={[
         { label: 'Location', value: formatSystemName(location?.star_system), copyText: location?.star_system },
-        location?.is_docked
-          ? {
-            label: 'Docked At',
-            // A carrier with a known name reads "Name (CALLSIGN)"; anything else "Name (StationType)".
-            value: location.carrier_name
-              ? `${location.carrier_name} (${location.station_name})`
-              : `${location.station_name ?? '—'}${location.station_type ? ` (${location.station_type})` : ''}`,
-            copyText: location.station_name,
-          }
-          : location?.body && {
-            label: 'Near',
-            // Only a system's lone star has the system's own name, which Location already shows.
-            value: location.body === location.star_system ? 'Star' : location.body,
-            copyText: location.body,
-          },
+        describePlace(location),
         {
           label: 'Ship',
           value: (
