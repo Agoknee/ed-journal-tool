@@ -518,6 +518,7 @@ The overview table has a row for each carrier your commanders own, oldest first,
 - **Jump Timer:** a countdown to the jump's departure, or to the end of the cooldown (4 minutes 50 seconds after a jump departs, or 1 minute after one is cancelled). Click it to copy a Discord timestamp that counts down for everyone who reads it.
 - **Fuel:** tritium in the carrier's fuel depot, in tonnes
 - **Free Space:** the carrier's free cargo space, in tonnes
+- **Balance** and **Funded** (hidden until you turn them on in the table's settings): the carrier's bank balance, and how long it lasts, such as *2.2 years*, worked out as in the **Upkeep** tooltip on the [carrier's card](#carrier-details). Hover over the balance for the full amount, or the time for the date it runs out and the jumps it allows for.
 - **Notes:** your own note for the carrier
 
 Click a commander, squadron, carrier name, ID, system, or jump timer to copy it. Tick **Show Commanders With No Carrier** to add a row for each commander without a carrier.

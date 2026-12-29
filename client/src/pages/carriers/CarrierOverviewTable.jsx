@@ -1,8 +1,8 @@
 import CopyableText from '../../components/CopyableText.jsx';
 import DataTable from '../../components/DataTable.jsx';
-import { formatNumber } from '../../format.js';
+import { formatCredits, formatDate, formatFullCredits, formatNumber } from '../../format.js';
 import { useNow } from '../../hooks/use-now.js';
-import { buildOverviewRows, formatCountdown, getJumpLockLabel, getJumpState, renderSquadronId, renderSystemAndBody } from './carrier-display.jsx';
+import { buildOverviewRows, formatCountdown, formatYearsLeft, getFunding, getJumpLockLabel, getJumpState, renderSquadronId, renderSystemAndBody } from './carrier-display.jsx';
 import { NoteCell } from './NoteCell.jsx';
 
 const COUNTDOWN_UPDATE_INTERVAL_MS = 200;
@@ -80,6 +80,19 @@ export function CarrierOverviewTable({ commanderStatuses, carriers, includeComma
           align: 'right',
           shrink: true,
           render: ({ carrier }) => (carrier?.space_usage?.FreeSpace == null ? '—' : `${formatNumber(carrier.space_usage.FreeSpace)} t`),
+        },
+        { key: 'balance', label: 'Balance', isHiddenByDefault: true, sortValue: ({ carrier }) => carrier?.finance?.carrierBalance, align: 'right', shrink: true, render: ({ carrier }) => <span title={formatFullCredits(carrier?.finance?.carrierBalance)}>{formatCredits(carrier?.finance?.carrierBalance)}</span> },
+        {
+          key: 'funded',
+          label: 'Funded',
+          isHiddenByDefault: true,
+          sortValue: ({ carrier }) => (carrier && getFunding(carrier)?.until.getTime()),
+          align: 'right',
+          shrink: true,
+          render: ({ carrier }) => {
+            const funding = carrier && getFunding(carrier);
+            return funding ? <span title={`Funded Until ${formatDate(funding.until.toISOString())} (${funding.details})`}>{formatYearsLeft(funding.until)}</span> : '—';
+          },
         },
         { key: 'note', label: 'Notes', sortValue: ({ status, carrier }) => (carrier ? carrier.note : status.commanderNote), wrap: true, className: 'carrier-note-cell', render: ({ status, carrier }) => (carrier
           ? <NoteCell note={carrier.note} saveUrl={`/api/carrier-notes/${carrier.carrier_id}`} subjectLabel={carrier.name ?? carrier.callsign ?? 'carrier'} />

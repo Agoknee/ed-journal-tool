@@ -1,6 +1,6 @@
 import CopyableSystem from '../../components/CopyableSystem.jsx';
 import CopyableText from '../../components/CopyableText.jsx';
-import { formatSystemName } from '../../format.js';
+import { formatFullCredits, formatNumber, formatSystemName } from '../../format.js';
 
 /**
  * Carrier display helpers: labels, jump countdowns, and the overview rows (one per owned carrier,
@@ -110,4 +110,49 @@ export function renderSystemAndBody(starSystem, body) {
       {bodySuffix && <span className="muted small"> · {bodySuffix}</span>}
     </CopyableSystem>
   );
+}
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * How long the carrier's balance lasts, counted from when it was last reported: { until: Date,
+ * details: "9 years 12 days, with 2 jumps a week at ..." }, or null when that can't be told. Each
+ * week costs the upkeep plus the carrier's usual jumps (its rate over the last 8 weeks of Carrier
+ * History, at Frontier's cost per jump when known, or the estimate).
+ */
+export function getFunding(carrier) {
+  const balance = carrier.finance?.carrierBalance;
+  const balanceAt = Date.parse(carrier.stats_updated_at);
+  if (!(carrier.weekly_upkeep > 0) || !Number.isFinite(balance) || !Number.isFinite(balanceAt)) return null;
+  const perWeek = carrier.jumps?.perWeek ?? 0;
+  const costPerJump = carrier.jumps?.costPerJump ?? 0;
+  const until = new Date(balanceAt + Math.max(0, balance) / (carrier.weekly_upkeep + perWeek * costPerJump) * WEEK_MS);
+  const jumpNote = perWeek > 0
+    ? `, with ${formatNumber(Math.round(perWeek * 10) / 10)} jumps a week at ${formatFullCredits(costPerJump)} each (${carrier.jumps.costFrom ? 'Frontier\'s cost' : 'estimated'})`
+    : '';
+  return { until, details: `${formatTimeLeft(new Date(), until)}${jumpNote}` };
+}
+
+/** How long from now until then, in short for a table: "2.2 years", or "214 days" in the last year. */
+export function formatYearsLeft(then) {
+  const days = (then - Date.now()) / (24 * 60 * 60 * 1000);
+  if (days <= 0) return 'Overdue';
+  if (days < 365) return `${Math.floor(days)} ${Math.floor(days) === 1 ? 'day' : 'days'}`;
+  const years = Math.round(days / 365.25 * 10) / 10;
+  return `${formatNumber(years)} ${years === 1 ? 'year' : 'years'}`;
+}
+
+/** How long from now until then, in whole calendar years and days: "9 years 12 days". */
+function formatTimeLeft(now, then) {
+  if (then <= now) return 'overdue';
+  let years = 0;
+  const yearsOn = (count) => {
+    const date = new Date(now);
+    date.setFullYear(now.getFullYear() + count);
+    return date;
+  };
+  while (yearsOn(years + 1) <= then) years += 1;
+  const days = Math.floor((then - yearsOn(years)) / (24 * 60 * 60 * 1000));
+  const plural = (count, unit) => `${count} ${unit}${count === 1 ? '' : 's'}`;
+  return [years > 0 && plural(years, 'year'), (days > 0 || years === 0) && plural(days, 'day')].filter(Boolean).join(' ');
 }
