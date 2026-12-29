@@ -876,7 +876,7 @@ Not every kill is written to your journal, so the tracked count can lag behind t
 
 ### The Live Combat Panel
 
-While you're fighting for a stack, such as during an AFK massacre session, a combat panel appears inside that stack's card. It's meant to be kept open on your phone while the game runs on your PC. The panel shows when:
+While you're fighting for a stack, such as during an AFK massacre session, a combat panel appears inside that stack's card. (For any other fight, the [Combat](#combat) page has one.) It's meant to be kept open on your phone while the game runs on your PC. The panel shows when:
 
 - the commander's game is running (their journal is active)
 - they're in the stack's target system
@@ -1108,7 +1108,23 @@ A **session** starts when you drop into a combat zone, a resource extraction sit
 - **Going back to a zone:** the game often doesn't log a drop when you return to a zone, for example by dropping out at the planet it's at. So EDJT remembers where each zone was until you leave the system. Leave for supercruise and come back within 10 minutes, and it's the same session. Come back later, or after repairing at your carrier or dying, or log in there, and a new session starts in the zone.
 - **Only fights are kept:** a session needs a kill, a death, an attack on your ship, hull damage, or a Thargoid shutdown. A visit where nothing happened isn't listed.
 
-The filter bar at the top searches sessions, kills, and deaths, and chooses the period for the whole page. The tiles sum up:
+### The Current Fight
+
+While you're fighting, with or without a mission, the page starts with the session under way, in the same style as the [live combat panel](#the-live-combat-panel) on a massacre stack, with the same badges, figures, and warnings. The differences are:
+
+- **Earned** takes the place of **Time to finish**: the bounties and combat bonds from this session's kills, at face value, and how much that is an hour. Hover over it to see the two apart.
+- Hovering over **Kills / hour** lists your kills by faction.
+- There's no **AFK Monitor** button, as that goes with a massacre stack.
+
+In a conflict zone, a resource extraction site, or a compromised nav beacon, it appears as soon as you arrive. Anywhere else, such as a nav beacon or a ring, it appears at your first kill, since you may only be there to scan or mine. It goes when you leave.
+
+Unlike the sessions listed below it, the panel starts from zero whenever you drop in again, even if you were only gone for a few minutes. If you return to a zone and the game doesn't log the drop, the panel appears at your next kill.
+
+![The live combat panel on the Combat page](images/combat-current.png)
+
+### Combat History
+
+The filter bar searches sessions, kills, and deaths, and chooses the period for the whole page. The tiles sum up:
 
 - **Kills:** how many, split into bounty kills and combat bond kills
 - **Earned:** the face value of the bounties and bonds. Handing them in often pays a bonus on top.

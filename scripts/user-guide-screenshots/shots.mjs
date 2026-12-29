@@ -195,6 +195,8 @@ export const shots = [
     await scrollToSelector('#hauling-selected', 8)(page);
   } },
 
+  // From the simulated session: the panel only shows while someone is fighting.
+  section('combat-current', 'combat', null, { isSimulated: true, settle: 4000 }),
   section('combat', 'combat'),
   section('combat-heatmap', 'combat', 'combat-heatmap'),
   section('combat-sessions', 'combat', 'combat-sessions'),
