@@ -629,9 +629,8 @@ The filters at the top choose which jumps are counted, listed, and drawn on the 
   - **Multicrew Jumps:** jumps made as crew in another commander's ship
   - **Carrier Jumps:** jumps made on a fleet carrier
 - **Ship, star class, allegiance, economy, government, and security:** each menu lists only the values found in the chosen period, with how many jumps have each one
-- **First visits only:** only each commander's first jump into a system, by ship or carrier
 
-**Clear filters** resets the menus and the first-visits box.
+**Clear filters** resets the menus.
 
 ### Totals
 
@@ -652,6 +651,8 @@ With **All Commanders** chosen, a table breaks the same figures down by commande
 - the ship, with its name
 - the system's security
 - the jump's distance, and the fuel it used
+
+Tick **First visits only** to see only each commander's first jump into a system, by ship or carrier. It changes the list and the galaxy map, not the totals above.
 
 Some systems are shown with a short designation in front of their name, such as `N0 (HIP 58832)`. Searches match the designation too.
 

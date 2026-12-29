@@ -42,22 +42,20 @@ export default function TravelPage({ commanderFilter }) {
     ...queryParams,
     type: jumpType,
     ...choiceFilters,
-    firstVisit: isFirstVisitOnly ? '1' : '',
   };
-  const tableState = useTableState({ tableId: 'travel.jumps', defaultSort: 'timestamp', resetKey: JSON.stringify(filterParams) });
+  // Only the jump list and the map: totals of first visits alone make no sense (no repeats, bar
+  // one commander following another).
+  const historyParams = { ...filterParams, firstVisit: isFirstVisitOnly ? '1' : '' };
+  const tableState = useTableState({ tableId: 'travel.jumps', defaultSort: 'timestamp', resetKey: JSON.stringify(historyParams) });
 
   const summaryRequest = useApi('/api/stats/travel/summary', filterParams);
   const choicesRequest = useApi('/api/stats/travel/filters', rangeParams);
-  const jumpsRequest = useApi('/api/stats/travel/jumps', { ...filterParams, ...tableState.queryParams });
+  const jumpsRequest = useApi('/api/stats/travel/jumps', { ...historyParams, ...tableState.queryParams });
   const selectedJumpTypeLabel = JUMP_TYPE_OPTIONS.find((option) => option.value === jumpType).label;
   const choices = choicesRequest.data;
 
   const updateChoiceFilter = (name, value) => setChoiceFilters((current) => ({ ...current, [name]: value }));
-  const hasExtraFilters = isFirstVisitOnly || Object.values(choiceFilters).some(Boolean);
-  const clearExtraFilters = () => {
-    setChoiceFilters(NO_CHOICE_FILTERS);
-    setIsFirstVisitOnly(false);
-  };
+  const hasChoiceFilters = Object.values(choiceFilters).some(Boolean);
 
   return (
     <>
@@ -74,11 +72,7 @@ export default function TravelPage({ commanderFilter }) {
           <ChoiceSelect label="All Economies" value={choiceFilters.economy} choices={choices?.economies} onChange={(value) => updateChoiceFilter('economy', value)} />
           <ChoiceSelect label="All Governments" value={choiceFilters.government} choices={choices?.governments} onChange={(value) => updateChoiceFilter('government', value)} />
           <ChoiceSelect label="All Security" value={choiceFilters.security} choices={choices?.securities} onChange={(value) => updateChoiceFilter('security', value)} />
-          <label className="checkbox">
-            <input type="checkbox" checked={isFirstVisitOnly} onChange={(changeEvent) => setIsFirstVisitOnly(changeEvent.target.checked)} />
-            First visits only
-          </label>
-          {hasExtraFilters && <button type="button" onClick={clearExtraFilters}>Clear filters</button>}
+          {hasChoiceFilters && <button type="button" onClick={() => setChoiceFilters(NO_CHOICE_FILTERS)}>Clear filters</button>}
         </div>
 
         <LoadingState requestState={summaryRequest}>
@@ -124,20 +118,26 @@ export default function TravelPage({ commanderFilter }) {
 
         <div className="travel-history-header">
           <h3 id="travel-history" className="subheading">Jump history</h3>
-          <button
-            type="button"
-            className={isMapShown ? 'travel-map-toggle travel-map-toggle-on' : 'travel-map-toggle'}
-            aria-pressed={isMapShown}
-            onClick={() => setIsMapShown(!isMapShown)}
-            title="A 3D map of the jumps these filters pick, with a time-lapse replay"
-          >
-            <GalaxyIcon />
-            {isMapShown ? 'Hide Galaxy Map' : 'Show Galaxy Map'}
-          </button>
+          <div className="travel-history-controls">
+            <label className="checkbox" title="Only each commander's first jump into a system, by ship or carrier, in the list and on the map">
+              <input type="checkbox" checked={isFirstVisitOnly} onChange={(changeEvent) => setIsFirstVisitOnly(changeEvent.target.checked)} />
+              First visits only
+            </label>
+            <button
+              type="button"
+              className={isMapShown ? 'travel-map-toggle travel-map-toggle-on' : 'travel-map-toggle'}
+              aria-pressed={isMapShown}
+              onClick={() => setIsMapShown(!isMapShown)}
+              title="A 3D map of the jumps these filters pick, with a time-lapse replay"
+            >
+              <GalaxyIcon />
+              {isMapShown ? 'Hide Galaxy Map' : 'Show Galaxy Map'}
+            </button>
+          </div>
         </div>
         {isMapShown && (
           <Suspense fallback={<div className="galaxy-map"><div className="galaxy-message">Warming up the galaxy map…</div></div>}>
-            <GalaxyMap params={filterParams} commanderFilter={commanderFilter} />
+            <GalaxyMap params={historyParams} commanderFilter={commanderFilter} />
           </Suspense>
         )}
         <DataTable
