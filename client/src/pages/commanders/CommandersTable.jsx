@@ -135,6 +135,7 @@ export default function CommandersTable({ commanders, commanderFilter, locations
     {
       key: 'route',
       label: 'Route',
+      shrink: true,
       render: (profile) => {
         const location = locationOf(profile);
         return profile.summary.currentShip && (
