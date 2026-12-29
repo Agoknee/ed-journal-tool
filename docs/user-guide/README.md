@@ -384,7 +384,7 @@ Beside the ship's name, open or folded, you can also:
 
 Further down, Fleet lists:
 
-- **Vehicle hangars:** the SRV and fighter hangars fitted to your ships
+- **Vehicle hangars:** the planetary vehicle (SRV) and vessel (fighter) hangars fitted to your ships
 - **Vehicles used:** every SRV and fighter you've launched, with its loadouts, how many times you launched it, how many times your crew did, and when it was last used
 - **Stored modules:** every module in storage, with its engineering, where it's stored, and its value. **Location** shows the station or carrier, with its system underneath (click the system to copy it). A module stored on a carrier is shown where the carrier is now. A module being transferred shows **In transit, arrives in** the time left, and where it's going. The search box at the right of the heading finds modules by name, rating, engineering, station, or system; each word you type has to match, so *5a fsd kedonen* finds 5A frame shift drives stored in Kedonen.
 

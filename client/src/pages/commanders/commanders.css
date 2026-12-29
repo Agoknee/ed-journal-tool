@@ -120,7 +120,8 @@
 .loadout-row-off .loadout-name, .loadout-row-off .loadout-rating { opacity: 0.5; }
 .loadout-slot { color: var(--color-text-muted); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
 .loadout-rating { font-weight: 600; font-variant-numeric: tabular-nums; }
-.loadout-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Long names wrap ("Mk II Supercharge Optimised FSD (SCO)"). */
+.loadout-name { overflow-wrap: anywhere; }
 .loadout-mount { color: var(--color-text-muted); font-size: 0.85em; }
 .loadout-engineering { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 0.85rem; overflow: hidden; white-space: nowrap; }
 .loadout-blueprint { color: var(--color-accent); overflow: hidden; text-overflow: ellipsis; }
