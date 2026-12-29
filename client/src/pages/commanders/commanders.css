@@ -169,3 +169,12 @@
 .squadron-heading h3 { margin: 0; font-size: 1.1rem; }
 .squadron-motto { margin: 6px 0 2px; font-style: italic; }
 .squadron-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 8px 32px; align-items: start; margin-top: 16px; }
+
+/* Commander Details as a table (CommandersTable.jsx). A squadron's name and a rank's wrap: with the
+   two-line cells beside them, that costs no height and keeps the table from growing much wider. */
+.commanders-table-lines { line-height: 1.35; scroll-margin-top: 110px; }
+.commanders-table-seen { white-space: nowrap; }
+.data-table td.commanders-table-squadron { white-space: normal; min-width: 170px; }
+.data-table .commanders-table-rank { white-space: normal; text-align: center; padding-left: 5px; padding-right: 5px; }
+.commanders-table-rank .sort-button { white-space: normal; text-align: center; }
+.commanders-table-rank-content { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; font-size: 0.75rem; line-height: 1.15; }

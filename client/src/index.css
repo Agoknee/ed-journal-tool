@@ -368,7 +368,11 @@ button.last-tick:hover { border-color: var(--color-border); }
   padding: 12px; border-radius: 8px; background: var(--color-surface-raised); border: 1px solid var(--color-border);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 }
-.reporting-panel { text-align: left; font-size: 0.9rem; }
+/* In a table, which would cut it off: placed on the screen (ReportingStatusButton), above narrow screens' own rule below. */
+@media (min-width: 861px) {
+  .reporting-popover-in-table { position: fixed; right: auto; left: var(--popover-left); top: var(--popover-top); }
+}
+.reporting-panel { text-align: left; font-size: 0.9rem; white-space: normal; }
 .reporting-panel-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
 .reporting-panel-top .reporting-services { flex: 1; }
 .reporting-panel .reporting-pause-all { flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }

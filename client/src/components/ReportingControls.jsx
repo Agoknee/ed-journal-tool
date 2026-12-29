@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { postJson } from '../api.js';
 import { formatNumber, formatRelativeTime } from '../format.js';
 import {
@@ -43,11 +43,30 @@ async function changeReporting(path, body) {
  * panel with what's sent and paused. Nothing shows for a commander without any service turned on,
  * nor for an offline one whose reporting is fine: a green dot there read as the game running. An
  * offline commander's button stays when it needs attention (paused, a catch-up, a service stopped).
+ * In a table (isInTable), the panel is placed on the screen under the button: the table scrolls
+ * sideways, so it would cut off a panel placed inside it.
  */
-export function ReportingStatusButton({ commanderId, isOnline = false }) {
+export function ReportingStatusButton({ commanderId, isOnline = false, isInTable = false }) {
   const reportingRequest = useReporting();
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef(null);
+  const [popoverPosition, setPopoverPosition] = useState(null);
+
+  useLayoutEffect(() => {
+    if (!isOpen || !isInTable) return undefined;
+    const placePopover = () => {
+      const { left, bottom } = containerRef.current.getBoundingClientRect();
+      setPopoverPosition({ left, top: bottom + 6 });
+    };
+    placePopover();
+    // Captured, as the table's own scrolling doesn't reach the window.
+    window.addEventListener('scroll', placePopover, true);
+    window.addEventListener('resize', placePopover);
+    return () => {
+      window.removeEventListener('scroll', placePopover, true);
+      window.removeEventListener('resize', placePopover);
+    };
+  }, [isOpen, isInTable]);
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -78,7 +97,7 @@ export function ReportingStatusButton({ commanderId, isOnline = false }) {
         <span className={`status-dot status-dot-${tone}`} />
         Reporting
       </button>
-      {isOpen && <div className="reporting-popover"><ReportingPanel reporting={reporting} commander={commander} /></div>}
+      {isOpen && <div className={isInTable ? 'reporting-popover reporting-popover-in-table' : 'reporting-popover'} style={isInTable && popoverPosition ? { '--popover-left': `${popoverPosition.left}px`, '--popover-top': `${popoverPosition.top}px` } : undefined}><ReportingPanel reporting={reporting} commander={commander} /></div>}
     </div>
   );
 }

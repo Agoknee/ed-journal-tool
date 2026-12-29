@@ -298,6 +298,14 @@ Below the overview, each commander has a card. Commanders playing right now come
 
 The two orange route buttons in a card's header plan a route for the commander's current ship (see [Route Planning](#route-planning)).
 
+Tick **Show As Table** at the top right to show the commanders as a table instead, one row each, which is easier for comparing them. Your browser remembers the choice. In the table:
+
+- Related values share a column: the FID is under the commander's name, the station or body under the system, the ship's type under its name, the fleet's value under the number of ships, and the squadron rank under the squadron.
+- **Credits** also shows the balance of the commander's own fleet carrier (**FC**), if they have one. A squadron's carrier isn't counted.
+- **Status** shows whether they're online, with the game mode underneath, or when they were last seen.
+- Click a column's heading to sort by it. Ranks sort by how high they are, and **Status** by when each commander was last seen.
+- The ranks are hidden until you turn them on, each in its own column, with the gear at the right. The gear also hides other columns and changes their order. If the columns don't all fit, the table scrolls sideways.
+
 A commander with [reporting](#reporting) turned on has a **Reporting** button with a coloured dot: green while sending, amber while something is paused or waiting for your decision, and red when a service has stopped. The button shows while the commander is playing. While they're offline, it only shows when it's amber or red, so a green dot never suggests the game is running. Pausing and resuming are always in [Settings](#reporting) too. Click the button to open the reporting panel:
 
 - each service turned on for the commander (EDDN, Inara, or EDSM), with how many messages are waiting, how many were sent in the last day, and how many failed
