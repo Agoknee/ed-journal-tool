@@ -412,6 +412,7 @@ export default defineStatModule({
         MAX(CASE WHEN jump_type = 'fsd' THEN jump_distance END) AS longest_fsd_jump_ly,
         COALESCE(SUM(fuel_used), 0) AS fuel_used_tonnes,
         COUNT(DISTINCT system_address) AS unique_systems,
+        COUNT(system_address) - COUNT(DISTINCT system_address) AS repeat_visits,
         COALESCE(SUM(is_first_visit), 0) AS first_visits,
         COALESCE(SUM(is_taxi), 0) AS taxi_jumps,
         MIN(timestamp) AS first_jump_at,
@@ -429,6 +430,13 @@ export default defineStatModule({
       const combined = database.prepare(`
         SELECT ${summaryColumns} FROM travel_jumps AS jumps ${sqlFilter.whereClause}
       `).get(...sqlFilter.parameters);
+
+      // How many systems the repeat visits were to.
+      combined.revisited_systems = database.prepare(`
+        SELECT COUNT(*) AS count FROM (
+          SELECT 1 FROM travel_jumps AS jumps ${sqlFilter.whereClause} GROUP BY system_address HAVING COUNT(system_address) > 1
+        )
+      `).get(...sqlFilter.parameters).count;
 
       response.json({ combined, perCommander });
     });

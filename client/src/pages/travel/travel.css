@@ -2,6 +2,7 @@
 .travel-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 10px; }
 .travel-history-header { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin: 20px 0 10px; }
 .travel-history-header .subheading { margin: 0; }
+.travel-history-controls { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
 .travel-map-toggle { display: inline-flex; gap: 8px; align-items: center; }
 .travel-map-toggle-on { border-color: var(--color-accent); background: var(--color-accent-soft); color: var(--color-accent); }
 .travel-first-visit { color: var(--color-live); font-size: 0.75rem; margin-left: 6px; }
