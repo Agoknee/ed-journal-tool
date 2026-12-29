@@ -74,7 +74,7 @@ function MassacreStack({ stack, combat, shipStatus, showCommander }) {
         </div>
       </header>
 
-      {isCombatForStack(combat, stack) && <CombatSessionPanel combat={combat} shipStatus={shipStatus} targetFaction={stack.targetFaction} killsRemaining={totals.killsRemaining} />}
+      {isCombatForStack(combat, stack) && <CombatSessionPanel combat={combat} shipStatus={shipStatus} stack={{ targetFaction: stack.targetFaction, killsRemaining: totals.killsRemaining }} />}
 
       <StatGrid>
         <StackRewardCard reward={totals.reward} wingReward={totals.wingReward} missions={stack.missions} />

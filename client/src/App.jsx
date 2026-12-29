@@ -119,6 +119,7 @@ const PAGES = [
     label: 'Combat',
     component: CombatPage,
     subSections: [
+      // No Current Session entry, as for Mining: it's only there while fighting, at the top.
       { label: 'Overview' },
       { label: 'Kills Over Time', targetId: 'combat-timeline' },
       { label: 'When You Fight', targetId: 'combat-heatmap' },

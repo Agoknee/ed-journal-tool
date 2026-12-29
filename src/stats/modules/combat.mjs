@@ -40,6 +40,9 @@ export const KILL_SESSION_BACKDATE_S = 60;
 const SCAN_SESSION_BACKDATE_S = 30;
 // Drop types for combat instances: "$MULTIPLAYER_SCENARIO..." (RES) and "$Warzone_..." (conflict zones).
 export const COMBAT_DROP_PATTERN = /\$MULTIPLAYER|\$Warzone/i;
+// Places only visited to fight (combat_sessions.kind). Rings, nav beacons and the rest are also
+// visited to mine or scan, so a session there is only a fight once there's a kill.
+const FIGHTING_KINDS = new Set(['ax_conflict_zone', 'conflict_zone', 'power_conflict_zone', 'resource_extraction_site', 'compromised_nav_beacon']);
 
 export default defineStatModule({
   name: 'combat',
@@ -297,14 +300,25 @@ export default defineStatModule({
       SELECT COUNT(*) AS count, MAX(timestamp) AS lastAt FROM combat_events WHERE commander_id = ? AND type = 'scan'
     `);
 
+    // From the Combat History module's tables, which already have these, rather than kept twice.
+    const selectEarned = database.prepare(`
+      SELECT COALESCE(SUM(CASE WHEN kind = 'bounty' THEN reward END), 0) AS bounties, COALESCE(SUM(CASE WHEN kind <> 'bounty' THEN reward END), 0) AS bonds
+      FROM combat_kills WHERE commander_id = ? AND timestamp >= ?
+    `);
+    const selectOpenSessionKind = database.prepare(`
+      SELECT kind FROM combat_sessions WHERE commander_id = ? AND ended_at IS NULL ORDER BY started_at DESC LIMIT 1
+    `);
+
     // GET /api/stats/combat/status?commander=
-    // Each commander's current or latest combat session, with kills per victim faction. A session
-    // only counts as under way while the commander's journal is active (the game is running).
+    // Each commander's current or latest combat session, with kills per victim faction and what
+    // they've paid. A session only counts as under way while the commander's journal is active (the
+    // game is running); isFight says whether it's one for the Combat page's live panel.
     router.get('/status', (request, response) => {
       const commanderId = getCommanderIdFilter(request.query);
       const commanders = selectStatus.all(commanderId, commanderId).map((row) => {
         const kills = selectKillsByFaction.all(row.commander_id);
         const scans = selectScans.get(row.commander_id);
+        const isActive = !row.session_ended_at && Boolean(row.is_journal_active);
         const fuelHours = row.previous_fuel_at ? (Date.parse(row.fuel_at) - Date.parse(row.previous_fuel_at)) / 3_600_000 : 0;
         const fuelPerHour = fuelHours > 0 && row.previous_fuel_main > row.fuel_main ? (row.previous_fuel_main - row.fuel_main) / fuelHours : null;
         return {
@@ -315,7 +329,8 @@ export default defineStatModule({
           session: {
             startedAt: row.session_started_at,
             endedAt: row.session_ended_at,
-            isActive: !row.session_ended_at && Boolean(row.is_journal_active),
+            isActive,
+            isFight: isActive && (kills.length > 0 || FIGHTING_KINDS.has(selectOpenSessionKind.get(row.commander_id)?.kind)),
             location: row.session_location,
             system: row.session_system,
           },
@@ -324,6 +339,7 @@ export default defineStatModule({
             lastAt: kills.map((faction) => faction.lastAt).sort().at(-1) ?? null,
             byFaction: kills,
           },
+          earned: { ...selectEarned.get(row.commander_id, row.session_started_at) },
           scans: { total: scans.count, lastAt: scans.lastAt },
           fuel: row.fuel_main === null ? null : {
             main: row.fuel_main,

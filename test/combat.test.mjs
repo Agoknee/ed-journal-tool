@@ -53,6 +53,47 @@ test('combat: a session in a RES with kills, scans, fuel, fighter, shields and h
   assert.equal(combat.fighterHull.health, 0.5, 'damage while flying the fighter yourself is ignored');
 });
 
+/** The status while playing: the journal counts as active, as it does while the game runs. */
+async function liveCombatFor(events) {
+  const fixture = await createFixture();
+  try {
+    fixture.writeJournal([...sessionStart({ ship: 'anaconda' }), FIGHTER_SHIP, ...events]);
+    await fixture.build();
+    fixture.database.exec('UPDATE journal_files SET is_active = 1');
+    return (await fixture.get(`/api/stats/combat/status?commander=${fixture.commanderId()}`)).body.commanders[0];
+  } finally {
+    await fixture.close();
+  }
+}
+
+test('combat: what the session under way has earned, without the one before', async () => {
+  const combat = await liveCombatFor([
+    event('SupercruiseDestinationDrop', { Type: '$MULTIPLAYER_SCENARIO79_TITLE;' }, T(3)),
+    event('Bounty', { VictimFaction: 'Pirates', TotalReward: 5000 }, T(4)),
+    event('SupercruiseEntry', { StarSystem: 'Anana' }, T(5)),
+    event('SupercruiseDestinationDrop', { Type: '$Warzone_PointRace_Low;' }, T(6)),
+    event('Bounty', { VictimFaction: 'Pirates', TotalReward: 1000 }, T(7)),
+    event('FactionKillBond', { VictimFaction: 'Rebels', AwardingFaction: 'Locals', Reward: 300 }, T(8)),
+  ]);
+  assert.equal(combat.session.isFight, true);
+  assert.deepEqual(combat.earned, { bounties: 1000, bonds: 300 });
+});
+
+test('combat: a fight from arriving where people only fight, elsewhere from the first kill', async () => {
+  const isFight = async (events) => (await liveCombatFor(events)).session.isFight;
+  const drop = (type) => event('SupercruiseDestinationDrop', { Type: type }, T(3));
+  const kill = event('Bounty', { VictimFaction: 'Pirates', TotalReward: 1000 }, T(5));
+  const ring = event('Location', { StarSystem: 'Anana', Body: 'Anana 1 A Ring', BodyType: 'PlanetaryRing' }, T(3));
+  const scan = event('ReceiveText', { From: 'Pirate', Message: '$Pirate_OnStartScanCargo07;', Channel: 'npc' }, T(4));
+  assert.equal(await isFight([drop('$MULTIPLAYER_SCENARIO79_TITLE;')]), true, 'a Resource Extraction Site');
+  assert.equal(await isFight([drop('$Warzone_PointRace_Low;')]), true, 'a conflict zone');
+  assert.equal(await isFight([drop('$MULTIPLAYER_SCENARIO42_TITLE;')]), false, 'a nav beacon, perhaps only to scan it');
+  assert.equal(await isFight([ring, scan]), false, 'a miner scanned by pirates');
+  assert.equal(await isFight([ring, scan, kill]), true);
+  assert.equal(await isFight([kill]), true, 'a kill anywhere else');
+  assert.equal(await isFight([drop('$MULTIPLAYER_SCENARIO79_TITLE;'), kill, event('SupercruiseEntry', { StarSystem: 'Anana' }, T(6))]), false, 'left');
+});
+
 test('combat: a fighter lost to a jump isn’t "destroyed"; a real loss is', async () => {
   const launched = [
     event('SupercruiseDestinationDrop', { Type: '$MULTIPLAYER_SCENARIO79_TITLE;' }, T(3)),
