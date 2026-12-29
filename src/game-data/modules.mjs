@@ -15,6 +15,14 @@ const RATING_EXCEPTIONS = {
 };
 // Guardian modules have a size but no class in their item name ("int_guardianpowerplant_size5").
 const CLASSLESS_RATINGS = { int_guardianpowerplant: 'A', int_guardianpowerdistributor: 'A', int_guardianfsdbooster: 'H' };
+// Modules with neither in their item name, which come in one size and rating (outfitting.csv again).
+const UNSIZED_RATINGS = {
+  int_supercruiseassist: '1E', int_dockingcomputer_standard: '1E', int_dockingcomputer_advanced: '1E', int_detailedsurfacescanner_tiny: '1I',
+  hpt_chafflauncher_tiny: '0I', hpt_heatsinklauncher_turret_tiny: '0I', hpt_causticsinklauncher_turret_tiny: '0I', hpt_plasmapointdefence_turret_tiny: '0I',
+  hpt_electroniccountermeasure_tiny: '0F', hpt_antiunknownshutdown_tiny: '0F', hpt_antiunknownshutdown_tiny_v2: '0E',
+  hpt_xenoscanner_basic_tiny: '0E', hpt_xenoscannermk2_basic_tiny: '0C', hpt_xenoscanner_advanced_tiny: '0C',
+  hpt_scanjammer: '0F', hpt_manifestscanneutraliser: '0E',
+};
 const ARMOUR_NAMES = { grade1: 'Lightweight Alloy', grade2: 'Reinforced Alloy', grade3: 'Military Grade Composite', mirrored: 'Mirrored Surface Composite', reactive: 'Reactive Surface Composite' };
 const HARDPOINT_SIZES = ['small', 'medium', 'large', 'huge'];
 const HARDPOINT_MOUNTS = { fixed: 'Fixed', gimbal: 'Gimballed', turret: 'Turreted' };
@@ -39,7 +47,7 @@ const VARIANT_NAMES = {
   int_mkiiagileboost_engine_size5_class5: 'Mk II Agile Boost Thrusters',
   int_hyperdrive_overcharge_size8_class5_overchargebooster_mkii: 'Mk II Supercharge Optimised FSD (SCO)',
 };
-// Hangars that came free are named so by the game ("Mk II Large Planetary Vehicle Hangar (Free)").
+// Hangars that cost no credits, such as ones bought with ARX, are named so by the game ("Mk II Large Planetary Vehicle Hangar (Free)").
 const FREE_HANGAR_PATTERN = /^int_\w*bay\w*_free$/;
 const FREE_SUFFIX = ' (Free)';
 // Logged names the game shows differently: one it has since changed (the logged name is the one from
@@ -47,6 +55,7 @@ const FREE_SUFFIX = ' (Free)';
 const RENAMED_MODULES = {
   'Fighter Hangar': 'Vessel Hangar',
   'Bi-Weave Shield': 'Bi-Weave Shield Generator', 'Prismatic Shield': 'Prismatic Shield Generator',
+  'Guardian Power Plant': 'Guardian Hybrid Power Plant', 'Guardian Power Distributor': 'Guardian Hybrid Power Distributor',
 };
 // Cosmetic slots, left out of loadouts. Hologram is the Caspian Explorer's.
 const COSMETIC_SLOT_PATTERN = /^(PaintJob|Decal\d|ShipName\d|ShipID\d|Bobble\d+|VesselVoice|WeaponColour|EngineColour|ShipKit|StringLights|ShipCockpit|CargoHatch$|Hologram$)/i;
@@ -111,8 +120,9 @@ export function getCurrentModuleName(item, loggedName) {
   return VARIANT_NAMES[item] ?? RENAMED_MODULES[loggedName] ?? loggedName;
 }
 
-/** "int_hyperdrive_size5_class5" -> "5A"; null for modules without a size in their item name. */
+/** "int_hyperdrive_size5_class5" -> "5A"; null for weapons, armour, and others without a known rating. */
 function getRating(item) {
+  if (UNSIZED_RATINGS[item]) return UNSIZED_RATINGS[item];
   const sized = SIZED_ITEM_PATTERN.exec(item);
   if (sized) return `${sized[1]}${RATING_EXCEPTIONS[getBaseItem(item)]?.[sized[2]] ?? CLASS_LETTERS[Number(sized[2])] ?? ''}`;
   const classless = /^(.+)_size(\d+)$/.exec(item);
@@ -132,7 +142,7 @@ export function createModuleDescriber(localisedNames) {
   for (const [item, name] of localisedNames) {
     // The first name logged for any size or mount of the module, as the names come in.
     const nameKey = getNameKey(item);
-    if (nameKey !== item && !namesByKey.has(nameKey)) namesByKey.set(nameKey, name.replace(FREE_SUFFIX, ''));
+    if (nameKey !== item && !namesByKey.has(nameKey)) namesByKey.set(nameKey, RENAMED_MODULES[name] ?? name.replace(FREE_SUFFIX, ''));
   }
   const getSharedName = (item) => {
     const nameKey = getNameKey(item);

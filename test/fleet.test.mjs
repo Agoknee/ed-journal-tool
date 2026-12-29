@@ -206,10 +206,21 @@ test('fleet: a module never named by the game is named after its own variant, no
     int_shieldgenerator_size6_class3_fast: 'Bi-Weave Shield Generator',
     hpt_atmulticannon_fixed_medium: 'AX Multi-Cannon', hpt_atmulticannon_turret_large_v2: 'Enhanced AX Multi-Cannon', hpt_atmulticannon_gimbal_medium: 'Enhanced AX Multi-Cannon',
     int_passengercabin_size4_class2: 'BC Passenger Cabin', int_passengercabin_size6_class1: 'EC Passenger Cabin',
-    int_engine_size3_class5_fast: 'Enhanced Performance Thrusters', int_guardianpowerplant_size5: 'Guardian Power Plant',
+    int_engine_size3_class5_fast: 'Enhanced Performance Thrusters', int_guardianpowerplant_size5: 'Guardian Hybrid Power Plant', int_guardianpowerplant_size4: 'Guardian Hybrid Power Plant',
     int_largebuggybay_size4_class3: 'Large Planetary Vehicle Hangar', int_largebuggybay_size4_class3_free: 'Large Planetary Vehicle Hangar (Free)',
   };
   assert.deepEqual(Object.fromEntries(Object.keys(names).map((item) => [item, describe({ item }).name])), names);
+});
+
+test('fleet: ratings of modules whose item name has no size or class', () => {
+  const describe = createModuleDescriber(new Map());
+  const ratings = {
+    int_supercruiseassist: '1E', int_dockingcomputer_advanced: '1E', int_detailedsurfacescanner_tiny: '1I',
+    hpt_plasmapointdefence_turret_tiny: '0I', hpt_scanjammer: '0F', hpt_shieldbooster_size0_class5: '0A',
+    int_largecargorack_size7_class1: '7D', int_mkii_passengercabin_size6_class1: '6D', int_expmodulestabiliser_size3_class3: '3F',
+    hpt_multicannon_gimbal_small: null, python_armour_grade3: null,
+  };
+  assert.deepEqual(Object.fromEntries(Object.keys(ratings).map((item) => [item, describe({ item }).rating])), ratings);
 });
 
 test('fleet: slot names, the ones only some ships have included', () => {
