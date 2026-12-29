@@ -629,13 +629,13 @@ The filters at the top choose which jumps are counted, listed, and drawn on the 
   - **Multicrew Jumps:** jumps made as crew in another commander's ship
   - **Carrier Jumps:** jumps made on a fleet carrier
 - **Ship, star class, allegiance, economy, government, and security:** each menu lists only the values found in the chosen period, with how many jumps have each one
-- **First visits only:** only each commander's first jump into a system
+- **First visits only:** only each commander's first jump into a system, by ship or carrier
 
 **Clear filters** resets the menus and the first-visits box.
 
 ### Totals
 
-The tiles show the number of jumps (of the type chosen) and the distance travelled, then normal jumps (and how many were by taxi), supercharged jumps (and their share of FSD jumps), synthesis-boosted jumps, carrier jumps (and the distance), unique systems (and the longest jump), and first visits.
+The tiles show the number of jumps (of the type chosen) and the distance travelled, then normal jumps (and how many were by taxi), supercharged jumps (and their share of FSD jumps), synthesis-boosted jumps, carrier jumps (and the distance), unique systems (and the longest jump), and repeat visits: jumps back into a system already jumped to, and how many systems they were to. The unique systems and the repeat visits add up to the number of jumps.
 
 With **All Commanders** chosen, a table breaks the same figures down by commander, with each commander's last jump.
 

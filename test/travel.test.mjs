@@ -83,6 +83,12 @@ test('travel: jumps record the ship, star class, system details and first visits
     const summary = await get('/summary?ship=anaconda');
     assert.equal(summary.combined.total_jumps, 3);
     assert.equal(summary.combined.first_visits, 2);
+    assert.equal(summary.combined.unique_systems, 2);
+    assert.equal(summary.combined.repeat_visits, 1, 'back in Alpha');
+    assert.equal(summary.combined.revisited_systems, 1);
+    assert.equal(summary.perCommander[0].repeat_visits, 1);
+    const taxiSummary = (await get('/summary?type=taxi')).combined;
+    assert.deepEqual([taxiSummary.repeat_visits, taxiSummary.revisited_systems], [0, 0]);
 
     const filters = await get('/filters');
     assert.deepEqual(filters.ships, [{ value: 'anaconda', count: 3, label: 'Anaconda' }]);

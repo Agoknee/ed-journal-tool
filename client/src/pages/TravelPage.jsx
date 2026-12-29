@@ -61,7 +61,7 @@ export default function TravelPage({ commanderFilter }) {
 
   return (
     <>
-      <Section title="Jumps" description="Supercharged jumps use a neutron star or white dwarf FSD boost. Synthesis-boosted jumps used FSD injection. A first visit is the commander's first jump into a system in these journals.">
+      <Section title="Jumps" description="Supercharged jumps use a neutron star or white dwarf FSD boost. Synthesis-boosted jumps used FSD injection. A first visit is the commander's first jump into a system in these journals, by ship or carrier.">
         <FilterBar filters={filters} updateFilter={updateFilter} searchPlaceholder="Search system…">
           <select value={jumpType} onChange={(changeEvent) => setJumpType(changeEvent.target.value)} aria-label="Jump type">
             {JUMP_TYPE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
@@ -92,7 +92,12 @@ export default function TravelPage({ commanderFilter }) {
                 <StatCard label="Synthesis boosted" value={formatNumber(combined.synthesis_boosted_jumps)} />
                 <StatCard label="Carrier jumps" value={formatNumber(combined.carrier_jumps)} detail={formatLightYears(combined.carrier_distance_ly)} />
                 <StatCard label="Unique systems" value={formatNumber(combined.unique_systems)} detail={`Longest jump ${formatLightYears(combined.longest_fsd_jump_ly)}`} />
-                <StatCard label="First visits" value={formatNumber(combined.first_visits)} tone="live" detail="jumps into a system for the first time" />
+                <StatCard
+                  label="Repeat visits"
+                  value={formatNumber(combined.repeat_visits)}
+                  detail={`to ${formatNumber(combined.revisited_systems)} ${combined.revisited_systems === 1 ? 'system' : 'systems'}`}
+                  title="Jumps into a system already jumped to, counting only the jumps chosen above: all jumps less the unique systems"
+                />
               </StatGrid>
               {commanderFilter === 'all' && perCommander.length > 1 && (
                 <DataTable
@@ -108,7 +113,7 @@ export default function TravelPage({ commanderFilter }) {
                     { key: 'carrier_jumps', label: 'Carrier', align: 'right' },
                     { key: 'total_distance_ly', label: 'Distance', align: 'right', render: (row) => formatLightYears(row.total_distance_ly) },
                     { key: 'unique_systems', label: 'Systems', align: 'right' },
-                    { key: 'first_visits', label: 'First visits', align: 'right' },
+                    { key: 'repeat_visits', label: 'Repeat visits', align: 'right' },
                     { key: 'last_jump_at', label: 'Last jump', render: (row) => formatDateTime(row.last_jump_at) },
                   ]}
                 />
