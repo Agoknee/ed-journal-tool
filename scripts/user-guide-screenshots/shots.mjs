@@ -20,9 +20,7 @@ const scrollToSelector = (selector, offsetPx) => (page) => scrollLocatorToTop(pa
 const scrollToText = (text, offsetPx) => (page) => scrollLocatorToTop(page.getByText(text, { exact: true }).first(), offsetPx);
 
 /** BGS activity for the last 30 days: the current tick is often empty. */
-async function showLastThirtyDaysOfBgs(page) {
-  await page.locator('select').filter({ has: page.locator('option', { hasText: 'Last 30 Days' }) }).first().selectOption({ label: 'Last 30 Days' });
-}
+const showLastThirtyDaysOfBgs = (page) => page.getByLabel('Time period').selectOption({ label: 'Last 30 Days' });
 
 /**
  * The carrier whose trade orders are shown: the simulated session's (simulated-session.mjs), which has
@@ -97,6 +95,12 @@ export const shots = [
   section('engineers', 'commanders', 'commanders-engineers'),
   // From the copy of your data: the simulated session has no Frontier API, so no squadron details.
   section('squadron', 'commanders', 'commanders-squadron'),
+  // After the other Commanders shots: the choice is remembered for the rest of the run (the browser's storage).
+  { name: 'commanders-table', page: 'commanders', action: async (page) => {
+    await page.getByLabel('Show As Table').check();
+    // Off the checkbox, or it's shown as hovered over.
+    await page.mouse.move(5, 5);
+  } },
 
   section('carriers', 'carriers'),
   section('carrier-cards', 'carriers', 'carrier-details'),
@@ -170,6 +174,14 @@ export const shots = [
   } },
   // Scrolled to the bottom, so the tick history above shows too.
   section('bgs-adjustments', 'bgs', 'bgs-adjustments'),
+  // After the other BGS shots: the choice is remembered. At a system where a faction got both primary
+  // and secondary INF, which is rare enough to need all of the activity.
+  { name: 'bgs-detailed-inf', page: 'bgs', settle: 1500, action: async (page) => {
+    await page.getByLabel('Time period').selectOption({ label: 'All Time' });
+    await page.getByLabel('Show Detailed INF').check();
+    await page.waitForTimeout(2000);
+    await scrollLocatorToTop(page.locator('section.section', { has: page.locator('.bgs-influence', { hasText: /🅟.*🅢/s }) }).first(), 8);
+  } },
 
   section('missions', 'missions'),
   section('massacre', 'missions', 'missions-massacre'),
@@ -195,6 +207,8 @@ export const shots = [
     await scrollToSelector('#hauling-selected', 8)(page);
   } },
 
+  // From the simulated session: the panel only shows while someone is fighting.
+  section('combat-current', 'combat', null, { isSimulated: true, settle: 4000 }),
   section('combat', 'combat'),
   section('combat-heatmap', 'combat', 'combat-heatmap'),
   section('combat-sessions', 'combat', 'combat-sessions'),

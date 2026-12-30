@@ -68,6 +68,8 @@ export class SqlQueryRunner {
     this.timeLimitMs = timeLimitMs;
     this.child = null;
     this.childReady = null;
+    /** Each process not gone yet (a stopped one takes a moment), with a promise for when it is. */
+    this.childExits = new Map();
     this.isRunning = false;
     this.nextQueryId = 1;
     this.idleTimer = null;
@@ -100,6 +102,15 @@ export class SqlQueryRunner {
       windowsHide: true,
     });
     this.child = child;
+    this.childExits.set(child, new Promise((resolve) => {
+      const markGone = () => {
+        this.childExits.delete(child);
+        resolve();
+      };
+      child.once('exit', markGone);
+      // One that couldn't be started never exits.
+      child.once('error', () => { if (child.pid === undefined) markGone(); });
+    }));
     child.once('exit', () => {
       if (this.child === child) {
         this.child = null;
@@ -170,12 +181,17 @@ export class SqlQueryRunner {
     });
   }
 
-  /** Closes the query process (when idle, and for tests); the next query starts another. */
-  close() {
+  /**
+   * Closes the query process (when idle, and for tests); the next query starts another.
+   * @returns {Promise<void>} once every query process is gone: until then, Windows won't let the
+   *   database file be deleted
+   */
+  async close() {
     clearTimeout(this.idleTimer);
     this.child?.kill();
     this.child = null;
     this.childReady = null;
+    await Promise.all(this.childExits.values());
   }
 }
 

@@ -10,6 +10,8 @@ import { useApi } from '../hooks/use-api.js';
 import { useListFilters, useTableState } from '../hooks/use-list-filters.js';
 import { formatCredits, formatDateTime, formatDuration, formatFullCredits, formatNumber, formatSystemName } from '../format.js';
 import { formatPeriod, periodClickProps } from '../timeline-periods.js';
+import { CombatSessionPanel } from './missions/CombatSessionPanel.jsx';
+import './missions/missions.css';
 import './combat/combat.css';
 
 const KILL_SERIES = [
@@ -89,6 +91,7 @@ export default function CombatPage({ commanderFilter }) {
 
   return (
     <>
+      <CurrentSessionSection commanderFilter={commanderFilter} />
       <Section title="Combat" description="Kills, sessions and deaths from every journal. A session runs from dropping into a combat zone, ring or extraction site (or the first kill) until leaving it. Click a session's start time to see only that session.">
         <FilterBar filters={filters} updateFilter={updateFilter} searchPlaceholder="Search sessions, kills and deaths…" rangeOverride={rangeOverride} />
         <SummaryCards rangeParams={rangeParams} />
@@ -100,6 +103,25 @@ export default function CombatPage({ commanderFilter }) {
       <DeathsSection listParams={listParams} commanderFilter={commanderFilter} />
       <VictimsSection rangeParams={rangeParams} onShowKills={showKills} />
     </>
+  );
+}
+
+/**
+ * Only while fighting, like the Mining page's: a finished session is the Sessions table's first row
+ * anyway. Shown with a massacre stack under way too, so the session is always found here.
+ */
+function CurrentSessionSection({ commanderFilter }) {
+  const statusRequest = useApi('/api/stats/combat/status', { commander: commanderFilter });
+  const fights = (statusRequest.data?.commanders ?? []).filter((combat) => combat.session.isFight);
+  const shipStatusRequest = useApi(fights.length > 0 ? '/api/ship-status' : null, {}, ['shipStatus', 'journals']);
+  if (fights.length === 0) return null;
+  const shipStatusByCommander = new Map((shipStatusRequest.data?.commanders ?? []).map((status) => [status.commanderId, status]));
+  return (
+    <Section title="Current Session" description="The combat session under way.">
+      {fights.map((combat) => (
+        <CombatSessionPanel key={combat.commanderId} combat={combat} shipStatus={shipStatusByCommander.get(combat.commanderId) ?? null} showCommander={commanderFilter === 'all'} />
+      ))}
+    </Section>
   );
 }
 

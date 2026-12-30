@@ -42,7 +42,7 @@ export function createSqlRoutes({ databasePath, database, entryScript, timeLimit
     }
   });
 
-  /** Closes the query process (for tests; it also closes when idle, or when the app exits). */
+  /** Closes the query process, resolving once it's gone (for tests; it also closes when idle, or when the app exits). */
   router.closeDatabase = () => runner.close();
   return router;
 }

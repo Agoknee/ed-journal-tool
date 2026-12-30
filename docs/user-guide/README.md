@@ -286,7 +286,7 @@ Below the overview, each commander has a card. Commanders playing right now come
 
 - the commander's name, Frontier ID (FID), and when they were last seen (click the name or FID to copy it)
 - an **Online** badge while they're playing (or, with [reporting](#reporting) turned on, the **Reporting** button instead, whose tooltip says they're online)
-- **Location:** the system they're in, and either the station they're **Docked At** (with its type) or the body they're **Near**. A fleet carrier shows its name and callsign, such as *N.A.C. Slurm Factory (1R9-9JP)*, once EDJT has learned its name from the carrier's own stats or from its signal in a system. Until then, it shows only the callsign.
+- **Location:** the system they're in, and either the station they're **Docked At** (with its type) or the body they're **Near**. **Star** means the system's only star, or that they're in open space with nothing closer, as the game names the star then too. A fleet carrier shows its name and callsign, such as *N.A.C. Slurm Factory (1R9-9JP)*, once EDJT has learned its name from the carrier's own stats or from its signal in a system. Until then, it shows only the callsign.
 - **Ship:** the ship they're flying. Click it to jump to that ship's loadout in [Fleet](#fleet).
 - **Credits:** their balance. Click it to jump to their [Credits](#credits).
 - **Merc Coin,** once they have some or have ever earned some: how much they have, from the game's own statistics. The game only writes those when you log in, so it's as of the last login; hover over it to see when, and how much they've earned and spent in all (on Merc gear and on engineering). Accounts without Odyssey don't have Merc Coin.
@@ -297,6 +297,16 @@ Below the overview, each commander has a card. Commanders playing right now come
 - their ranks, with insignia: Combat, Trade, and Exploration; Exobiology and Mercenary; and Federal Navy and Imperial Navy. Hover over a rank to see when it was reached.
 
 The two orange route buttons in a card's header plan a route for the commander's current ship (see [Route Planning](#route-planning)).
+
+Tick **Show As Table** at the top right to show the commanders as a table instead, one row each, which is easier for comparing them. Your browser remembers the choice. In the table:
+
+- Related values share a column: the FID is under the commander's name, the station or body under the system, the ship's type under its name, the fleet's value under the number of ships, and the squadron rank under the squadron.
+- **Credits** also shows the balance of the commander's own fleet carrier (**FC**), if they have one. A squadron's carrier isn't counted.
+- **Status** shows whether they're online, with the game mode underneath, or when they were last seen.
+- Click a column's heading to sort by it. Ranks sort by how high they are, and **Status** by when each commander was last seen.
+- The ranks are hidden until you turn them on, each in its own column, with the gear at the right. The gear also hides other columns and changes their order. If the columns don't all fit, the table scrolls sideways.
+
+![Commander Details as a table](images/commanders-table.png)
 
 A commander with [reporting](#reporting) turned on has a **Reporting** button with a coloured dot: green while sending, amber while something is paused or waiting for your decision, and red when a service has stopped. The button shows while the commander is playing. While they're offline, it only shows when it's amber or red, so a green dot never suggests the game is running. Pausing and resuming are always in [Settings](#reporting) too. Click the button to open the reporting panel:
 
@@ -384,7 +394,7 @@ Beside the ship's name, open or folded, you can also:
 
 Further down, Fleet lists:
 
-- **Vehicle hangars:** the SRV and fighter hangars fitted to your ships
+- **Vehicle hangars:** the planetary vehicle (SRV) and vessel (fighter) hangars fitted to your ships
 - **Vehicles used:** every SRV and fighter you've launched, with its loadouts, how many times you launched it, how many times your crew did, and when it was last used
 - **Stored modules:** every module in storage, with its engineering, where it's stored, and its value. **Location** shows the station or carrier, with its system underneath (click the system to copy it). A module stored on a carrier is shown where the carrier is now. A module being transferred shows **In transit, arrives in** the time left, and where it's going. The search box at the right of the heading finds modules by name, rating, engineering, station, or system; each word you type has to match, so *5a fsd kedonen* finds 5A frame shift drives stored in Kedonen.
 
@@ -518,6 +528,7 @@ The overview table has a row for each carrier your commanders own, oldest first,
 - **Jump Timer:** a countdown to the jump's departure, or to the end of the cooldown (4 minutes 50 seconds after a jump departs, or 1 minute after one is cancelled). Click it to copy a Discord timestamp that counts down for everyone who reads it.
 - **Fuel:** tritium in the carrier's fuel depot, in tonnes
 - **Free Space:** the carrier's free cargo space, in tonnes
+- **Balance** and **Funded** (hidden until you turn them on in the table's settings): the carrier's bank balance, and how long it lasts, such as *2.2 years*, worked out as in the **Upkeep** tooltip on the [carrier's card](#carrier-details). Hover over the balance for the full amount, or the time for the date it runs out and the jumps it allows for.
 - **Notes:** your own note for the carrier
 
 Click a commander, squadron, carrier name, ID, system, or jump timer to copy it. Tick **Show Commanders With No Carrier** to add a row for each commander without a carrier.
@@ -629,13 +640,12 @@ The filters at the top choose which jumps are counted, listed, and drawn on the 
   - **Multicrew Jumps:** jumps made as crew in another commander's ship
   - **Carrier Jumps:** jumps made on a fleet carrier
 - **Ship, star class, allegiance, economy, government, and security:** each menu lists only the values found in the chosen period, with how many jumps have each one
-- **First visits only:** only each commander's first jump into a system
 
-**Clear filters** resets the menus and the first-visits box.
+**Clear filters** resets the menus.
 
 ### Totals
 
-The tiles show the number of jumps (of the type chosen) and the distance travelled, then normal jumps (and how many were by taxi), supercharged jumps (and their share of FSD jumps), synthesis-boosted jumps, carrier jumps (and the distance), unique systems (and the longest jump), and first visits.
+The tiles show the number of jumps (of the type chosen) and the distance travelled, then normal jumps (and how many were by taxi), supercharged jumps (and their share of FSD jumps), synthesis-boosted jumps, carrier jumps (and the distance), unique systems (and the longest jump), and repeat visits: jumps back into a system already jumped to, and how many systems they were to. The unique systems and the repeat visits add up to the number of jumps.
 
 With **All Commanders** chosen, a table breaks the same figures down by commander, with each commander's last jump.
 
@@ -652,6 +662,8 @@ With **All Commanders** chosen, a table breaks the same figures down by commande
 - the ship, with its name
 - the system's security
 - the jump's distance, and the fuel it used
+
+Tick **First visits only** to see only each commander's first jump into a system, by ship or carrier. It changes the list and the galaxy map, not the totals above.
 
 Some systems are shown with a short designation in front of their name, such as `N0 (HIP 58832)`. Searches match the designation too.
 
@@ -731,7 +743,17 @@ The tiles show how much tritium was donated, how many donations were made, how m
 
 - **By Carrier:** donations and tritium for each carrier, and when you last donated to it
 - **By Commander** (with All Commanders chosen): the same for each commander
-- **Deposits:** every donation with its time, commander, carrier, system, amount, and the depot's total afterwards. Click a carrier or system to search for it. A **highlighted** row is in a system one of your commanders is in now (hover over its carrier or system to see who), which is handy for finding a carrier near you that you've fuelled before.
+- **Deposits:** every donation with its time, commander, carrier, system, amount, and the depot's total afterwards. Click a carrier or system to search for it. A **highlighted** row is in a system one of your commanders is in now (hover over its carrier or system to see who), which is handy for finding a carrier near you that you've fuelled before. An **orange** row is a carrier one of your commanders is targeting in the game now, whose depot was full at that stop in the last 24 hours, so there's probably no need to go back. (Possibly full stops turn orange too, while they're shown.)
+
+If you offer a depot more tritium than it has room for, the game can log a deposit that never left your hold, followed by the one that fitted. The false one is left out when the journal shows it can't have gone in.
+
+Tick **Show Possibly Full** at the top right of **Deposits** to also list carriers whose depot was probably full already when you stopped there. The game doesn't log finding a depot full, so this is a guess. A stop is listed when all of these are true:
+
+- you docked at a carrier your commanders don't own, with tritium aboard
+- you left within a minute, without buying, selling, transferring, or depositing anything
+- you deposited tritium at another carrier within half an hour before or after
+
+These rows show **Possibly Full** in place of the depot's total, and never count in the tiles, **By Carrier**, or **By Commander**. The choice is remembered in this browser.
 
 ![Depots](images/depots.png)
 
@@ -758,6 +780,7 @@ Narrow what's shown with:
 - **Search:** systems or factions whose name contains the text. A matching system keeps all its factions.
 - **The activity buttons:** click one or more activity types (INF, Bounties, Combat Bonds, Trade Buy, Trade Profit, Black Market Profit, Exploration, Exobiology, Murders, Ground Murders, Scenarios, Failed Missions, Space CZs, Ground CZs, and Search & Rescue) to show only those. **Show All Types** clears them.
 - **Include Secondary INF:** influence from missions counts for the mission's faction (primary INF), and some missions also affect other factions (secondary INF). Untick it to count primary INF only. This choice is remembered in this browser.
+- **Show Detailed INF:** shows primary (🅟) and secondary (🅢) INF separately in the tables, and how many mission rewards of each level made them up, in the tables and in copied reports (see [Copying a Report for Discord](#copying-a-report-for-discord)). It's off by default, and remembered in this browser.
 
 The tiles count the systems and factions shown, and total their influence, bounties, trade profit, and exploration data.
 
@@ -765,7 +788,7 @@ The tiles count the systems and factions shown, and total their influence, bount
 
 Each system then has its own table, with a row for each faction and a column for each kind of activity that happened there:
 
-- **INF:** influence from missions. Hover over it to see the primary and secondary INF separately.
+- **INF:** influence from missions. Hover over it to see the primary and secondary INF separately, or tick **Show Detailed INF** to always show them, with the reward levels.
 - **Bounties** and **Combat Bonds** handed in, in credits
 - **Trade Buy**, **Trade Profit**, and **Black Market Profit**, in credits
 - **Exploration** and **Exobiology** data sold, in credits
@@ -781,7 +804,9 @@ A faction in a **War**, **Civil War**, or **Election** has a badge beside its na
 
 **Copy** on a system copies that system's report, and **Copy All for Discord** copies every system shown. The report uses BGS-Tally's format, so it reads the same in squadron channels that already use BGS-Tally:
 
-- each system is a coloured `ansi` code block, with the system's name, and a line for each faction with its activity (such as `INF +12 BVs 1.2M TrdProfit 450K`)
+- each system is a coloured `ansi` code block, with the system's name, and a line for each faction with its activity (such as `INF 🅟+12 🅢+3 BVs 1.2M TrdProfit 450K`)
+- 🅟 is primary INF and 🅢 is secondary INF. With **Include Secondary INF** unticked, the report has only primary INF, without the symbols (`INF +12`).
+- with **Show Detailed INF** ticked, INF is followed by how many mission rewards of each level made it up: `INF 🅟+12 (2⃣ x 1 5⃣ x 2)` is one mission with 2 pluses and two with 5. A negative effect takes one away from its level's count. Manual adjustments have no levels, so they're only in the total.
 - large numbers are shortened the way BGS-Tally does (`1.23K`, `1.3M`, `450K`)
 - a faction in a war or election has its influence labelled `WarINF` or `ElectionINF`
 - for a tick period, the report starts with a heading such as `BGS Activity after Tick: 2026-11-30 16:52:46`
@@ -789,6 +814,10 @@ A faction in a **War**, **Civil War**, or **Election** has a badge beside its na
 The report covers the commander chosen in the commander picker, or all your commanders combined. Untick **Include in Copy All** on a system to leave it out of **Copy All** while you're on the page. The button shows how many systems it will copy, such as "Copy All for Discord (5 of 6 systems)".
 
 ![BGS activity by system](images/bgs-system.png)
+
+With **Show Detailed INF** ticked, the tables show the same figures as the report:
+
+![BGS activity with detailed INF](images/bgs-detailed-inf.png)
 
 ### Correcting Activity by Hand
 
@@ -866,7 +895,7 @@ Not every kill is written to your journal, so the tracked count can lag behind t
 
 ### The Live Combat Panel
 
-While you're fighting for a stack, such as during an AFK massacre session, a combat panel appears inside that stack's card. It's meant to be kept open on your phone while the game runs on your PC. The panel shows when:
+While you're fighting for a stack, such as during an AFK massacre session, a combat panel appears inside that stack's card. (For any other fight, the [Combat](#combat) page has one.) It's meant to be kept open on your phone while the game runs on your PC. The panel shows when:
 
 - the commander's game is running (their journal is active)
 - they're in the stack's target system
@@ -1098,7 +1127,23 @@ A **session** starts when you drop into a combat zone, a resource extraction sit
 - **Going back to a zone:** the game often doesn't log a drop when you return to a zone, for example by dropping out at the planet it's at. So EDJT remembers where each zone was until you leave the system. Leave for supercruise and come back within 10 minutes, and it's the same session. Come back later, or after repairing at your carrier or dying, or log in there, and a new session starts in the zone.
 - **Only fights are kept:** a session needs a kill, a death, an attack on your ship, hull damage, or a Thargoid shutdown. A visit where nothing happened isn't listed.
 
-The filter bar at the top searches sessions, kills, and deaths, and chooses the period for the whole page. The tiles sum up:
+### The Current Fight
+
+While you're fighting, with or without a mission, the page starts with the session under way, in the same style as the [live combat panel](#the-live-combat-panel) on a massacre stack, with the same badges, figures, and warnings. The differences are:
+
+- **Earned** takes the place of **Time to finish**: the bounties and combat bonds from this session's kills, at face value, and how much that is an hour. Hover over it to see the two apart.
+- Hovering over **Kills / hour** lists your kills by faction.
+- There's no **AFK Monitor** button, as that goes with a massacre stack.
+
+In a conflict zone, a resource extraction site, or a compromised nav beacon, it appears as soon as you arrive. Anywhere else, such as a nav beacon or a ring, it appears at your first kill, since you may only be there to scan or mine. It goes when you leave.
+
+Unlike the sessions listed below it, the panel starts from zero whenever you drop in again, even if you were only gone for a few minutes. If you return to a zone and the game doesn't log the drop, the panel appears at your next kill.
+
+![The live combat panel on the Combat page](images/combat-current.png)
+
+### Combat History
+
+The filter bar searches sessions, kills, and deaths, and chooses the period for the whole page. The tiles sum up:
 
 - **Kills:** how many, split into bounty kills and combat bond kills
 - **Earned:** the face value of the bounties and bonds. Handing them in often pays a bonus on top.

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { gunzipSync } from 'node:zlib';
+import { createModuleDescriber, tidySlot } from '../src/game-data/modules.mjs';
 import { createFixture, event, sessionStart } from './helpers/journal-fixture.mjs';
 
 const T = (minute) => `2026-01-01T00:${String(minute).padStart(2, '0')}:00Z`;
@@ -145,6 +146,90 @@ test('fleet: ships, loadouts, sales, suits, weapons, vehicles and export', async
   } finally {
     await fixture.close();
   }
+});
+
+test('fleet: module names and ratings as the game shows them now', async () => {
+  const fixture = await createFixture();
+  try {
+    const items = [
+      'int_fighterbaymk2_size6_class1_free', 'int_fighterbay_size5_class1', 'int_fighterbay_size7_class1',
+      'int_buggybay_size2_class1', 'int_buggybay_size4_class2', 'int_mkiilargebuggybay_size4_class3_free',
+      'int_guardianpowerplant_size5', 'int_guardianfsdbooster_size4', 'int_cargorack_size6_class1',
+      'int_mkiilargebuggybay_size2_class3', 'int_engine_size7_class5_gravityoptimised_mkii',
+    ];
+    fixture.writeJournal([
+      ...sessionStart({ ship: 'explorer_nx' }),
+      // Logged under its old name, and never since.
+      event('ModuleBuy', { Slot: 'Slot02_Size5', BuyItem: '$int_fighterbay_size5_class1_name;', BuyItem_Localised: 'Fighter Hangar', BuyPrice: 1, Ship: 'explorer_nx', ShipID: 1 }, T(1)),
+      event('ModuleBuy', { Slot: 'Slot01_Size6', BuyItem: '$int_fighterbaymk2_size6_class1_free_name;', BuyItem_Localised: '$Int_FighterBayMk2_Size6_Class1_Name; (Free)', BuyPrice: 0, Ship: 'explorer_nx', ShipID: 1 }, T(2)),
+      event('ModuleBuy', { Slot: 'Slot06_Size4', BuyItem: '$int_mkiilargebuggybay_size4_class3_free_name;', BuyItem_Localised: 'Mk II Large Planetary Vehicle Hangar (Free)', BuyPrice: 0, Ship: 'explorer_nx', ShipID: 1 }, T(3)),
+      // A variant logged under the plain module's name.
+      event('ModuleBuy', { Slot: 'MainEngines', BuyItem: '$int_engine_size7_class5_gravityoptimised_mkii_name;', BuyItem_Localised: 'Thrusters', BuyPrice: 1, Ship: 'explorer_nx', ShipID: 1 }, T(3)),
+      event('ModuleBuy', { Slot: 'Armour', BuyItem: '$explorer_nx_armour_grade1_name;', BuyItem_Localised: 'Mk II Ablative Lightweight Alloys', BuyPrice: 0, Ship: 'explorer_nx', ShipID: 1 }, T(3)),
+      event('Loadout', {
+        Ship: 'explorer_nx', ShipID: 1, Modules: [
+          { Slot: 'Armour', Item: 'explorer_nx_armour_grade1', On: true, Priority: 1, Health: 1 },
+          ...items.map((item, index) => ({ Slot: `Slot${String(index + 1).padStart(2, '0')}_Size7`, Item: item, On: true, Priority: 1, Health: 1 })),
+        ],
+      }, T(4)),
+      event('StoredModules', { MarketID: 10, StationName: 'Home', StarSystem: 'Sol', Items: [
+        { Name: '$int_fighterbay_size6_class1_name;', Name_Localised: 'Fighter Hangar', StorageSlot: 1, StarSystem: 'Sol', MarketID: 10, BuyPrice: 1, Hot: false },
+        { Name: '$int_mkiiagileboost_engine_size5_class5_name;', Name_Localised: 'Thrusters', StorageSlot: 2, StarSystem: 'Sol', MarketID: 10, BuyPrice: 1, Hot: false },
+      ] }, T(5)),
+    ]);
+    await fixture.build();
+    const commander = fixture.commanderId();
+    const { modules } = (await fixture.get(`/api/stats/fleet/ship?commander=${commander}&ship=1`)).body;
+    assert.equal(modules.find((module) => module.slotKey === 'Armour').name, 'Mk II Ablative Lightweight Alloys');
+    const byItem = new Map(modules.map((module) => [module.item, module]));
+    assert.deepEqual(items.map((item) => byItem.get(item).rating), ['6D', '5D', '7D', '2H', '4G', '4F', '5A', '4H', '6E', '2F', '7A']);
+    assert.deepEqual(items.slice(0, 4).map((item) => byItem.get(item).name), ['Mk II Vessel Hangar (Free)', 'Vessel Hangar', 'Vessel Hangar', 'Planetary Vehicle Hangar']);
+    assert.equal(byItem.get('int_mkiilargebuggybay_size4_class3_free').name, 'Mk II Large Planetary Vehicle Hangar (Free)');
+    assert.equal(byItem.get('int_mkiilargebuggybay_size2_class3').name, 'Mk II Large Planetary Vehicle Hangar', 'a bought one isn\'t named after a free one');
+    assert.equal(byItem.get('int_engine_size7_class5_gravityoptimised_mkii').name, 'Mk II Gravity Optimised Thrusters');
+    const { storedModules } = (await fixture.get(`/api/stats/fleet?commander=${commander}`)).body;
+    assert.deepEqual(storedModules.items.map((module) => [module.name, module.rating]), [['Vessel Hangar', '6D'], ['Mk II Agile Boost Thrusters', '5A']]);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('fleet: a module never named by the game is named after its own variant, not another', () => {
+  const describe = createModuleDescriber(new Map([
+    ['int_shieldgenerator_size5_class5', 'Shield Generator'], ['int_shieldgenerator_size6_class3_fast', 'Bi-Weave Shield'],
+    ['hpt_atmulticannon_gimbal_large', 'Enhanced AX Multi-Cannon'], ['int_passengercabin_size5_class1', 'EC Passenger Cabin'],
+    ['int_passengercabin_size3_class2', 'BC Passenger Cabin'], ['int_engine_size3_class5_fast', 'Thrusters'],
+    ['int_guardianpowerplant_size4', 'Guardian Power Plant'],
+  ]));
+  const names = {
+    int_shieldgenerator_size4_class3: 'Shield Generator', int_shieldgenerator_size4_class3_fast: 'Bi-Weave Shield Generator', int_shieldgenerator_size4_class5_strong: 'Prismatic Shield Generator',
+    int_shieldgenerator_size6_class3_fast: 'Bi-Weave Shield Generator',
+    hpt_atmulticannon_fixed_medium: 'AX Multi-Cannon', hpt_atmulticannon_turret_large_v2: 'Enhanced AX Multi-Cannon', hpt_atmulticannon_gimbal_medium: 'Enhanced AX Multi-Cannon',
+    int_passengercabin_size4_class2: 'BC Passenger Cabin', int_passengercabin_size6_class1: 'EC Passenger Cabin',
+    int_engine_size3_class5_fast: 'Enhanced Performance Thrusters', int_guardianpowerplant_size5: 'Guardian Hybrid Power Plant', int_guardianpowerplant_size4: 'Guardian Hybrid Power Plant',
+    int_largebuggybay_size4_class3: 'Large Planetary Vehicle Hangar', int_largebuggybay_size4_class3_free: 'Large Planetary Vehicle Hangar (Free)',
+  };
+  assert.deepEqual(Object.fromEntries(Object.keys(names).map((item) => [item, describe({ item }).name])), names);
+});
+
+test('fleet: ratings of modules whose item name has no size or class', () => {
+  const describe = createModuleDescriber(new Map());
+  const ratings = {
+    int_supercruiseassist: '1E', int_dockingcomputer_advanced: '1E', int_detailedsurfacescanner_tiny: '1I',
+    hpt_plasmapointdefence_turret_tiny: '0I', hpt_scanjammer: '0F', hpt_shieldbooster_size0_class5: '0A',
+    int_largecargorack_size7_class1: '7D', int_mkii_passengercabin_size6_class1: '6D', int_expmodulestabiliser_size3_class3: '3F',
+    hpt_multicannon_gimbal_small: null, python_armour_grade3: null,
+  };
+  assert.deepEqual(Object.fromEntries(Object.keys(ratings).map((item) => [item, describe({ item }).rating])), ratings);
+});
+
+test('fleet: slot names, the ones only some ships have included', () => {
+  const slots = {
+    Slot04_Size6: 'Optional 4 (size 6)', TinyHardpoint3: 'Utility 3', LargeHardpoint1: 'Large hardpoint 1',
+    MediumMiningHardpoint2: 'Medium mining hardpoint 2', LimpetController01: 'Limpet Controller 1', FighterBay01: 'Fighter Bay 1',
+    Passenger03: 'Passenger 3', Cargo02: 'Cargo 2', Military01: 'Military 1', PrimaryWeapon1: 'Primary 1', PowerPlant: 'Power Plant',
+  };
+  assert.deepEqual(Object.fromEntries(Object.keys(slots).map((slot) => [slot, tidySlot(slot)])), slots);
 });
 
 test('fleet: when each ship was last flown', async () => {

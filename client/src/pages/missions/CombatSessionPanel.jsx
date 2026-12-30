@@ -1,5 +1,6 @@
+import CopyableSystem from '../../components/CopyableSystem.jsx';
 import { Badge } from '../../components/ui.jsx';
-import { formatDateTime, formatNumber, formatRelativeTime } from '../../format.js';
+import { formatCredits, formatDateTime, formatFullCredits, formatNumber, formatRelativeTime } from '../../format.js';
 import { useNow } from '../../hooks/use-now.js';
 import { AfkMonitorControl } from './AfkMonitorControl.jsx';
 
@@ -26,14 +27,20 @@ const FIGHTER_STATUS = {
 };
 
 /**
- * The commander's current combat session, for watching an AFK massacre run: kill and scan rates,
- * time since the last kill, fuel, the fighter, hardpoints and shields. The kill rate shown counts
- * every kill, as does the time since the last kill (as ED AFK Monitor counts them); the time to
- * finish counts only the stack's target faction, whose own figures are in the tooltips. Shields come from the commander's journal. shipStatus is the live state from the
- * game's Status.json, when the server has matched it to this commander; it gives up-to-the-second
- * fuel and the hardpoints.
+ * The commander's current combat session, for watching an AFK massacre run or any other fight: kill
+ * and scan rates, time since the last kill, fuel, the fighter, hardpoints and shields. The kill rate
+ * shown counts every kill, as does the time since the last kill (as ED AFK Monitor counts them).
+ *
+ * On a massacre stack's card, stack ({ targetFaction, killsRemaining }) adds the time to finish,
+ * which counts only its target faction, whose own figures are in the tooltips. Without one (the
+ * Combat page), it shows what the session has earned instead, and where it is (and whose, with
+ * showCommander), which the stack's card says itself.
+ *
+ * Shields come from the commander's journal. shipStatus is the live state from the game's
+ * Status.json, when the server has matched it to this commander; it gives up-to-the-second fuel and
+ * the hardpoints.
  */
-export function CombatSessionPanel({ combat, shipStatus, targetFaction, killsRemaining }) {
+export function CombatSessionPanel({ combat, shipStatus, stack = null, showCommander = false }) {
   const now = useNow(1000);
   const { session, fighter } = combat;
   const liveFlags = session.isActive && shipStatus?.flags?.inMainShip ? shipStatus.flags : null;
@@ -44,10 +51,12 @@ export function CombatSessionPanel({ combat, shipStatus, targetFaction, killsRem
   const endMs = session.isActive ? now : Date.parse(session.endedAt);
   const sessionSeconds = Math.max(0, (endMs - Date.parse(session.startedAt)) / 1000);
   const hasRate = sessionSeconds >= 60;
+  const targetFaction = stack?.targetFaction;
   const factionKills = combat.kills.byFaction.find((faction) => faction.faction === targetFaction) ?? { count: 0, lastAt: null };
-  const killsPerHour = hasRate ? factionKills.count / (sessionSeconds / 3600) : null;
+  const factionKillsPerHour = hasRate ? factionKills.count / (sessionSeconds / 3600) : null;
   const allKillsPerHour = hasRate ? combat.kills.total / (sessionSeconds / 3600) : null;
   const scansPerHour = hasRate ? combat.scans.total / (sessionSeconds / 3600) : null;
+  const earned = combat.earned.bounties + combat.earned.bonds;
   // Like the AFK Monitor, any faction's kill counts, and time without a kill counts from the session
   // start until the first one. The stack's own faction is in the tooltip.
   const lastKillAt = combat.kills.lastAt;
@@ -64,9 +73,10 @@ export function CombatSessionPanel({ combat, shipStatus, targetFaction, killsRem
   const fighterHullTone = getHullTone(fighterHull);
 
   const fighterStatus = fighter.hasBay === false ? { tone: 'neutral', label: 'No fighter bay' } : FIGHTER_STATUS[fighter.state] ?? FIGHTER_STATUS.none;
-  const otherKills = combat.kills.total - factionKills.count;
+  const otherKills = stack ? combat.kills.total - factionKills.count : 0;
   // Time to finish the stack's remaining kills at this session's rate, and whether fuel lasts that long.
-  const finishSeconds = session.isActive && killsPerHour > 0 && killsRemaining > 0 ? (killsRemaining / killsPerHour) * 3600 : null;
+  const killsRemaining = stack?.killsRemaining ?? 0;
+  const finishSeconds = session.isActive && factionKillsPerHour > 0 && killsRemaining > 0 ? (killsRemaining / factionKillsPerHour) * 3600 : null;
   const isFuelShort = finishSeconds !== null && fuelHoursLeft !== null && fuelHoursLeft * 3600 < finishSeconds;
 
   // Status badges, and a warning line for each problem while the session is under way.
@@ -97,14 +107,17 @@ export function CombatSessionPanel({ combat, shipStatus, targetFaction, killsRem
           <strong>{session.isActive ? 'In combat' : 'Last session'}</strong>
           <span className="muted">
             {[
+              showCommander && `CMDR ${combat.commanderName}`,
               session.location,
+              !stack && session.system && <>in <CopyableSystem starSystem={session.system} /></>,
               session.isActive ? `${formatElapsed(sessionSeconds)} so far` : `${formatElapsed(sessionSeconds)}, ended ${formatRelativeTime(session.endedAt)}`,
-            ].filter(Boolean).join(' · ')}
+            ].filter(Boolean).map((part, index) => <span key={index}>{index > 0 && ' · '}{part}</span>)}
           </span>
         </span>
         <span className="combat-panel-badges">
           {badges.map((badge) => <Badge key={badge.label} tone={badge.tone} title={badge.title}>{badge.label}</Badge>)}
-          <AfkMonitorControl commanderId={combat.commanderId} />
+          {/* The server only starts one for a stack's panel (afk-monitor-launcher.mjs findPanelJournals). */}
+          {stack && <AfkMonitorControl commanderId={combat.commanderId} />}
         </span>
       </div>
 
@@ -119,7 +132,7 @@ export function CombatSessionPanel({ combat, shipStatus, targetFaction, killsRem
           label="Kills / hour"
           value={allKillsPerHour === null ? '—' : allKillsPerHour.toFixed(1)}
           detail={`${formatNumber(combat.kills.total)} ${combat.kills.total === 1 ? 'kill' : 'kills'}${otherKills ? ` (${formatNumber(factionKills.count)} for the stack)` : ''}`}
-          title={`${targetFaction}: ${killsPerHour === null ? 'no rate yet' : `${killsPerHour.toFixed(1)}/h`} (${formatNumber(factionKills.count)} ${factionKills.count === 1 ? 'kill' : 'kills'}) this session${otherKills ? `. ${formatNumber(otherKills)} ${otherKills === 1 ? 'kill' : 'kills'} of other factions count here but not toward the stack.` : '.'}`}
+          title={stack ? `${targetFaction}: ${factionKillsPerHour === null ? 'no rate yet' : `${factionKillsPerHour.toFixed(1)}/h`} (${formatNumber(factionKills.count)} ${factionKills.count === 1 ? 'kill' : 'kills'}) this session${otherKills ? `. ${formatNumber(otherKills)} ${otherKills === 1 ? 'kill' : 'kills'} of other factions count here but not toward the stack.` : '.'}` : describeVictims(combat.kills.byFaction)}
         />
         <CombatMetric
           label="Scans / hour"
@@ -132,21 +145,32 @@ export function CombatSessionPanel({ combat, shipStatus, targetFaction, killsRem
           value={formatElapsed(sinceKillSeconds)}
           tone={session.isActive && sinceKillSeconds >= NO_KILL_WARNING_S ? 'warning' : undefined}
           detail={lastKillAt ? `at ${new Date(lastKillAt).toLocaleTimeString()}` : 'since the session started'}
-          title={factionKills.lastAt
+          title={!stack ? undefined : factionKills.lastAt
             ? `Since the last ${targetFaction} kill: ${formatElapsed(sinceFactionKillSeconds)} (at ${new Date(factionKills.lastAt).toLocaleTimeString()})`
             : `No ${targetFaction} kills yet this session`}
         />
-        <CombatMetric
-          label="Time to finish"
-          value={killsRemaining === 0 ? 'Done' : finishSeconds === null ? '—' : formatEstimate(finishSeconds)}
-          tone={isFuelShort ? 'warning' : undefined}
-          detail={killsRemaining === 0
-            ? 'all kills done'
-            : finishSeconds === null
-              ? `${formatNumber(killsRemaining)} kills left`
-              : isFuelShort ? 'fuel runs out first' : `${formatNumber(killsRemaining)} kills, done ${formatClockTime(now + finishSeconds * 1000)}`}
-          title={`${formatNumber(killsRemaining)} kills left in this stack at this session's kill rate${killsPerHour ? ` (${killsPerHour.toFixed(1)}/h)` : ''}. Kills by wingmates aren't in your journal, so it may finish sooner.`}
-        />
+        {stack
+          ? (
+            <CombatMetric
+              label="Time to finish"
+              value={killsRemaining === 0 ? 'Done' : finishSeconds === null ? '—' : formatEstimate(finishSeconds)}
+              tone={isFuelShort ? 'warning' : undefined}
+              detail={killsRemaining === 0
+                ? 'all kills done'
+                : finishSeconds === null
+                  ? `${formatNumber(killsRemaining)} kills left`
+                  : isFuelShort ? 'fuel runs out first' : `${formatNumber(killsRemaining)} kills, done ${formatClockTime(now + finishSeconds * 1000)}`}
+              title={`${formatNumber(killsRemaining)} kills left in this stack at this session's kill rate${factionKillsPerHour ? ` (${factionKillsPerHour.toFixed(1)}/h)` : ''}. Kills by wingmates aren't in your journal, so it may finish sooner.`}
+            />
+          )
+          : (
+            <CombatMetric
+              label="Earned"
+              value={formatCredits(earned)}
+              detail={hasRate ? `${formatCredits(earned / (sessionSeconds / 3600))} / hour` : null}
+              title={`Bounties ${formatFullCredits(combat.earned.bounties)}, combat bonds ${formatFullCredits(combat.earned.bonds)}. Face value: handing them in often pays a bonus on top.`}
+            />
+          )}
         <CombatMetric
           label="Fuel"
           value={fuelRatio === null ? '—' : `${Math.round(fuelRatio * 100)}%`}
@@ -178,6 +202,12 @@ export function CombatSessionPanel({ combat, shipStatus, targetFaction, killsRem
       </div>
     </div>
   );
+}
+
+/** The session's kills by the victims' factions, most first, a line each. */
+function describeVictims(byFaction) {
+  return byFaction.toSorted((first, second) => second.count - first.count)
+    .map((faction) => `${faction.faction ?? 'Unknown faction'}: ${formatNumber(faction.count)}`).join('\n') || undefined;
 }
 
 function getHullTone(health) {

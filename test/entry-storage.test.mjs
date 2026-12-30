@@ -42,7 +42,7 @@ async function serve(fixture) {
     sql: async (query) => (await fetch(`${base}/api/sql`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query }) })).json(),
     close: async () => {
       await new Promise((resolve) => server.close(resolve));
-      sqlRoutes.closeDatabase();
+      await sqlRoutes.closeDatabase();
     },
   };
 }
