@@ -801,7 +801,8 @@ A faction in a **War**, **Civil War**, or **Election** has a badge beside its na
 
 **Copy** on a system copies that system's report, and **Copy All for Discord** copies every system shown. The report uses BGS-Tally's format, so it reads the same in squadron channels that already use BGS-Tally:
 
-- each system is a coloured `ansi` code block, with the system's name, and a line for each faction with its activity (such as `INF +12 BVs 1.2M TrdProfit 450K`)
+- each system is a coloured `ansi` code block, with the system's name, and a line for each faction with its activity (such as `INF 🅟+12 🅢+3 BVs 1.2M TrdProfit 450K`)
+- 🅟 is primary INF and 🅢 is secondary INF. With **Include Secondary INF** unticked, the report has only primary INF, without the symbols (`INF +12`).
 - large numbers are shortened the way BGS-Tally does (`1.23K`, `1.3M`, `450K`)
 - a faction in a war or election has its influence labelled `WarINF` or `ElectionINF`
 - for a tick period, the report starts with a heading such as `BGS Activity after Tick: 2026-11-30 16:52:46`

@@ -50,6 +50,20 @@ export function getInfluenceLabel(factionState) {
   return 'INF';
 }
 
+/**
+ * The report's influence part, or null without any. With secondary influence included, primary and
+ * secondary are marked 🅟 and 🅢 as BGS-Tally does, each left out when it's zero.
+ */
+function buildInfluencePart(faction, includeSecondaryInf) {
+  const { infPrimary = 0, infSecondary = 0 } = faction.totals;
+  const influences = includeSecondaryInf ? [['🅟', infPrimary], ['🅢', infSecondary]] : [['', infPrimary]];
+  const influenceTexts = influences
+    .filter(([, value]) => value)
+    .map(([symbol, value]) => `${symbol}${ansi(formatInfluence(value), 'green')}`);
+  if (influenceTexts.length === 0) return null;
+  return `${ansi(getInfluenceLabel(faction.state), 'blue')} ${influenceTexts.join(' ')}`;
+}
+
 const CZ_SIZES = [['l', 'L'], ['m', 'M'], ['h', 'H']];
 // Space conflict zone objectives in BGS-Tally's order, with its Discord symbols.
 export const CZ_OBJECTIVES = [
@@ -77,8 +91,8 @@ const REPORT_ITEMS = [
 /** One faction's report line, or null when it has nothing to report. */
 function buildFactionLine(faction, includeSecondaryInf) {
   const parts = [];
-  const influence = getInfluenceTotal(faction.totals, includeSecondaryInf);
-  if (influence) parts.push(`${ansi(getInfluenceLabel(faction.state), 'blue')} ${ansi(formatInfluence(influence), 'green')}`);
+  const influencePart = buildInfluencePart(faction, includeSecondaryInf);
+  if (influencePart) parts.push(influencePart);
 
   for (const [label, colour, getValue, format] of REPORT_ITEMS) {
     const value = getValue(faction.totals);
