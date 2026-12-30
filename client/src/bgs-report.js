@@ -5,6 +5,8 @@
  */
 
 const ESCAPE = '\u001b';
+// Drawn around the digit before it: "2" becomes 2⃣.
+const COMBINING_KEYCAP = '\u20e3';
 const ANSI_COLOURS = { grey: 30, red: 31, green: 32, yellow: 33, blue: 34, magenta: 35, cyan: 36, white: 37 };
 
 function ansi(text, colour, isBold = false) {
@@ -34,7 +36,7 @@ export function formatBgsNumber(value) {
   return `${Number(scaledValue.toPrecision(3))}${suffixes[suffixIndex]}`;
 }
 
-function formatInfluence(value) {
+export function formatInfluence(value) {
   return value > 0 ? `+${value}` : String(value);
 }
 
@@ -51,15 +53,29 @@ export function getInfluenceLabel(factionState) {
 }
 
 /**
- * The report's influence part, or null without any. With secondary influence included, primary and
- * secondary are marked 🅟 and 🅢 as BGS-Tally does, each left out when it's zero.
+ * A faction's influence as the report and the page's detailed view show it: [{ symbol, value,
+ * levels }]. With secondary influence included, primary and secondary are marked 🅟 and 🅢 as
+ * BGS-Tally does, each left out when it's zero. levels has how many mission rewards of each level
+ * made it up ([['2⃣', 4], ['5⃣', 1]]), and is empty when it's all manual adjustments.
  */
-function buildInfluencePart(faction, includeSecondaryInf) {
-  const { infPrimary = 0, infSecondary = 0 } = faction.totals;
-  const influences = includeSecondaryInf ? [['🅟', infPrimary], ['🅢', infSecondary]] : [['', infPrimary]];
-  const influenceTexts = influences
-    .filter(([, value]) => value)
-    .map(([symbol, value]) => `${symbol}${ansi(formatInfluence(value), 'green')}`);
+export function getInfluenceParts(totals, includeSecondaryInf) {
+  const { infPrimary = 0, infSecondary = 0, infPrimaryLevels, infSecondaryLevels } = totals;
+  const parts = includeSecondaryInf
+    ? [['🅟', infPrimary, infPrimaryLevels], ['🅢', infSecondary, infSecondaryLevels]]
+    : [['', infPrimary, infPrimaryLevels]];
+  return parts.filter(([, value]) => value).map(([symbol, value, levels]) => ({
+    symbol,
+    value,
+    levels: [1, 2, 3, 4, 5].filter((level) => levels?.[level]).map((level) => [`${level}${COMBINING_KEYCAP}`, levels[level]]),
+  }));
+}
+
+/** The report's influence part, or null without any: "INF 🅟+19 (2⃣ x 4 3⃣ x 2 5⃣ x 1) 🅢+3 (1⃣ x 3)" when detailed. */
+function buildInfluencePart(faction, { includeSecondaryInf, showDetailedInf }) {
+  const influenceTexts = getInfluenceParts(faction.totals, includeSecondaryInf).map(({ symbol, value, levels }) => {
+    const levelTexts = showDetailedInf ? levels.map(([levelSymbol, count]) => `${levelSymbol} x ${ansi(String(count), 'green')}`) : [];
+    return `${symbol}${ansi(formatInfluence(value), 'green')}${levelTexts.length > 0 ? ` (${levelTexts.join(' ')})` : ''}`;
+  });
   if (influenceTexts.length === 0) return null;
   return `${ansi(getInfluenceLabel(faction.state), 'blue')} ${influenceTexts.join(' ')}`;
 }
@@ -89,9 +105,9 @@ const REPORT_ITEMS = [
 ];
 
 /** One faction's report line, or null when it has nothing to report. */
-function buildFactionLine(faction, includeSecondaryInf) {
+function buildFactionLine(faction, reportOptions) {
   const parts = [];
-  const influencePart = buildInfluencePart(faction, includeSecondaryInf);
+  const influencePart = buildInfluencePart(faction, reportOptions);
   if (influencePart) parts.push(influencePart);
 
   for (const [label, colour, getValue, format] of REPORT_ITEMS) {
@@ -115,9 +131,12 @@ function buildFactionLine(faction, includeSecondaryInf) {
   return `${ansi(faction.name, 'yellow', true)} ${parts.join(' ')}`;
 }
 
-/** One system's ```ansi block, or null when none of its factions has anything to report. */
-export function buildSystemReport(system, { includeSecondaryInf }) {
-  const factionLines = system.factions.map((faction) => buildFactionLine(faction, includeSecondaryInf)).filter(Boolean);
+/**
+ * One system's ```ansi block, or null when none of its factions has anything to report.
+ * reportOptions: { includeSecondaryInf, showDetailedInf }.
+ */
+export function buildSystemReport(system, reportOptions) {
+  const factionLines = system.factions.map((faction) => buildFactionLine(faction, reportOptions)).filter(Boolean);
   if (factionLines.length === 0) return null;
   const systemName = system.starSystem ?? `System #${system.systemAddress}`;
   // BGS-Tally strips apostrophes from its reports.
@@ -125,7 +144,7 @@ export function buildSystemReport(system, { includeSecondaryInf }) {
 }
 
 /** The full report: an optional heading line, then each system's block. */
-export function buildReport(systems, { heading, includeSecondaryInf }) {
-  const systemReports = systems.map((system) => buildSystemReport(system, { includeSecondaryInf })).filter(Boolean);
+export function buildReport(systems, { heading, ...reportOptions }) {
+  const systemReports = systems.map((system) => buildSystemReport(system, reportOptions)).filter(Boolean);
   return [heading, ...systemReports].filter(Boolean).join('\n');
 }

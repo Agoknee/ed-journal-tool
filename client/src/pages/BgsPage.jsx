@@ -14,6 +14,7 @@ import { TickHistorySection } from './bgs/TickHistorySection.jsx';
 import './bgs/bgs.css';
 
 const SECONDARY_INF_STORAGE_KEY = 'bgs.includeSecondaryInf';
+const DETAILED_INF_STORAGE_KEY = 'bgs.showDetailedInf';
 
 export default function BgsPage({ commanderFilter, commanders }) {
   const ticksRequest = useApi('/api/stats/bgs/ticks', {}, ['ticks']);
@@ -24,6 +25,7 @@ export default function BgsPage({ commanderFilter, commanders }) {
   // Falls back to the first period (the current tick, or all time before any tick is seen).
   const period = periods.find((candidate) => candidate.id === selectedPeriodId) ?? periods[0];
   const [includeSecondaryInf, changeIncludeSecondaryInf] = useStoredState(SECONDARY_INF_STORAGE_KEY, true, STORED_BOOLEAN);
+  const [showDetailedInf, changeShowDetailedInf] = useStoredState(DETAILED_INF_STORAGE_KEY, false, STORED_BOOLEAN);
   const [searchText, setSearchText] = useState('');
   // Contribution types to show (ACTIVITY_COLUMNS keys); empty means all.
   const [selectedTypes, setSelectedTypes] = useState(() => new Set());
@@ -95,6 +97,10 @@ export default function BgsPage({ commanderFilter, commanders }) {
               <input type="checkbox" checked={includeSecondaryInf} onChange={(changeEvent) => changeIncludeSecondaryInf(changeEvent.target.checked)} />
               Include Secondary INF
             </label>
+            <label className="checkbox" title="Show how many mission rewards of each INF level there were, in the tables and copied reports">
+              <input type="checkbox" checked={showDetailedInf} onChange={(changeEvent) => changeShowDetailedInf(changeEvent.target.checked)} />
+              Show Detailed INF
+            </label>
           </>
         )}
       >
@@ -138,7 +144,7 @@ export default function BgsPage({ commanderFilter, commanders }) {
                   <div className="bgs-copy-all">
                     <CopyReportButton
                       label={`Copy All for Discord (${includedSystems.length} of ${systems.length} systems)`}
-                      getReport={() => buildReport(includedSystems, { heading: reportHeading, includeSecondaryInf })}
+                      getReport={() => buildReport(includedSystems, { heading: reportHeading, includeSecondaryInf, showDetailedInf })}
                       isPrimary
                       isDisabled={includedSystems.length === 0}
                     />
@@ -160,6 +166,7 @@ export default function BgsPage({ commanderFilter, commanders }) {
           key={system.systemKey}
           system={system}
           includeSecondaryInf={includeSecondaryInf}
+          showDetailedInf={showDetailedInf}
           isIncluded={!excludedSystems.has(system.systemKey)}
           onToggleIncluded={() => toggleSystemIncluded(system.systemKey)}
           adjustTitle={adjustTitle}

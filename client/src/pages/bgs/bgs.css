@@ -1,5 +1,7 @@
 /* BGS page */
 .bgs-copy-all { display: flex; justify-content: flex-end; }
+.bgs-influence { display: inline-block; white-space: nowrap; }
+.bgs-influence > span { display: block; }
 
 /* BGS manual adjustments: the ✎ edit button, the marker on adjusted values, and the edit dialog. */
 .icon-button { padding: 1px 7px; border-color: transparent; background: none; color: var(--color-text-muted); line-height: 1.4; }
