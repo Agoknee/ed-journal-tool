@@ -306,6 +306,8 @@ Tick **Show As Table** at the top right to show the commanders as a table instea
 - Click a column's heading to sort by it. Ranks sort by how high they are, and **Status** by when each commander was last seen.
 - The ranks are hidden until you turn them on, each in its own column, with the gear at the right. The gear also hides other columns and changes their order. If the columns don't all fit, the table scrolls sideways.
 
+![Commander Details as a table](images/commanders-table.png)
+
 A commander with [reporting](#reporting) turned on has a **Reporting** button with a coloured dot: green while sending, amber while something is paused or waiting for your decision, and red when a service has stopped. The button shows while the commander is playing. While they're offline, it only shows when it's amber or red, so a green dot never suggests the game is running. Pausing and resuming are always in [Settings](#reporting) too. Click the button to open the reporting panel:
 
 - each service turned on for the commander (EDDN, Inara, or EDSM), with how many messages are waiting, how many were sent in the last day, and how many failed
@@ -786,7 +788,7 @@ The tiles count the systems and factions shown, and total their influence, bount
 
 Each system then has its own table, with a row for each faction and a column for each kind of activity that happened there:
 
-- **INF:** influence from missions. Hover over it to see the primary and secondary INF separately.
+- **INF:** influence from missions. Hover over it to see the primary and secondary INF separately, or tick **Show Detailed INF** to always show them, with the reward levels.
 - **Bounties** and **Combat Bonds** handed in, in credits
 - **Trade Buy**, **Trade Profit**, and **Black Market Profit**, in credits
 - **Exploration** and **Exobiology** data sold, in credits
@@ -812,6 +814,10 @@ A faction in a **War**, **Civil War**, or **Election** has a badge beside its na
 The report covers the commander chosen in the commander picker, or all your commanders combined. Untick **Include in Copy All** on a system to leave it out of **Copy All** while you're on the page. The button shows how many systems it will copy, such as "Copy All for Discord (5 of 6 systems)".
 
 ![BGS activity by system](images/bgs-system.png)
+
+With **Show Detailed INF** ticked, the tables show the same figures as the report:
+
+![BGS activity with detailed INF](images/bgs-detailed-inf.png)
 
 ### Correcting Activity by Hand
 
