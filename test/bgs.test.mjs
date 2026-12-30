@@ -43,3 +43,39 @@ test('bgs: on-foot murders count against the faction in both CommitCrime formats
     await fixture.close();
   }
 });
+
+test('bgs: mission influence is totalled and counted by reward level, manual adjustments only in the total', async () => {
+  const fixture = await createFixture();
+  try {
+    const systemAddress = 10477373803;
+    const effect = (faction, influence, trend = 'UpGood') => ({
+      Faction: faction, Effects: [], Influence: [{ SystemAddress: systemAddress, Trend: trend, Influence: influence }], Reputation: '+',
+    });
+    const completeMission = (missionId, effects, minute) => event('MissionCompleted', {
+      Faction: 'Giver', Name: 'Mission_Courier_name', MissionID: missionId, FactionEffects: effects,
+    }, T(minute));
+    fixture.writeJournal([
+      ...sessionStart(),
+      event('Location', { StarSystem: 'Sol', SystemAddress: systemAddress, Factions: [{ Name: 'Giver' }, { Name: 'Target' }] }, T(1)),
+      completeMission(1, [effect('Giver', '++'), effect('Target', '+')], 2),
+      completeMission(2, [effect('Giver', '++'), effect('Target', '+++', 'DownBad')], 3),
+      completeMission(3, [effect('Giver', '+++++')], 4),
+      event('Shutdown', {}, T(5)),
+    ]);
+    await fixture.build();
+    const commanderId = fixture.commanderId();
+    fixture.database.prepare(`
+      INSERT INTO bgs_adjustments (commander_id, timestamp, system_address, star_system, faction, activity_type, detail, value, created_at, updated_at)
+      VALUES (?, ?, ?, 'Sol', 'Giver', 'inf', 'primary', 4, ?, ?)
+    `).run(commanderId, T(0), systemAddress, T(6), T(6));
+
+    const { systems } = (await fixture.get(`/api/stats/bgs/activity?commander=${commanderId}`)).body;
+    const totalsByFaction = Object.fromEntries(systems[0].factions.map((faction) => [faction.name, faction.totals]));
+    assert.deepEqual(totalsByFaction, {
+      Giver: { infPrimary: 13, infPrimaryLevels: { 2: 2, 5: 1 } },
+      Target: { infSecondary: -2, infSecondaryLevels: { 1: 1, 3: -1 } },
+    });
+  } finally {
+    await fixture.close();
+  }
+});

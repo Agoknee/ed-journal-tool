@@ -365,6 +365,8 @@ export default defineStatModule({
     // GET /api/stats/bgs/activity?commander=&from=<timestamp>&to=<timestamp>
     // -> systems with activity in [from, to), each with its factions. A faction's totals include
     //    manual adjustments (bgs_adjustments); manual holds the adjustments alone, when there are any.
+    //    infPrimaryLevels and infSecondaryLevels count the tracked influence effects by their number
+    //    of "+" ({ 2: 4, 5: 1 }), a negative effect taking one away, as BGS-Tally counts them.
     router.get('/activity', (request, response) => {
       const conditions = [];
       const parameters = [];
@@ -386,6 +388,8 @@ export default defineStatModule({
       // Adjustments for systems typed in by name pick up the system's address once the app has seen it.
       const activityRows = database.prepare(`
         SELECT system_address, MAX(star_system) AS star_system, faction, activity_type, detail, is_manual,
+          -- Each tracked influence row is one mission effect; an adjustment is only a total, without levels.
+          CASE WHEN activity_type = 'inf' AND is_manual = 0 THEN ABS(value) END AS influence_level,
           SUM(value) AS total_value, MAX(timestamp) AS last_activity_at
         FROM (
           SELECT commander_id, timestamp, system_address, star_system, faction, activity_type, detail, value, 0 AS is_manual
@@ -399,7 +403,7 @@ export default defineStatModule({
             star_system, faction, activity_type, NULLIF(detail, ''), value, 1
           FROM bgs_adjustments
         ) ${whereClause}
-        GROUP BY system_address, CASE WHEN system_address IS NULL THEN LOWER(star_system) END, faction, activity_type, detail, is_manual
+        GROUP BY system_address, CASE WHEN system_address IS NULL THEN LOWER(star_system) END, faction, activity_type, detail, is_manual, influence_level
       `).all(...parameters);
 
       const selectSystemState = database.prepare(`
@@ -442,6 +446,11 @@ export default defineStatModule({
           system.factions.set(activityRow.faction, faction);
         }
         addToTotals(faction.totals, activityRow.activity_type, activityRow.detail, activityRow.total_value);
+        if (activityRow.influence_level) {
+          const levelsKey = activityRow.detail === 'secondary' ? 'infSecondaryLevels' : 'infPrimaryLevels';
+          const levels = faction.totals[levelsKey] ??= {};
+          levels[activityRow.influence_level] = activityRow.total_value / activityRow.influence_level;
+        }
         if (activityRow.is_manual) addToTotals(faction.manual ??= {}, activityRow.activity_type, activityRow.detail, activityRow.total_value);
       }
 

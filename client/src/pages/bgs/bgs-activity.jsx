@@ -1,4 +1,4 @@
-import { CZ_OBJECTIVES, formatBgsNumber, getInfluenceLabel, getInfluenceTotal } from '../../bgs-report.js';
+import { CZ_OBJECTIVES, formatBgsNumber, formatInfluence, getInfluenceLabel, getInfluenceParts, getInfluenceTotal } from '../../bgs-report.js';
 import { formatFullCredits, formatSystemName } from '../../format.js';
 
 /**
@@ -43,7 +43,7 @@ export const ACTIVITY_COLUMNS = [
 
 // Which faction totals each contribution type covers, for filtering by type.
 const TOTALS_KEYS_BY_TYPE = {
-  inf: ['infPrimary', 'infSecondary'],
+  inf: ['infPrimary', 'infSecondary', 'infPrimaryLevels', 'infSecondaryLevels'],
   spaceCz: ['spaceCz', 'spaceCzObjectives'],
 };
 
@@ -106,8 +106,22 @@ function renderObjectives(objectiveCounts) {
   );
 }
 
+/** Influence as detailed reports write it, with primary and secondary on a line each. */
+function renderDetailedInfluence(totals, includeSecondaryInf) {
+  return (
+    <span className="bgs-influence">
+      {getInfluenceParts(totals, includeSecondaryInf).map(({ symbol, value, levels }) => (
+        <span key={symbol}>
+          {symbol}{formatInfluence(value)}
+          {levels.length > 0 && <span className="muted"> ({levels.map(([levelSymbol, count]) => `${levelSymbol} x ${count}`).join(' ')})</span>}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 /** A faction's value for one column. Values that include manual adjustments are marked, with the breakdown on hover. */
-export function renderActivityValue(column, faction, includeSecondaryInf) {
+export function renderActivityValue(column, faction, { includeSecondaryInf, showDetailedInf }) {
   const value = column.getValue(faction.totals, includeSecondaryInf) ?? 0;
   const manualValue = faction.manual ? column.getValue(faction.manual, includeSecondaryInf) ?? 0 : 0;
   if (!value && !manualValue) return <span className="muted">—</span>;
@@ -117,7 +131,7 @@ export function renderActivityValue(column, faction, includeSecondaryInf) {
   if (column.key === 'inf') {
     const label = getInfluenceLabel(faction.state);
     const breakdown = `Primary ${faction.totals.infPrimary ?? 0}, secondary ${faction.totals.infSecondary ?? 0}`;
-    content = value > 0 ? `+${value}` : String(value);
+    content = showDetailedInf && value ? renderDetailedInfluence(faction.totals, includeSecondaryInf) : formatInfluence(value);
     title = label === 'INF' ? breakdown : `${label} · ${breakdown}`;
   } else if (column.getText) {
     content = column.getText(faction.totals);

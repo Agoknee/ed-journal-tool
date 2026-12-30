@@ -778,6 +778,7 @@ Narrow what's shown with:
 - **Search:** systems or factions whose name contains the text. A matching system keeps all its factions.
 - **The activity buttons:** click one or more activity types (INF, Bounties, Combat Bonds, Trade Buy, Trade Profit, Black Market Profit, Exploration, Exobiology, Murders, Ground Murders, Scenarios, Failed Missions, Space CZs, Ground CZs, and Search & Rescue) to show only those. **Show All Types** clears them.
 - **Include Secondary INF:** influence from missions counts for the mission's faction (primary INF), and some missions also affect other factions (secondary INF). Untick it to count primary INF only. This choice is remembered in this browser.
+- **Show Detailed INF:** shows primary (🅟) and secondary (🅢) INF separately in the tables, and how many mission rewards of each level made them up, in the tables and in copied reports (see [Copying a Report for Discord](#copying-a-report-for-discord)). It's off by default, and remembered in this browser.
 
 The tiles count the systems and factions shown, and total their influence, bounties, trade profit, and exploration data.
 
@@ -801,7 +802,9 @@ A faction in a **War**, **Civil War**, or **Election** has a badge beside its na
 
 **Copy** on a system copies that system's report, and **Copy All for Discord** copies every system shown. The report uses BGS-Tally's format, so it reads the same in squadron channels that already use BGS-Tally:
 
-- each system is a coloured `ansi` code block, with the system's name, and a line for each faction with its activity (such as `INF +12 BVs 1.2M TrdProfit 450K`)
+- each system is a coloured `ansi` code block, with the system's name, and a line for each faction with its activity (such as `INF 🅟+12 🅢+3 BVs 1.2M TrdProfit 450K`)
+- 🅟 is primary INF and 🅢 is secondary INF. With **Include Secondary INF** unticked, the report has only primary INF, without the symbols (`INF +12`).
+- with **Show Detailed INF** ticked, INF is followed by how many mission rewards of each level made it up: `INF 🅟+12 (2⃣ x 1 5⃣ x 2)` is one mission with 2 pluses and two with 5. A negative effect takes one away from its level's count. Manual adjustments have no levels, so they're only in the total.
 - large numbers are shortened the way BGS-Tally does (`1.23K`, `1.3M`, `450K`)
 - a faction in a war or election has its influence labelled `WarINF` or `ElectionINF`
 - for a tick period, the report starts with a heading such as `BGS Activity after Tick: 2026-11-30 16:52:46`
