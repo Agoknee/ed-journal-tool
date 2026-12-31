@@ -160,7 +160,8 @@
   .loadout-engineering-none { display: none; }
 }
 /* Commander cards: small rank insignia with the rank's type very small above its name. */
-.rank-mini { display: inline-flex; align-items: center; gap: 5px; font-size: 0.8rem; }
+/* .link-button, on the same element, would otherwise set the text back to the card's size. */
+.link-button.rank-mini { display: inline-flex; align-items: center; gap: 5px; font-size: 0.8rem; }
 .rank-mini-text { display: flex; flex-direction: column; line-height: 1.15; }
 .rank-mini-type { color: var(--color-text-muted); font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.05em; }
 

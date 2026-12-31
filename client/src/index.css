@@ -93,7 +93,7 @@ code { font-family: var(--font-mono); font-size: 0.9em; padding: 1px 4px; border
 .nav-sublink-current { color: var(--color-text); background: var(--color-surface-raised); }
 #carrier-details, #carrier-jump-history, #carrier-bank-history, #travel-history,
 #trade-commodities, #trade-markets, #trade-history, #depot-history,
-#commanders-fleet, #commanders-inventory, #commanders-ranks, #commanders-credits, #commanders-engineers { scroll-margin-top: 16px; }
+#commanders-fleet, #commanders-inventory, #commanders-ranks, #commanders-credits, #commanders-engineers, #commanders-squadron { scroll-margin-top: 16px; }
 .nav-icon { flex-shrink: 0; opacity: 0.85; transition: transform 0.15s ease; }
 .nav-icon-fill { fill: currentColor; fill-opacity: 0.18; }
 .nav-link:hover .nav-icon, .nav-link-active .nav-icon { opacity: 1; }

@@ -1,19 +1,32 @@
+import { useEffect, useRef } from 'react';
 import DataTable from '../../components/DataTable.jsx';
 import { Badge, KeyValueList, LoadingState, Section, StatCard, StatGrid } from '../../components/ui.jsx';
 import { FRONTIER_SETTINGS_HREF } from '../../hooks/use-frontier.js';
 import { useApi } from '../../hooks/use-api.js';
 import { formatDate, formatDateTime, formatFullCredits, formatNumber, formatRelativeTime } from '../../format.js';
+import { scrollToSection } from '../../scroll-to-section.js';
 
 /**
  * The commander's squadron as Frontier's API last described it (GET /api/frontier/squadrons):
  * members and activity, allegiance and faction, perks, the bank, and open applications. The
  * journal only gives the squadron's name and the commander's rank, so without the API this says
  * how to turn it on.
- * @param {{ commanderId: number | null, picker: import('react').ReactNode, journalSquadronName: string | null }} props
+ * @param {{ commanderId: number | null, picker: import('react').ReactNode, journalSquadronName: string | null, focusRequest: object | null }} props
  *   journalSquadronName: the squadron the journal says the commander is in
  */
-export default function SquadronSection({ commanderId, picker, journalSquadronName }) {
+export default function SquadronSection({ commanderId, picker, journalSquadronName, focusRequest }) {
   const squadronsRequest = useApi('/api/frontier/squadrons', {}, ['frontier']);
+
+  // Asked to show a commander's squadron (from their card): scroll here once it has loaded.
+  const handledFocusRef = useRef(null);
+  const isSquadronReady = Boolean(squadronsRequest.data) && !squadronsRequest.isLoading;
+  useEffect(() => {
+    if (focusRequest?.target !== 'squadron' || focusRequest.commanderId !== commanderId || !isSquadronReady) return;
+    if (handledFocusRef.current === focusRequest.nonce) return;
+    handledFocusRef.current = focusRequest.nonce;
+    // The last section: the ones above are often still loading this commander's data.
+    scrollToSection('commanders-squadron');
+  }, [focusRequest, commanderId, isSquadronReady]);
 
   return (
     <Section id="commanders-squadron" title="Squadron" actions={picker}>
