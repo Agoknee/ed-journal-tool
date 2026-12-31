@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import CopyableSystem from '../../components/CopyableSystem.jsx';
 import DataTable from '../../components/DataTable.jsx';
 import RankIcon from '../../components/RankIcon.jsx';
@@ -41,10 +41,20 @@ function getStanding(reputation) {
 }
 
 /** Pilots' Federation and navy ranks, major faction reputation, Powerplay and minor factions. */
-export default function RanksSection({ commanderId, picker }) {
+export default function RanksSection({ commanderId, picker, focusRequest }) {
   const profileRequest = useApi(commanderId ? '/api/stats/commanders' : null, { commander: commanderId });
   const reputationRequest = useApi(commanderId ? '/api/stats/reputation' : null, { commander: commanderId });
   const profile = profileRequest.data?.commanders?.[0];
+
+  // Asked to show a commander's ranks (from their card): scroll here once their ranks have loaded.
+  const handledFocusRef = useRef(null);
+  const isRanksReady = Boolean(profileRequest.data) && !profileRequest.isLoading;
+  useEffect(() => {
+    if (focusRequest?.target !== 'ranks' || focusRequest.commanderId !== commanderId || !isRanksReady) return;
+    if (handledFocusRef.current === focusRequest.nonce) return;
+    handledFocusRef.current = focusRequest.nonce;
+    requestAnimationFrame(() => document.getElementById('commanders-ranks')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  }, [focusRequest, commanderId, isRanksReady]);
 
   return (
     <Section id="commanders-ranks" title="Ranks & Reputation" description="Pilots' Federation and navy ranks, reputation with the superpowers and minor factions, and Powerplay." actions={picker}>

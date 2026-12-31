@@ -47,7 +47,7 @@ export default function CommandersPage({ commanderFilter }) {
   const detailCommanderId = commanderFilter !== 'all'
     ? Number(commanderFilter)
     : profiles.some((profile) => profile.id === pickedCommanderId) ? pickedCommanderId : profiles[0]?.id ?? null;
-  // Clicking a commander card's ship or credits shows that commander's details and scrolls to them
+  // Clicking a commander card's ship, credits, or a rank shows that commander's details and scrolls to them
   // once they've loaded (the sections act on the request; the nonce makes each click count).
   const [focusRequest, setFocusRequest] = useState(null);
   const showDetails = (commanderId, target) => {
@@ -87,7 +87,7 @@ export default function CommandersPage({ commanderFilter }) {
 
       <Section
         title="Commander Details"
-        description="Click a value to copy it to the clipboard, or the ship or credits to see their details below."
+        description="Click a value to copy it to the clipboard, or the ship, credits, or a rank to see their details below."
         actions={(
           <label className="checkbox">
             <input type="checkbox" checked={isTableShown} onChange={(changeEvent) => setIsTableShown(changeEvent.target.checked)} />
@@ -113,6 +113,7 @@ export default function CommandersPage({ commanderFilter }) {
                   location={locationsByCommander[profile.id]}
                   onShowShip={() => showDetails(profile.id, 'loadout')}
                   onShowCredits={() => showDetails(profile.id, 'credits')}
+                  onShowRanks={() => showDetails(profile.id, 'ranks')}
                 />
               ))}
             </div>
@@ -122,7 +123,7 @@ export default function CommandersPage({ commanderFilter }) {
 
       <FleetSection commanderId={detailCommanderId} picker={picker} focusRequest={focusRequest} />
       <InventorySection commanderId={detailCommanderId} picker={picker} />
-      <RanksSection commanderId={detailCommanderId} picker={picker} />
+      <RanksSection commanderId={detailCommanderId} picker={picker} focusRequest={focusRequest} />
       <CreditsSection commanderId={detailCommanderId} picker={picker} focusRequest={focusRequest} />
       <EngineersSection commanderId={detailCommanderId} picker={picker} />
       <SquadronSection commanderId={detailCommanderId} picker={picker} journalSquadronName={profiles.find((profile) => profile.id === detailCommanderId)?.squadron_name ?? null} />
@@ -184,7 +185,7 @@ function OverviewCards({ combined, commanders }) {
   );
 }
 
-function CommanderCard({ profile, location, onShowShip, onShowCredits }) {
+function CommanderCard({ profile, location, onShowShip, onShowCredits, onShowRanks }) {
   const { summary } = profile;
   const currentShip = summary.currentShip;
   const ranks = profile.rank_names ?? {};
@@ -250,13 +251,13 @@ function CommanderCard({ profile, location, onShowShip, onShowCredits }) {
           {CARD_RANK_ROWS.map((row) => row.filter((rank) => ranks[rank.key])).filter((row) => row.length > 0).map((row) => (
             <div key={row[0].key} className="rank-row">
               {row.map((rank) => (
-                <span key={rank.key} className="rank-mini" title={formatRankTitle(rank.label, ranks[rank.key], profile.rank_since?.[rank.key])}>
+                <button key={rank.key} type="button" className="link-button link-button-plain rank-mini" onClick={onShowRanks} title={formatRankTitle(rank.label, ranks[rank.key], profile.rank_since?.[rank.key])}>
                   <RankIcon size={22} imageUrl={getRankImageUrl(rank.key, profile.ranks?.[rank.key])} />
                   <span className="rank-mini-text">
                     <span className="rank-mini-type">{rank.label}</span>
                     <span>{ranks[rank.key]}</span>
                   </span>
-                </span>
+                </button>
               ))}
             </div>
           ))}

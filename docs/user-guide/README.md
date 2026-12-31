@@ -294,7 +294,7 @@ Below the overview, each commander has a card. Commanders playing right now come
 - **Game Mode,** while they're online: Open, Solo, or Private Group (hover over it to see the group's name)
 - **Squadron:** their squadron and their rank in it
 - **Time Played,** from the game's own statistics
-- their ranks, with insignia: Combat, Trade, and Exploration; Exobiology and Mercenary; and Federal Navy and Imperial Navy. Hover over a rank to see when it was reached.
+- their ranks, with insignia: Combat, Trade, and Exploration; Exobiology and Mercenary; and Federal Navy and Imperial Navy. Hover over a rank to see when it was reached, or click it to jump to [Ranks & Reputation](#ranks--reputation), which shows the progress to the next rank.
 
 The two orange route buttons in a card's header plan a route for the commander's current ship (see [Route Planning](#route-planning)).
 
